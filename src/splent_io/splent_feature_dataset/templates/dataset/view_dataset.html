@@ -1,0 +1,418 @@
+{% extends "base_template.html" %}
+
+{% set title = dataset.ds_meta_data.title %}
+
+{% block head_extra %}
+    {% if fair_meta %}
+    <link rel="schema.DC" href="http://purl.org/dc/elements/1.1/">
+    <link rel="schema.DCTERMS" href="http://purl.org/dc/terms/">
+    {% if fair_meta.doi_url %}
+    <link rel="canonical" href="{{ fair_meta.doi_url }}">
+    <link rel="cite-as" href="{{ fair_meta.doi_url }}">
+    <link rel="alternate" type="application/vnd.datacite.datacite+json" href="{{ fair_meta.landing_url }}">
+    {% else %}
+    <link rel="canonical" href="{{ fair_meta.landing_url }}">
+    {% endif %}
+    <link rel="license" href="{{ fair_meta.license_url }}">
+    <link rel="describedby" type="application/ld+json" href="{{ fair_meta.landing_url }}">
+    <link rel="describedby" type="text/turtle" href="{{ fair_meta.landing_url }}">
+    <link rel="type" href="https://schema.org/Dataset">
+    <link rel="type" href="http://purl.org/dc/dcmitype/Dataset">
+    {% if fair_meta.zenodo_url %}<link rel="alternate" href="{{ fair_meta.zenodo_url }}">{% endif %}
+    {% for name, content in fair_meta.dc_tags %}
+    <meta name="{{ name }}" content="{{ content }}">
+    {% endfor %}
+    <script type="application/ld+json">{{ fair_meta.json_ld_str|safe }}</script>
+    {% endif %}
+{% endblock %}
+
+
+{% block breadcrumb %}
+<ol class="breadcrumb text-muted fs-6 fw-semibold">
+    <li class="breadcrumb-item"><a href="/" class="">Home</a></li>
+    <li class="breadcrumb-item text-muted">{{ dataset.ds_meta_data.title }}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+
+    {# ---------- Notices (local / unsynced) ---------- #}
+    {% if not dataset.ds_meta_data.dataset_doi %}
+    <div class="alert alert-info d-flex align-items-center mb-5">
+        <i class="ki-duotone ki-information-5 fs-2 me-3">
+            <span class="path1"></span><span class="path2"></span><span class="path3"></span>
+        </i>
+        <div>
+            <strong>Local dataset</strong> — This dataset has not been synchronized with Zenodo yet.
+            It is only stored locally and is not publicly visible.
+            {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
+                <a href="{{ url_for('dataset.list_dataset') }}" class="alert-link ms-1">Go to My datasets</a> to publish it.
+            {% endif %}
+        </div>
+    </div>
+    {% elif not dataset.is_metadata_synchronized() %}
+    <div class="alert alert-danger d-flex align-items-center mb-5">
+        <i class="ki-duotone ki-wifi-square fs-2 me-3">
+            <span class="path1"></span><span class="path2"></span>
+        </i>
+        <div>
+            <strong>No connection to Zenodo</strong> — Metadata changes are saved locally but could not be pushed to Zenodo.
+            The public record is out of date until the connection is restored.
+        </div>
+    </div>
+    {% endif %}
+
+<div class="row g-4 workbench-root">
+
+    {# ========== LEFT COLUMN: dataset metadata ========== #}
+    <div class="col-lg-3 col-md-12 workbench-meta-col">
+        <div class="card workbench-meta-card">
+            <div class="card-body">
+
+                {# Header: title first, badges below #}
+                <h3 class="fs-4 fw-bold text-gray-900 mb-2 lh-sm">{{ dataset.ds_meta_data.title }}</h3>
+
+                <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    {% if dataset.get_cleaned_publication_type() %}
+                        <span class="badge badge-light fw-semibold text-gray-700">{{ dataset.get_cleaned_publication_type() }}</span>
+                    {% endif %}
+                    {% if dataset.ds_meta_data.dataset_anonymous %}
+                        <span class="badge badge-light-secondary">Anonymous</span>
+                    {% endif %}
+                    {% if not dataset.ds_meta_data.dataset_doi %}
+                        <span class="badge badge-light-info">Unsynchronized</span>
+                    {% elif not dataset.is_metadata_synchronized() %}
+                        <span class="badge badge-light-danger">Pending sync</span>
+                    {% endif %}
+                </div>
+
+                {# Meta facts: single inline row #}
+                <div class="text-muted fs-7 mb-4 d-flex flex-wrap align-items-center gap-1">
+                    <span>{{ dataset.created_at.strftime('%b %d, %Y') }}</span>
+                    <span class="text-gray-400">·</span>
+                    <span>{{ hubfiles|length }} model{{ '' if hubfiles|length == 1 else 's' }}</span>
+                    <span class="text-gray-400">·</span>
+                    <span>{{ dataset.get_file_total_size_for_human() }}</span>
+                </div>
+
+                {# File tree (hubfile), community rating (rating)… #}
+                {% for hook in get_template_hooks("dataset.view.meta") %}{{ hook(dataset) | safe }}{% endfor %}
+
+                {% if not dataset.ds_meta_data.dataset_anonymous and dataset.ds_meta_data.authors %}
+                <div class="mb-4">
+                    <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Authors</label>
+                    <div class="d-flex flex-column gap-2">
+                        {% for author in dataset.ds_meta_data.authors %}
+                        <div class="d-flex align-items-start gap-2 fs-7">
+                            <i class="ki-duotone ki-profile-circle fs-4 text-muted mt-1">
+                                <span class="path1"></span><span class="path2"></span><span class="path3"></span>
+                            </i>
+                            <div class="min-w-0">
+                                <span class="fw-semibold text-gray-800">{{ author.name }}</span>
+                                {% if author.orcid %}
+                                    <a href="https://orcid.org/{{ author.orcid }}" target="_blank"
+                                       class="text-success ms-1"
+                                       data-bs-toggle="tooltip" title="ORCID: {{ author.orcid }}">
+                                        <img src="{{ url_for('static', filename='media/logos/orcid.svg') }}" alt="ORCID" width="12" height="12" />
+                                    </a>
+                                {% endif %}
+                                {% if author.affiliation %}
+                                    <div class="text-muted">{{ author.affiliation }}</div>
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if dataset.ds_meta_data.description %}
+                <div class="mb-4 dataset-description" data-description-collapsed="true">
+                    <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Description</label>
+                    <div class="dataset-description-body fs-7 text-gray-700">{{ dataset.ds_meta_data.description | safe }}</div>
+                    <a href="javascript:void(0);" class="dataset-description-toggle fs-7 fw-semibold">Show more</a>
+                </div>
+                {% endif %}
+
+                {% if dataset.ds_meta_data.tags %}
+                <div class="mb-4">
+                    <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Tags</label>
+                    <div class="d-flex flex-wrap gap-1">
+                        {% for tag in dataset.ds_meta_data.tags.split(',') %}
+                            <span class="badge badge-light fw-normal">{{ tag.strip() }}</span>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                {% if dataset.ds_meta_data.dataset_doi %}
+                <div class="mb-4">
+                    <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Identifier</label>
+                    {% with full_width=True %}
+                        {% include 'dataset/_doi_pill.html' %}
+                    {% endwith %}
+                </div>
+                {% endif %}
+
+                {% if dataset.has_versions() %}
+                {% set versions = dataset.all_versions() %}
+                <div class="mb-4">
+                    <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">
+                        Versions <span class="text-gray-500 fw-normal">({{ versions|length }})</span>
+                    </label>
+                    <div class="d-flex flex-column gap-2">
+                        {% for v in versions|reverse %}
+                        <div class="d-flex align-items-center gap-2 fs-7">
+                            <span class="badge {% if v.id == dataset.id %}badge-primary{% else %}badge-light{% endif %}">v{{ v.dataset_version }}</span>
+                            {% if v.id == dataset.id %}
+                                <span class="fw-bold text-gray-900">This version</span>
+                            {% elif v.ds_meta_data.dataset_doi %}
+                                <a href="{{ url_for('dataset.subdomain_index', doi=v.ds_meta_data.dataset_doi) }}" class="text-gray-800">{{ v.ds_meta_data.title }}</a>
+                            {% else %}
+                                <span class="text-gray-800">{{ v.ds_meta_data.title }}</span>
+                            {% endif %}
+                            <span class="text-gray-400">·</span>
+                            <span class="text-muted">{{ v.created_at.strftime('%b %d, %Y') }}</span>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+
+                {# Actions — primary download + icon-only secondary actions #}
+                <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Actions</label>
+                <div class="d-flex flex-wrap align-items-center gap-1">
+                    {% with size=False, button_class='btn-light btn-sm' %}
+                        {% include 'dataset/_download_dataset_menu.html' %}
+                    {% endwith %}
+                    {% if dataset.ds_meta_data.dataset_doi %}
+                    <button type="button" id="dataset-export-bibtex"
+                       class="btn btn-sm btn-light"
+                       data-bs-toggle="tooltip" title="Export as BibTeX"
+                       data-bibtex-view-url="{{ url_for('dataset.export_bibtex_content', dataset_id=dataset.id) }}"
+                       data-bibtex-download-url="{{ url_for('dataset.export_bibtex', dataset_id=dataset.id) }}">
+                        <span class="small fw-bold" style="font-family: Georgia, serif; letter-spacing: 0.05em;">BibTeX</span>
+                    </button>
+                    {% endif %}
+                    {% if dataset.get_zenodo_url() %}
+                    <a href="{{ dataset.get_zenodo_url() }}" target="_blank"
+                       class="btn btn-sm btn-icon btn-light"
+                       data-bs-toggle="tooltip" title="View on Zenodo">
+                        <i class="ki-duotone ki-exit-right-corner fs-4"><span class="path1"></span><span class="path2"></span></i>
+                    </a>
+                    {% endif %}
+                    {% if dataset.ds_meta_data.publication_doi %}
+                    <a href="{{ dataset.ds_meta_data.publication_doi }}" target="_blank"
+                       class="btn btn-sm btn-icon btn-light"
+                       data-bs-toggle="tooltip" title="Associated publication">
+                        <i class="ki-duotone ki-book-open fs-4"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span></i>
+                    </a>
+                    {% endif %}
+                    {% if current_user.is_authenticated and dataset.user_id == current_user.id and endpoint_exists('dataset.edit_metadata') %}
+                    <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
+                       class="btn btn-sm btn-icon btn-light"
+                       data-bs-toggle="tooltip" title="Edit metadata">
+                        <i class="ki-duotone ki-pencil fs-4"><span class="path1"></span><span class="path2"></span></i>
+                    </a>
+                    {% endif %}
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+
+    {# ========== RIGHT COLUMN: workbench ========== #}
+    {# The features that own the files (hubfile, featuremodel, flamapy,
+       factlabel…) draw the workbench; with none of them it is empty. #}
+    {% set workbench %}{% for hook in get_template_hooks("dataset.view.workbench") %}{{ hook(dataset) | safe }}{% endfor %}{% endset %}
+    {% if not workbench | trim %}
+    <div class="col-lg-9 col-md-12">
+        <div class="card">
+            <div class="card-body text-center text-muted py-10">
+                <i class="ki-duotone ki-folder fs-3x text-muted mb-3">
+                    <span class="path1"></span><span class="path2"></span>
+                </i>
+                <h5 class="mb-2">No models in this dataset yet</h5>
+                <p class="mb-0">Upload UVL files to start exploring.</p>
+            </div>
+        </div>
+    </div>
+    {% else %}
+    {{ workbench }}
+    {% endif %}
+
+</div>{# /row workbench-root #}
+
+    {# ---------- BibTeX Export Modal ---------- #}
+    <div class="modal fade" id="bibtexExportModal" tabindex="-1" aria-labelledby="bibtexExportModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg rounded-2xl">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="fw-bold mb-0" id="bibtexExportModalLabel">Export to BibTeX</h5>
+                    <button type="button" class="btn btn-icon btn-sm btn-light" data-bs-dismiss="modal" aria-label="Close">
+                        <i class="ki-duotone ki-cross fs-2">
+                            <span class="path1"></span><span class="path2"></span>
+                        </i>
+                    </button>
+                </div>
+                <div class="modal-body pt-3">
+                    <p class="text-muted mb-4">Choose how you want to export your BibTeX entry:</p>
+                    <div class="d-grid gap-2">
+                        <button type="button" class="btn btn-outline-primary text-start p-3 latex-export-option" id="bibtexExportViewOption">
+                            <div class="d-flex align-items-start gap-3">
+                                <i class="ki-duotone ki-eye fs-3 text-primary mt-1">
+                                    <span class="path1"></span><span class="path2"></span>
+                                </i>
+                                <div class="flex-grow-1">
+                                    <h6 class="fw-bold mb-1">View & Copy</h6>
+                                    <p class="text-muted small mb-0">See the .bib entry in your browser and copy it to paste anywhere</p>
+                                </div>
+                            </div>
+                        </button>
+                        <button type="button" class="btn btn-outline-primary text-start p-3 latex-export-option" id="bibtexExportDownloadOption">
+                            <div class="d-flex align-items-start gap-3">
+                                <i class="ki-duotone ki-file-down fs-3 text-primary mt-1">
+                                    <span class="path1"></span><span class="path2"></span>
+                                </i>
+                                <div class="flex-grow-1">
+                                    <h6 class="fw-bold mb-1">Download .bib</h6>
+                                    <p class="text-muted small mb-0">Download the BibTeX entry as a .bib file</p>
+                                </div>
+                            </div>
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {# ---------- BibTeX View Modal ---------- #}
+    <div class="modal fade" id="bibtexViewModal" tabindex="-1" aria-labelledby="bibtexViewModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content shadow-lg rounded-2xl">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="fw-bold mb-0" id="bibtexViewModalLabel">BibTeX Entry</h5>
+                    <button type="button" class="btn btn-icon btn-sm btn-light" data-bs-dismiss="modal" aria-label="Close">
+                        <i class="ki-duotone ki-cross fs-2">
+                            <span class="path1"></span><span class="path2"></span>
+                        </i>
+                    </button>
+                </div>
+                <div class="modal-body pt-3">
+                    <div class="position-relative">
+                        <pre id="bibtexCodeBlock" class="bg-light p-3 rounded" style="max-height: 400px; overflow-y: auto; font-size: 0.85rem; font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;"><code></code></pre>
+                        <button type="button" class="btn btn-sm btn-light position-absolute" id="bibtexCopyButton"
+                                style="top: 10px; right: 10px;" data-bs-toggle="tooltip" title="Copy to clipboard">
+                            <i class="ki-duotone ki-copy fs-4"></i>
+                        </button>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+{% endblock %}
+
+{% block scripts %}
+<style>
+    .workbench-meta-card .form-label { letter-spacing: 0.04em; }
+    .workbench-meta-card .d-grid > .position-relative > button[data-kt-menu-trigger] {
+        width: 100%;
+        justify-content: flex-start;
+    }
+    .workbench-meta-card .d-grid > .position-relative > button[data-kt-menu-trigger] > svg {
+        margin-right: 0.5rem;
+    }
+    .dataset-description[data-description-collapsed="true"] .dataset-description-body {
+        max-height: 4.2em; overflow: hidden; position: relative;
+        -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+        mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+    }
+    .dataset-description[data-description-collapsed="false"] .dataset-description-body { max-height: none; }
+</style>
+
+{# The file workbench's own scripts (CodeMirror, FactLabel…). #}
+{% for hook in get_template_hooks("dataset.view.scripts") %}{{ hook(dataset) | safe }}{% endfor %}
+
+<script>
+// ---------- Description toggle ----------
+function initDescriptionToggle() {
+    const block = document.querySelector('.dataset-description');
+    if (!block) return;
+    const toggle = block.querySelector('.dataset-description-toggle');
+    if (!toggle) return;
+    // Hide toggle if content isn't actually clipped
+    requestAnimationFrame(() => {
+        const body = block.querySelector('.dataset-description-body');
+        if (body.scrollHeight <= body.clientHeight + 2) {
+            toggle.style.display = 'none';
+            block.setAttribute('data-description-collapsed', 'false');
+        }
+    });
+    toggle.addEventListener('click', () => {
+        const collapsed = block.getAttribute('data-description-collapsed') === 'true';
+        block.setAttribute('data-description-collapsed', collapsed ? 'false' : 'true');
+        toggle.textContent = collapsed ? 'Show less' : 'Show more';
+    });
+}
+document.addEventListener('DOMContentLoaded', initDescriptionToggle);
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const bibtexBtn = document.getElementById('dataset-export-bibtex');
+    if (!bibtexBtn) return;
+
+    const viewUrl = bibtexBtn.dataset.bibtexViewUrl;
+    const downloadUrl = bibtexBtn.dataset.bibtexDownloadUrl;
+
+    bibtexBtn.addEventListener('click', () => {
+        const modal = new bootstrap.Modal(document.getElementById('bibtexExportModal'));
+        modal.show();
+
+        document.getElementById('bibtexExportViewOption').onclick = () => {
+            fetch(viewUrl)
+                .then(r => r.json())
+                .then(data => {
+                    modal.hide();
+                    const viewModal = new bootstrap.Modal(document.getElementById('bibtexViewModal'));
+                    document.getElementById('bibtexCodeBlock').querySelector('code').textContent = '\n' + data.content;
+                    viewModal.show();
+                })
+                .catch(err => {
+                    console.error('Error fetching BibTeX content:', err);
+                    alert('Error loading BibTeX content');
+                });
+        };
+
+        document.getElementById('bibtexExportDownloadOption').onclick = () => {
+            window.location.href = downloadUrl;
+            modal.hide();
+        };
+    });
+
+    document.getElementById('bibtexCopyButton').addEventListener('click', () => {
+        const codeEl = document.getElementById('bibtexCodeBlock').querySelector('code');
+        const content = codeEl.textContent;
+        navigator.clipboard.writeText(content).then(() => {
+            const btn = document.getElementById('bibtexCopyButton');
+            const originalTitle = btn.getAttribute('data-bs-original-title') || btn.getAttribute('title') || 'Copy to clipboard';
+            const tooltip = bootstrap.Tooltip.getOrCreateInstance(btn);
+            tooltip.setContent({ '.tooltip-inner': 'Copied!' });
+            tooltip.show();
+            setTimeout(() => {
+                tooltip.hide();
+                tooltip.setContent({ '.tooltip-inner': originalTitle });
+            }, 1500);
+        }).catch(() => alert('Failed to copy'));
+    });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,492 @@
+import json
+import logging
+import os
+import shutil
+import tempfile
+from datetime import datetime
+from io import BytesIO
+
+import qrcode
+from flask import (
+    abort,
+    current_app,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+from flask_login import current_user
+from PIL import Image, ImageDraw
+from qrcode.image.styledpil import StyledPilImage
+from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
+from splent_framework.services.service_locator import service_proxy
+
+from splent_io.splent_feature_auth.decorators import login_required
+from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
+from splent_io.splent_feature_dataset.decorators import is_dataset_owner
+from splent_io.splent_feature_dataset.models import DataSet
+
+logger = logging.getLogger(__name__)
+
+dataset_service = service_proxy("DataSetService")
+dsmetadata_service = service_proxy("DSMetaDataService")
+doi_mapping_service = service_proxy("DOIMappingService")
+ds_view_record_service = service_proxy("DSViewRecordService")
+ds_download_record_service = service_proxy("DSDownloadRecordService")
+
+
+@dataset_bp.route("/datasets/list", methods=["GET"])
+@login_required
+def list_dataset():
+    return render_template(
+        "dataset/list_datasets.html",
+        datasets=dataset_service.get_synchronized_datasets_by_user(current_user.id),
+        local_datasets=dataset_service.get_unsynchronized_datasets_by_user(
+            current_user.id
+        ),
+    )
+
+
+@dataset_bp.route("/datasets/download/<int:dataset_id>", methods=["GET"])
+def download_dataset(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+    selected_formats = request.args.getlist("formats")
+    selected_formats = selected_formats if selected_formats else None
+
+    try:
+        zip_path = dataset_service.zip_from_storage(dataset, formats=selected_formats)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+
+    if not zip_path or not os.path.exists(zip_path):
+        abort(404, description="ZIP file not found.")
+
+    user_cookie = ds_download_record_service.create_cookie(dataset)
+
+    resp = make_response(
+        send_file(zip_path, as_attachment=True, mimetype="application/zip")
+    )
+    resp.set_cookie("download_cookie", user_cookie)
+    return resp
+
+
+@dataset_bp.route("/datasets/export-bibtex/<int:dataset_id>", methods=["GET"])
+def export_bibtex(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+
+    if not dataset.ds_meta_data.dataset_doi:
+        abort(400, description="BibTeX export requires a dataset with DOI.")
+
+    bibtex_content = _generate_bibtex(dataset)
+
+    filename = f"{dataset.id}_bibtex.bib"
+
+    return send_file(
+        BytesIO(bibtex_content.encode("utf-8")),
+        mimetype="application/x-bibtex",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+@dataset_bp.route("/datasets/export-bibtex-content/<int:dataset_id>", methods=["GET"])
+def export_bibtex_content(dataset_id):
+    """Get BibTeX content as JSON (for displaying in modal)."""
+    dataset = dataset_service.get_or_404(dataset_id)
+
+    if not dataset.ds_meta_data.dataset_doi:
+        abort(400, description="BibTeX export requires a dataset with DOI.")
+
+    bibtex_content = _generate_bibtex(dataset)
+    filename = f"{dataset.id}_bibtex.bib"
+
+    return {"content": bibtex_content, "filename": filename}, 200
+
+
+@dataset_bp.route("/doi/<path:doi>/bibtex", methods=["GET"])
+@dataset_bp.route("/doi/<path:doi>/bibtex/", methods=["GET"])
+def export_bibtex_by_doi(doi):
+    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
+    if not ds_meta_data or not ds_meta_data.dataset:
+        abort(404, description="Dataset not found for the given DOI.")
+    dataset = ds_meta_data.dataset
+
+    bibtex_content = _generate_bibtex(dataset)
+
+    filename = f"{dataset.id}_bibtex.bib"
+
+    return send_file(
+        BytesIO(bibtex_content.encode("utf-8")),
+        mimetype="application/x-bibtex",
+        as_attachment=True,
+        download_name=filename,
+    )
+
+
+def _generate_bibtex(dataset: DataSet) -> str:
+    """Generate BibTeX entry for a dataset with DOI."""
+    import re
+
+    meta = dataset.ds_meta_data
+    title = (meta.title or "").strip()
+    doi = (meta.dataset_doi or "").strip()
+
+    authors = []
+    # Anonymous datasets hide their authors everywhere else, so the citation does too.
+    if meta.authors and not meta.dataset_anonymous:
+        for author in meta.authors:
+            name = (author.name or "").strip()
+            if name:
+                authors.append(name)
+
+    author_str = " and ".join(authors) if authors else ""
+
+    year = dataset.created_at.year if dataset.created_at else ""
+
+    description = ""
+    if meta.description:
+        desc = (meta.description or "").strip()
+        desc = re.sub(r"<[^>]+>", "", desc)
+        desc = desc.replace("\n", " ").replace("\r", " ")
+        desc = " ".join(desc.split())
+        description = desc
+
+    doi_url = f"https://doi.org/{doi}" if doi else ""
+
+    citekey = f"dataset{dataset.id}"
+
+    bibtex = f"""@dataset{{{citekey},
+  title = {{{title}}},
+"""
+
+    if author_str:
+        bibtex += f"  author = {{{author_str}}},\n"
+
+    if year:
+        bibtex += f"  year = {{{year}}},\n"
+
+    if doi:
+        bibtex += f"  doi = {{{doi}}},\n"
+
+    if doi_url:
+        bibtex += f"  url = {{{doi_url}}},\n"
+
+    if description:
+        bibtex += f"  description = {{{description}}},\n"
+
+    bibtex += "}\n"
+
+    return bibtex
+
+
+def _build_dataset_qr_response(
+    dataset: DataSet, fmt: str = "png", download: bool = False
+):
+    if not dataset.ds_meta_data.dataset_doi:
+        abort(404, description="QR available only for synchronized datasets with DOI.")
+
+    fmt = (fmt or "png").lower()
+    if fmt not in {"png", "jpg", "jpeg", "svg"}:
+        fmt = "png"
+
+    target_url = url_for(
+        "dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi, _external=True
+    )
+
+    if fmt == "svg":
+        import qrcode.image.svg as qr_svg
+
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=qrcode.constants.ERROR_CORRECT_H,
+            box_size=12,
+            border=4,
+            image_factory=qr_svg.SvgPathImage,
+        )
+        qr.add_data(target_url)
+        qr.make(fit=True)
+        img = qr.make_image()
+        img_io = BytesIO()
+        img.save(img_io)
+        img_io.seek(0)
+        return send_file(
+            img_io,
+            mimetype="image/svg+xml",
+            as_attachment=download,
+            download_name=f"dataset_{dataset.id}_qr.svg",
+        )
+
+    # Raster (PNG / JPG): high resolution, rounded modules, centered logo.
+    qr = qrcode.QRCode(
+        version=None,
+        error_correction=qrcode.constants.ERROR_CORRECT_H,
+        box_size=24,
+        border=4,
+    )
+    qr.add_data(target_url)
+    qr.make(fit=True)
+
+    img = qr.make_image(
+        image_factory=StyledPilImage,
+        module_drawer=RoundedModuleDrawer(radius_ratio=0.9),
+        fill_color="black",
+        back_color="white",
+    ).convert("RGBA")
+
+    logo_path = os.path.join(
+        current_app.root_path, "static", "media", "logos", "uvlhub_ball.png"
+    )
+    if os.path.exists(logo_path):
+        logo = Image.open(logo_path).convert("RGBA")
+        qr_width, qr_height = img.size
+
+        logo_size = max(80, qr_width // 5)
+        logo.thumbnail((logo_size, logo_size), Image.Resampling.LANCZOS)
+
+        padding = max(8, logo_size // 12)
+        logo_background = Image.new(
+            "RGBA",
+            (logo.width + (2 * padding), logo.height + (2 * padding)),
+            (0, 0, 0, 0),
+        )
+        bg_draw = ImageDraw.Draw(logo_background)
+        bg_radius = max(10, logo_background.width // 5)
+        bg_draw.rounded_rectangle(
+            [(0, 0), (logo_background.width - 1, logo_background.height - 1)],
+            radius=bg_radius,
+            fill=(255, 255, 255, 255),
+        )
+
+        rounded_logo = Image.new("RGBA", logo.size, (0, 0, 0, 0))
+        logo_mask = Image.new("L", logo.size, 0)
+        logo_mask_draw = ImageDraw.Draw(logo_mask)
+        logo_radius = max(6, logo.width // 5)
+        logo_mask_draw.rounded_rectangle(
+            [(0, 0), (logo.width - 1, logo.height - 1)],
+            radius=logo_radius,
+            fill=255,
+        )
+        rounded_logo.paste(logo, (0, 0), logo_mask)
+
+        bg_position = (
+            (qr_width - logo_background.width) // 2,
+            (qr_height - logo_background.height) // 2,
+        )
+        img.paste(logo_background, bg_position, logo_background)
+
+        logo_position = (
+            (qr_width - rounded_logo.width) // 2,
+            (qr_height - rounded_logo.height) // 2,
+        )
+        img.paste(rounded_logo, logo_position, rounded_logo)
+
+    img_io = BytesIO()
+    if fmt in {"jpg", "jpeg"}:
+        flat = Image.new("RGB", img.size, (255, 255, 255))
+        flat.paste(img, mask=img.split()[3])  # use alpha channel as mask
+        flat.save(img_io, format="JPEG", quality=95, optimize=True)
+        mimetype = "image/jpeg"
+        ext = "jpg"
+    else:
+        img.save(img_io, format="PNG", optimize=True)
+        mimetype = "image/png"
+        ext = "png"
+    img_io.seek(0)
+
+    return send_file(
+        img_io,
+        mimetype=mimetype,
+        as_attachment=download,
+        download_name=f"dataset_{dataset.id}_qr.{ext}",
+    )
+
+
+def _parse_qr_params():
+    return (
+        request.args.get("format", "png"),
+        request.args.get("download") in {"1", "true", "yes"},
+    )
+
+
+@dataset_bp.route("/datasets/<int:dataset_id>/qr", methods=["GET"])
+@dataset_bp.route("/datasets/<int:dataset_id>/qr/", methods=["GET"])
+def dataset_qr_by_id(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+    fmt, download = _parse_qr_params()
+    return _build_dataset_qr_response(dataset, fmt=fmt, download=download)
+
+
+@dataset_bp.route("/doi/<path:doi>/qr", methods=["GET"])
+@dataset_bp.route("/doi/<path:doi>/qr/", methods=["GET"])
+def dataset_qr_by_doi(doi):
+    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
+    if not ds_meta_data:
+        abort(404, description="Dataset not found for the given DOI.")
+    fmt, download = _parse_qr_params()
+    return _build_dataset_qr_response(ds_meta_data.dataset, fmt=fmt, download=download)
+
+
+@dataset_bp.route("/datasets/download/all", methods=["GET"])
+def download_all_dataset():
+    selected_formats = request.args.getlist("formats")
+    selected_formats = selected_formats if selected_formats else None
+
+    # Create a temporary directory
+    temp_dir = tempfile.mkdtemp()
+    zip_path = os.path.join(temp_dir, "all_datasets.zip")
+
+    try:
+        # Build the ZIP file
+        dataset_service.zip_all_datasets_by_formats(zip_path, formats=selected_formats)
+
+        # Build the filename with the current date
+        current_date = datetime.now().strftime("%Y_%m_%d")
+        zip_filename = f"uvlhub_bulk_{current_date}.zip"
+
+        # Send the file as the response (send_file opens it right away, so
+        # removing the folder below does not cut the download short).
+        return send_file(zip_path, as_attachment=True, download_name=zip_filename)
+    except ValueError as exc:
+        abort(400, description=str(exc))
+    finally:
+        if os.path.exists(temp_dir):
+            shutil.rmtree(temp_dir)
+
+
+def _render_dataset(dataset: DataSet, fair_meta=None):
+    """The dataset page. Its file workbench comes from the features that own
+    the files (hubfile, featuremodel…) through the dataset.view.* hooks."""
+    return render_template(
+        "dataset/view_dataset.html",
+        dataset=dataset,
+        hubfiles=dataset.files(),
+        fair_meta=fair_meta,
+    )
+
+
+@dataset_bp.route("/doi/<path:doi>", methods=["GET"])
+@dataset_bp.route("/doi/<path:doi>/", methods=["GET"])
+def subdomain_index(doi):
+    # Redirect if the DOI has been superseded
+    new_doi = doi_mapping_service.get_new_doi(doi)
+    if new_doi:
+        return redirect(url_for("dataset.subdomain_index", doi=new_doi), code=302)
+
+    # Look up the dataset by DOI
+    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
+    if not ds_meta_data:
+        abort(404)
+
+    dataset = ds_meta_data.dataset
+    host_url = request.host_url
+    link_header = fair_metadata.build_link_header(dataset, host_url)
+
+    # Content negotiation: machine clients get structured metadata directly.
+    accept = request.accept_mimetypes
+    best = accept.best_match(
+        [
+            "text/html",
+            "text/turtle",
+            "application/x-turtle",
+            "application/rdf+xml",
+            "application/ld+json",
+            "application/vnd.datacite.datacite+json",
+        ],
+        default="text/html",
+    )
+
+    if best in ("text/turtle", "application/x-turtle", "application/rdf+xml"):
+        payload = fair_metadata.build_turtle(dataset, host_url)
+        resp = make_response(payload, 200)
+        resp.headers["Content-Type"] = "text/turtle; charset=utf-8"
+        resp.headers["Link"] = link_header
+        resp.headers["Vary"] = "Accept"
+        return resp
+    if best == "application/ld+json":
+        payload = json.dumps(
+            fair_metadata.build_json_ld(dataset, host_url),
+            indent=2,
+            ensure_ascii=False,
+        )
+        resp = make_response(payload, 200)
+        resp.headers["Content-Type"] = "application/ld+json; charset=utf-8"
+        resp.headers["Link"] = link_header
+        resp.headers["Vary"] = "Accept"
+        return resp
+    if best == "application/vnd.datacite.datacite+json":
+        payload = json.dumps(
+            fair_metadata.build_datacite_json(dataset),
+            indent=2,
+            ensure_ascii=False,
+        )
+        resp = make_response(payload, 200)
+        resp.headers["Content-Type"] = (
+            "application/vnd.datacite.datacite+json; charset=utf-8"
+        )
+        resp.headers["Link"] = link_header
+        resp.headers["Vary"] = "Accept"
+        return resp
+
+    # HTML fallback (default for browsers and crawlers)
+    user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
+
+    meta = dataset.ds_meta_data
+    json_ld_payload = json.dumps(
+        fair_metadata.build_json_ld(dataset, host_url),
+        ensure_ascii=False,
+        indent=2,
+    ).replace("</", "<\\/")
+    fair_meta = {
+        "dc_tags": fair_metadata.build_dublin_core_tags(dataset),
+        "json_ld_str": json_ld_payload,
+        "landing_url": f"{host_url.rstrip('/')}/doi/{meta.dataset_doi or ''}/",
+        "doi_url": (
+            f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None
+        ),
+        "license_url": fair_metadata.CC_BY_40,
+        "zenodo_url": (
+            f"https://zenodo.org/record/{meta.deposition_id}"
+            if meta.deposition_id
+            else None
+        ),
+    }
+
+    resp = make_response(_render_dataset(dataset, fair_meta=fair_meta))
+    resp.set_cookie("view_cookie", user_cookie)
+    resp.headers["Link"] = link_header
+    resp.headers["Vary"] = "Accept"
+    return resp
+
+
+@dataset_bp.route("/datasets/unsynchronized/<int:dataset_id>/", methods=["GET"])
+@login_required
+@is_dataset_owner
+def get_unsynchronized_dataset(dataset_id):
+    dataset = dataset_service.get_unsynchronized_dataset_by_user(
+        current_user.id, dataset_id
+    )
+    if not dataset:
+        abort(404)
+
+    return _render_dataset(dataset)
+
+
+# ── uvlhub's /profile/summary: the user's profile and their datasets ─────────
+
+
+@dataset_bp.route("/profile/summary")
+@login_required
+def my_profile():
+    page = request.args.get("page", 1, type=int)
+    pagination = dataset_service.paginate_user_datasets(current_user.id, page=page)
+
+    return render_template(
+        "dataset/profile_summary.html",
+        user_profile=getattr(current_user, "profile", None),
+        user=current_user,
+        datasets=pagination.items,
+        pagination=pagination,
+        total_datasets=pagination.total,
+    )

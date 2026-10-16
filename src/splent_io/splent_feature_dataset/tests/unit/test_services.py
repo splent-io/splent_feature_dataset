@@ -1,0 +1,92 @@
+"""Pure helpers of the dataset feature: sizes, download formats, BibTeX."""
+
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+import pytz
+
+from splent_io.splent_feature_dataset.models import DataSet
+from splent_io.splent_feature_dataset.routes import _generate_bibtex
+from splent_io.splent_feature_dataset.services import DataSetService, SizeService
+
+
+@pytest.mark.parametrize(
+    "size, expected",
+    [
+        (512, "512 bytes"),
+        (2048, "2.0 KB"),
+        (5 * 1024**2, "5.0 MB"),
+        (3 * 1024**3, "3.0 GB"),
+    ],
+)
+def test_human_readable_size(size, expected):
+    assert SizeService().get_human_readable_size(size) == expected
+
+
+def test_resolve_download_formats_defaults_to_all():
+    service = DataSetService.__new__(DataSetService)
+    assert service.resolve_download_formats(None) == [
+        "uvl",
+        "glencoe",
+        "dimacs",
+        "splot",
+    ]
+
+
+def test_resolve_download_formats_keeps_the_canonical_order():
+    service = DataSetService.__new__(DataSetService)
+    assert service.resolve_download_formats([" SPLOT", "uvl"]) == ["uvl", "splot"]
+
+
+def test_resolve_download_formats_rejects_unknown_or_empty():
+    service = DataSetService.__new__(DataSetService)
+    with pytest.raises(ValueError, match="Invalid format"):
+        service.resolve_download_formats(["uvl", "pdf"])
+    with pytest.raises(ValueError, match="No download formats"):
+        service.resolve_download_formats([" "])
+
+
+def _fake_dataset(anonymous=False, description="<p>Some <b>text</b>\nhere</p>"):
+    authors = [
+        SimpleNamespace(name="Ada Lovelace"),
+        SimpleNamespace(name="Alan Turing"),
+    ]
+    meta = SimpleNamespace(
+        title="Models",
+        dataset_doi="10.1234/x",
+        authors=authors,
+        dataset_anonymous=anonymous,
+        description=description,
+    )
+    return SimpleNamespace(
+        id=7, ds_meta_data=meta, created_at=datetime(2024, 5, 1, tzinfo=pytz.utc)
+    )
+
+
+def test_bibtex_entry():
+    bibtex = _generate_bibtex(_fake_dataset())
+
+    assert bibtex.startswith("@dataset{dataset7,")
+    assert "title = {Models}" in bibtex
+    assert "author = {Ada Lovelace and Alan Turing}" in bibtex
+    assert "year = {2024}" in bibtex
+    assert "doi = {10.1234/x}" in bibtex
+    assert "url = {https://doi.org/10.1234/x}" in bibtex
+    # HTML and line breaks are stripped from the description
+    assert "description = {Some text here}" in bibtex
+
+
+def test_bibtex_hides_the_authors_of_an_anonymous_dataset():
+    assert "author =" not in _generate_bibtex(_fake_dataset(anonymous=True))
+
+
+def test_a_dataset_can_only_be_deleted_inside_its_window():
+    recent = DataSet(created_at=datetime.now(pytz.utc) - timedelta(days=1))
+    old = DataSet(
+        created_at=datetime.now(pytz.utc)
+        - timedelta(days=DataSet.DELETE_WINDOW_DAYS + 1)
+    )
+
+    assert recent.is_deletable()
+    assert not old.is_deletable()

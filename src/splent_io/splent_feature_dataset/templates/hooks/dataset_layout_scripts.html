@@ -1,0 +1,64 @@
+{# What uvlhub's layout carried for every page that shows datasets: the QR
+   modal the DOI pills open, copyText() for their copy button, and the
+   handler of the "Download" format menus. #}
+{% include "dataset/_qr_modal.html" %}
+
+<script>
+function copyText(id) {
+    const text = document.getElementById(id).innerText;
+    navigator.clipboard.writeText(text).then(() => {
+        const icon = document.querySelector(`[onclick="copyText('${id}')"]`);
+        const tooltip = bootstrap.Tooltip.getInstance(icon);
+
+        // Temporarily switch the label to "Copied!"
+        icon.setAttribute('data-bs-original-title', 'Copied!');
+        tooltip.show();
+
+        // Wait 1.5s, then restore the original title and hide the tooltip.
+        setTimeout(() => {
+            icon.setAttribute('data-bs-original-title', 'Copy DOI');
+            tooltip.hide();
+        }, 1500);
+    });
+}
+</script>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const downloadMenus = Array.from(document.querySelectorAll('[data-download-menu]'));
+
+    downloadMenus.forEach((menu) => {
+        const downloadButton = menu.querySelector('[data-download-formats-action]');
+        const baseUrl = downloadButton?.dataset.downloadBaseUrl;
+        const formatCheckboxes = Array.from(menu.querySelectorAll('.download-format-checkbox'));
+
+        if (!downloadButton || !baseUrl || formatCheckboxes.length === 0) {
+            return;
+        }
+
+        const updateButtonState = () => {
+            downloadButton.disabled = !formatCheckboxes.some((checkbox) => checkbox.checked);
+        };
+
+        formatCheckboxes.forEach((checkbox) => {
+            checkbox.addEventListener('change', updateButtonState);
+        });
+
+        downloadButton.addEventListener('click', () => {
+            const selectedFormats = formatCheckboxes
+                .filter((checkbox) => checkbox.checked)
+                .map((checkbox) => checkbox.value);
+
+            if (selectedFormats.length === 0) {
+                return;
+            }
+
+            const downloadUrl = new URL(baseUrl, window.location.origin);
+            selectedFormats.forEach((format) => downloadUrl.searchParams.append('formats', format));
+            window.location.href = downloadUrl.toString();
+        });
+
+        updateButtonState();
+    });
+});
+</script>

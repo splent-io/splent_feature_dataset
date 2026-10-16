@@ -1,0 +1,289 @@
+"""Functional tests for the dataset pages: the DOI landing page and its
+machine-readable variants, BibTeX, QR, downloads, My datasets, the profile
+summary and what the feature adds to the layout and the home."""
+
+import json
+import os
+
+from splent_framework.db import db
+from splent_framework.hooks.template_hooks import (
+    get_template_hooks,
+    register_template_hook,
+)
+
+from splent_io.splent_feature_dataset.models import DOIMapping
+from splent_io.splent_feature_dataset.services import dataset_storage_dir
+
+
+def _setup(test_client, make_user, make_dataset, **kwargs):
+    with test_client.application.app_context():
+        user = make_user()
+        dataset = make_dataset(user, **kwargs)
+        return user.id, dataset.id
+
+
+# ── DOI landing page ─────────────────────────────────────────────────────────
+
+
+def test_doi_page_shows_the_dataset(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    response = test_client.get("/doi/10.1234/test1/")
+
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "Test dataset" in body
+    assert "Ada Lovelace" in body and "0000-0002-1825-0097" in body
+    assert "Journal Article" in body
+    assert "10.1234/test1" in body
+    assert 'id="dataset-export-bibtex"' in body
+    assert "https://zenodo.org/record/42" in body
+    assert "Accept" in response.headers["Vary"]
+    assert "cite-as" in response.headers["Link"]
+    assert "view_cookie=" in response.headers["Set-Cookie"]
+
+
+def test_doi_page_without_file_features_shows_the_empty_workbench(
+    test_client, make_user, make_dataset
+):
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get("/doi/10.1234/test1/").data.decode()
+
+    if not get_template_hooks("dataset.view.workbench"):
+        assert "No models in this dataset yet" in body
+
+
+def test_doi_page_draws_the_workbench_hooks_with_the_dataset(
+    test_client, make_user, make_dataset, monkeypatch
+):
+    from splent_framework.hooks import template_hooks
+
+    _setup(test_client, make_user, make_dataset)
+    monkeypatch.setattr(template_hooks, "_hooks", dict(template_hooks._hooks))
+    register_template_hook(
+        "dataset.view.workbench",
+        lambda dataset: f'<div id="wb">{dataset.ds_meta_data.title}</div>',
+    )
+
+    body = test_client.get("/doi/10.1234/test1/").data.decode()
+
+    assert '<div id="wb">Test dataset</div>' in body
+    assert "No models in this dataset yet" not in body
+
+
+def test_unknown_doi_is_404(test_client):
+    assert test_client.get("/doi/10.9999/nothing/").status_code == 404
+
+
+def test_superseded_doi_redirects(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+    with test_client.application.app_context():
+        db.session.add(
+            DOIMapping(dataset_doi_old="10.1234/old", dataset_doi_new="10.1234/test1")
+        )
+        db.session.commit()
+
+    response = test_client.get("/doi/10.1234/old/")
+
+    assert response.status_code == 302
+    assert "/doi/10.1234/test1" in response.location
+
+
+def test_doi_page_negotiates_json_ld(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    response = test_client.get(
+        "/doi/10.1234/test1/", headers={"Accept": "application/ld+json"}
+    )
+
+    assert response.content_type.startswith("application/ld+json")
+    data = json.loads(response.data)
+    assert data["@type"] == "Dataset"
+    assert data["name"] == "Test dataset"
+
+
+def test_doi_page_negotiates_turtle_and_datacite(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    turtle = test_client.get("/doi/10.1234/test1/", headers={"Accept": "text/turtle"})
+    datacite = test_client.get(
+        "/doi/10.1234/test1/",
+        headers={"Accept": "application/vnd.datacite.datacite+json"},
+    )
+
+    assert turtle.content_type.startswith("text/turtle")
+    assert datacite.content_type.startswith("application/vnd.datacite.datacite+json")
+
+
+# ── BibTeX and QR ────────────────────────────────────────────────────────────
+
+
+def test_bibtex_download_and_content(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    download = test_client.get(f"/datasets/export-bibtex/{dataset_id}")
+    content = test_client.get(f"/datasets/export-bibtex-content/{dataset_id}")
+    by_doi = test_client.get("/doi/10.1234/test1/bibtex/")
+
+    assert download.mimetype == "application/x-bibtex"
+    assert b"@dataset{" in download.data
+    assert content.get_json()["filename"] == f"{dataset_id}_bibtex.bib"
+    assert by_doi.data == download.data
+
+
+def test_bibtex_needs_a_doi(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset, doi=None)
+
+    assert test_client.get(f"/datasets/export-bibtex/{dataset_id}").status_code == 400
+
+
+def test_qr_codes(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    png = test_client.get(f"/datasets/{dataset_id}/qr")
+    svg = test_client.get("/doi/10.1234/test1/qr/?format=svg&download=1")
+
+    assert png.mimetype == "image/png" and png.data[:4] == b"\x89PNG"
+    assert svg.mimetype == "image/svg+xml"
+    assert "attachment" in svg.headers["Content-Disposition"]
+
+
+def test_qr_needs_a_doi(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset, doi=None)
+
+    assert test_client.get(f"/datasets/{dataset_id}/qr").status_code == 404
+
+
+# ── Downloads ────────────────────────────────────────────────────────────────
+
+
+def test_download_of_a_dataset_without_files_is_404(
+    test_client, make_user, make_dataset
+):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
+
+
+def test_download_zips_the_stored_files(
+    test_client, make_user, make_dataset, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    user_id, dataset_id = _setup(test_client, make_user, make_dataset)
+    folder = os.path.join(dataset_storage_dir(user_id, dataset_id), "uvl")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.uvl"), "w") as f:
+        f.write("features")
+
+    response = test_client.get(f"/datasets/download/{dataset_id}?formats=uvl")
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/zip"
+    assert "download_cookie=" in response.headers["Set-Cookie"]
+
+
+def test_download_rejects_unknown_formats(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    assert (
+        test_client.get(f"/datasets/download/{dataset_id}?formats=pdf").status_code
+        == 400
+    )
+
+
+def test_download_all(test_client, tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+
+    response = test_client.get("/datasets/download/all")
+
+    assert response.status_code == 200
+    assert "uvlhub_bulk_" in response.headers["Content-Disposition"]
+
+
+# ── My datasets, local datasets, profile summary ─────────────────────────────
+
+
+def test_my_datasets_requires_login(test_client):
+    response = test_client.get("/datasets/list")
+    assert response.status_code == 302
+    assert "/login" in response.location
+
+
+def test_my_datasets_lists_published_and_local(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user, title="Published one")
+        make_dataset(user, doi=None, title="Local one")
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+
+    assert "Published one" in body
+    assert "Local one" in body
+
+
+def test_local_dataset_is_only_for_its_owner(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        owner = make_user()
+        local_id = make_dataset(owner, doi=None, title="Local one").id
+        make_user("other@example.com")
+
+    login()
+    assert test_client.get(f"/datasets/unsynchronized/{local_id}/").status_code == 200
+    test_client.get("/logout")
+    login("other@example.com")
+    # pass_or_abort answers 404: someone else's draft is not shown to exist.
+    assert test_client.get(f"/datasets/unsynchronized/{local_id}/").status_code == 404
+
+
+def test_profile_summary_counts_the_users_datasets(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user, title="One")
+        make_dataset(user, doi="10.1234/two", title="Two")
+    login()
+
+    body = test_client.get("/profile/summary").data.decode()
+
+    assert "Uploaded datasets:</strong> 2 datasets" in body
+    assert "One" in body and "Two" in body
+
+
+# ── Layout and home ──────────────────────────────────────────────────────────
+
+
+def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get("/").data.decode()
+
+    assert 'id="main-datasets-real"' in body
+    assert "Test dataset" in body
+
+
+def test_header_offers_download_all(test_client):
+    body = test_client.get("/").data.decode()
+
+    assert 'id="download-all-button"' in body
+    assert "/datasets/download/all" in body
+    assert 'id="datasetQrModal"' in body  # the modal the DOI pills open
+
+
+def test_sidebar_has_the_datasets_section_when_signed_in(test_client, make_user, login):
+    with test_client.application.app_context():
+        make_user()
+
+    assert "My datasets" not in test_client.get("/").data.decode()
+    login()
+    body = test_client.get("/").data.decode()
+
+    assert ">Datasets<" in body
+    assert "My datasets" in body
+    assert body.index("My datasets") < body.index("Developer")
