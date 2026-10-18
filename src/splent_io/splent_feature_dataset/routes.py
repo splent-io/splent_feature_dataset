@@ -490,3 +490,7 @@ def my_profile():
         pagination=pagination,
         total_datasets=pagination.total,
     )
+
+
+# The pages that change things, and the REST API, live in their own modules.
+from splent_io.splent_feature_dataset import routes_api, routes_edit  # noqa: E402,F401

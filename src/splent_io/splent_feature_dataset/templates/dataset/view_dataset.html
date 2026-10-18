@@ -31,6 +31,10 @@
 <ol class="breadcrumb text-muted fs-6 fw-semibold">
     <li class="breadcrumb-item"><a href="/" class="">Home</a></li>
     <li class="breadcrumb-item text-muted">{{ dataset.ds_meta_data.title }}</li>
+    {# The file open in the workbench, when a route chose one (hubfile). #}
+    {% if selected_file is defined and selected_file %}
+    <li class="breadcrumb-item text-muted">{{ selected_file.name }}</li>
+    {% endif %}
 </ol>
 {% endblock %}
 

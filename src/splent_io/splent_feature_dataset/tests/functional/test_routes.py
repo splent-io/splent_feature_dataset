@@ -159,8 +159,10 @@ def test_qr_needs_a_doi(test_client, make_user, make_dataset):
 
 
 def test_download_of_a_dataset_without_files_is_404(
-    test_client, make_user, make_dataset
+    test_client, make_user, make_dataset, tmp_path, monkeypatch
 ):
+    # An empty storage: the product's own uploads may hold files for this id.
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     _, dataset_id = _setup(test_client, make_user, make_dataset)
 
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404

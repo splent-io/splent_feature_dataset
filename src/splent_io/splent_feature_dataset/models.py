@@ -127,6 +127,9 @@ class DataSet(db.Model):
     ds_meta_data = db.relationship(
         "DSMetaData", backref=db.backref("dataset", uselist=False)
     )
+    # uvlhub declared it on User (data_sets, backref "user"); auth's User does
+    # not know datasets, so the relationship is declared from this side.
+    user = db.relationship("User", backref=db.backref("data_sets", lazy=True))
 
     # Filled in by the features stacked on top: hubfile adds ``hubfiles`` (the
     # files of the dataset) and featuremodel ``feature_models`` (one per UVL),

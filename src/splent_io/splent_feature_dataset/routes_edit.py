@@ -1,0 +1,485 @@
+"""uvlhub's dataset pages that change things: upload (and import from a URL),
+edit metadata, replace a draft's UVL, publish a new version, publish to
+Zenodo (sync, retry), delete, and the TinyMCE runtime the forms load.
+
+The UVL files go through featuremodel and hubfile, publication through
+zenodo: features stacked on top of this one, reached through the service
+locator (see services._optional), never imported.
+"""
+
+import logging
+import os
+import shutil
+import uuid
+from urllib import error as urllib_error
+from urllib import parse as urllib_parse
+from urllib import request as urllib_request
+
+from flask import (
+    abort,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    url_for,
+)
+from flask_login import current_user
+from splent_framework.services.service_locator import service_proxy
+from werkzeug.utils import secure_filename
+
+from splent_io.splent_feature_auth.decorators import login_required
+from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset.decorators import is_dataset_owner
+from splent_io.splent_feature_dataset.forms import DataSetForm
+from splent_io.splent_feature_dataset.models import DataSet, PublicationType
+from splent_io.splent_feature_dataset.services import (
+    DatasetMetadataUpdateError,
+    DatasetMetadataValidationError,
+    LocalDatasetService,
+    _optional,
+    _required,
+)
+from splent_io.splent_feature_dataset.signals import dataset_published, dataset_updated
+
+logger = logging.getLogger(__name__)
+
+dataset_service = service_proxy("DataSetService")
+author_service = service_proxy("AuthorService")
+dsmetadata_service = service_proxy("DSMetaDataService")
+
+
+def _clear_temp():
+    """Empty the user's upload staging folder (hubfile's), when installed."""
+    hubfile_service = _optional("HubfileService")
+    if hubfile_service is not None:
+        hubfile_service.clear_temp()
+
+
+def _announce_update(dataset):
+    dataset_updated.send(current_app._get_current_object(), dataset=dataset)
+
+
+def _announce_published(dataset):
+    dataset_published.send(current_app._get_current_object(), dataset=dataset)
+
+
+def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
+    normalized_url = (import_url or "").strip()
+    if not normalized_url:
+        raise DatasetMetadataValidationError("Missing import URL.")
+
+    parsed_url = urllib_parse.urlparse(normalized_url)
+    if parsed_url.scheme not in {"http", "https"}:
+        raise DatasetMetadataValidationError("Import URL must use HTTP or HTTPS.")
+
+    original_name = (
+        os.path.basename(urllib_parse.unquote(parsed_url.path)) or "imported_model.uvl"
+    )
+    safe_name = secure_filename(original_name) or "imported_model.uvl"
+    if not safe_name.lower().endswith(".uvl"):
+        raise DatasetMetadataValidationError(
+            "The imported resource must be a .uvl file."
+        )
+
+    request_headers = {"User-Agent": "UVLHub dataset import"}
+    remote_request = urllib_request.Request(normalized_url, headers=request_headers)
+
+    try:
+        with urllib_request.urlopen(remote_request, timeout=15) as remote_response:
+            raw_content = remote_response.read()
+    except urllib_error.HTTPError as exc:
+        raise DatasetMetadataValidationError(
+            f"Unable to import the remote UVL file (HTTP {exc.code})."
+        ) from exc
+    except urllib_error.URLError as exc:
+        raise DatasetMetadataValidationError(
+            "Unable to reach the remote UVL URL."
+        ) from exc
+
+    if not raw_content:
+        raise DatasetMetadataValidationError("The imported UVL file is empty.")
+
+    try:
+        decoded_content = raw_content.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise DatasetMetadataValidationError(
+            "The imported UVL file must be UTF-8 encoded."
+        ) from exc
+
+    temp_root = user.temp_folder()
+    shutil.rmtree(temp_root, ignore_errors=True)
+    os.makedirs(temp_root, exist_ok=True)
+
+    import_uuid = str(uuid.uuid4())
+    server_filename = f"{import_uuid}_{safe_name}"
+    temp_path = os.path.join(temp_root, server_filename)
+    with open(temp_path, "w", encoding="utf-8", newline="\n") as imported_file:
+        imported_file.write(decoded_content)
+
+    return {
+        "name": safe_name,
+        "serverFilename": server_filename,
+        "size": os.path.getsize(temp_path),
+        "uuid": import_uuid,
+        "sourceUrl": normalized_url,
+    }
+
+
+@dataset_bp.route("/datasets/upload", methods=["GET", "POST"])
+@login_required
+def create_dataset():
+    form = DataSetForm()
+
+    if request.method == "POST":
+        dataset_type = request.form.get("dataset_type", "draft")
+
+        # 1. Create the local dataset
+        try:
+            local_service = LocalDatasetService(
+                dsmetadata_service,
+                dataset_service,
+                author_service,
+                _required("FeatureModelService"),
+                logger,
+            )
+            dataset, ds_meta, created_fms = local_service.create_local_dataset(
+                request.form, current_user
+            )
+        except Exception as exc:
+            return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
+
+        # 2. Draft -> stop here
+        if dataset_type == "draft":
+            shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
+            return (
+                jsonify(
+                    {
+                        "message": "Dataset created locally (draft).",
+                        "dataset_id": dataset.id,
+                    }
+                ),
+                200,
+            )
+
+        # 3. Zenodo
+        if dataset_type in {"zenodo", "zenodo_anonymous"}:
+            try:
+                doi = dataset_service.upload_to_zenodo(
+                    dataset, ds_meta, dataset_type, current_user
+                )
+            except Exception as exc:
+                return (
+                    jsonify(
+                        {
+                            "error": (
+                                f"Dataset created locally (ID: {dataset.id}), "
+                                f"but Zenodo upload failed: {exc}"
+                            ),
+                            "dataset_id": dataset.id,
+                        }
+                    ),
+                    200,
+                )
+
+            # 4. Indexing: explore listens to dataset-published, sent above.
+
+            return (
+                jsonify(
+                    {
+                        "message": "Dataset created and uploaded to Zenodo.",
+                        "dataset_id": dataset.id,
+                        "doi": doi,
+                    }
+                ),
+                200,
+            )
+
+        return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
+
+    _clear_temp()
+    return render_template(
+        "dataset/create_and_edit_dataset.html", form=form, preloaded_temp_files=[]
+    )
+
+
+@dataset_bp.route("/dataset/import", methods=["GET"])
+@dataset_bp.route("/dataset/import/", methods=["GET"])
+@login_required
+def import_dataset():
+    form = DataSetForm()
+    import_url = (request.args.get("import") or "").strip()
+    preloaded_temp_files = []
+    import_error = None
+    status_code = 200
+
+    if import_url:
+        shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
+        os.makedirs(current_user.temp_folder(), exist_ok=True)
+        try:
+            preloaded_temp_files.append(
+                _import_remote_uvl_to_temp(import_url, current_user)
+            )
+        except DatasetMetadataValidationError as exc:
+            logger.warning(
+                "[DATASET IMPORT] Validation error importing %s: %s", import_url, exc
+            )
+            import_error = str(exc)
+            status_code = 400
+        except Exception as exc:
+            logger.exception(
+                "[DATASET IMPORT] Unexpected error importing %s", import_url
+            )
+            import_error = f"Unexpected error importing dataset: {exc}"
+            status_code = 400
+    else:
+        _clear_temp()
+
+    return (
+        render_template(
+            "dataset/create_and_edit_dataset.html",
+            form=form,
+            preloaded_temp_files=preloaded_temp_files,
+            import_error=import_error,
+        ),
+        status_code,
+    )
+
+
+@dataset_bp.route("/dataset/edit/<int:dataset_id>", methods=["GET", "POST"])
+@login_required
+def edit_metadata(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+    form = DataSetForm()
+    if dataset.user_id != current_user.id:
+        abort(403)
+
+    if request.method == "POST":
+        is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        try:
+            update_result = dataset_service.update_metadata_from_request(
+                dataset,
+                request.form,
+                zenodo_service=_optional("ZenodoService"),
+            )
+            _announce_update(dataset)  # explore re-indexes it
+            if update_result.get("sync_deferred"):
+                warning_message = (
+                    "Dataset metadata updated locally. Zenodo is currently unavailable, "
+                    "so synchronization is still pending."
+                )
+                flash(warning_message, "warning")
+                if is_ajax:
+                    return (
+                        jsonify(
+                            {
+                                "message": warning_message,
+                                "metadata_synced": False,
+                                "sync_deferred": True,
+                            }
+                        ),
+                        200,
+                    )
+            if is_ajax:
+                return (
+                    jsonify(
+                        {
+                            "message": "Dataset updated successfully",
+                            "metadata_synced": update_result.get(
+                                "metadata_synced", True
+                            ),
+                            "sync_deferred": False,
+                        }
+                    ),
+                    200,
+                )
+            flash("Dataset updated successfully!", "success")
+        except DatasetMetadataValidationError as exc:
+            if is_ajax:
+                return jsonify({"message": str(exc)}), 400
+            flash(str(exc), "danger")
+            return redirect(url_for("dataset.edit_metadata", dataset_id=dataset_id))
+        except DatasetMetadataUpdateError as exc:
+            if is_ajax:
+                return jsonify({"message": f"Error updating metadata: {exc}"}), 400
+            flash(f"Error updating metadata: {exc}", "danger")
+        except Exception as exc:
+            logger.exception(
+                "[EDIT DATASET] Unexpected error updating dataset %s", dataset_id
+            )
+            if is_ajax:
+                return jsonify(
+                    {"message": f"Unexpected error updating metadata: {exc}"}
+                ), 400
+            flash(f"Unexpected error updating metadata: {exc}", "danger")
+
+        return redirect(url_for("dataset.list_dataset"))
+
+    return render_template(
+        "dataset/create_and_edit_dataset.html",
+        dataset=dataset,
+        is_edit=True,
+        form=form,
+        PublicationType=PublicationType,
+        preloaded_temp_files=[],
+    )
+
+
+@dataset_bp.route(
+    "/dataset/<int:dataset_id>/hubfile/<int:hubfile_id>/replace", methods=["POST"]
+)
+@login_required
+def replace_hubfile(dataset_id, hubfile_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+    if dataset.user_id != current_user.id:
+        abort(403)
+    try:
+        dataset_service.replace_hubfile(dataset, hubfile_id, request.files.get("file"))
+    except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify({"message": "UVL replaced successfully"}), 200
+
+
+@dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["POST"])
+@login_required
+def new_dataset_version(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+    if dataset.user_id != current_user.id:
+        abort(403)
+    try:
+        new_dataset = dataset_service.create_new_version(
+            dataset,
+            request.files.get("file"),
+            current_user,
+            zenodo_service=_required("ZenodoService"),
+        )
+        _announce_published(new_dataset)  # explore indexes it and its files
+    except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
+        return jsonify({"message": str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001 - surface Zenodo/versioning failures to the client
+        logger.exception("[NEW VERSION] Unexpected error for dataset %s", dataset_id)
+        return jsonify(
+            {"message": f"Unexpected error creating the new version: {exc}"}
+        ), 400
+    return (
+        jsonify(
+            {
+                "message": "New version published to Zenodo.",
+                "dataset_id": new_dataset.id,
+                "doi": new_dataset.ds_meta_data.dataset_doi,
+                "version": new_dataset.dataset_version,
+            }
+        ),
+        200,
+    )
+
+
+_DATASET_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
+
+_ASSET_MIMETYPES = {
+    ".js": "text/javascript",
+    ".mjs": "text/javascript",
+    ".css": "text/css",
+}
+
+
+@dataset_bp.route("/dataset/dist/<path:filename>", methods=["GET"])
+def dist_asset(filename):
+    """Serve the dataset's compiled front-end assets.
+
+    splent's BaseBlueprint asset route only matches a single path segment and
+    reads files in text mode, so it cannot serve the nested TinyMCE runtime
+    (models/, themes/, skins/, icons/, plugins/) the description editor loads
+    from base_url '/dataset/dist'. This route serves that tree with a path
+    converter and binary-safe streaming, taking precedence via its longer prefix.
+    """
+    dist = os.path.join(_DATASET_ASSETS_DIR, "dist")
+    if not os.path.isfile(os.path.join(dist, filename)):
+        # TinyMCE's runtime is served from the vendored package, not copied.
+        dist = os.path.join(_DATASET_ASSETS_DIR, "vendor", "npm", "tinymce")
+    response = send_from_directory(dist, filename)
+    mimetype = _ASSET_MIMETYPES.get(os.path.splitext(filename)[1])
+    if mimetype:
+        response.headers["Content-Type"] = mimetype
+    return response
+
+
+@dataset_bp.route("/datasets/retry-sync/<int:dataset_id>", methods=["POST"])
+@login_required
+@is_dataset_owner
+def retry_sync_dataset(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+
+    if not dataset.ds_meta_data.dataset_doi:
+        return jsonify({"error": "Dataset is not synchronized with Zenodo yet"}), 400
+
+    if dataset.ds_meta_data.metadata_synced:
+        return jsonify({"error": "Dataset metadata is already in sync"}), 400
+
+    try:
+        dataset_service._sync_metadata_in_zenodo_if_needed(
+            dataset, _required("ZenodoService")
+        )
+        dataset_service.mark_metadata_synced(dataset)
+        _announce_update(dataset)  # explore re-indexes it
+    except Exception as exc:
+        logger.exception(f"[RETRY SYNC ERROR] {exc}")
+        return jsonify({"error": f"Zenodo sync failed: {exc}"}), 500
+
+    return jsonify({"message": "Metadata successfully synced to Zenodo"}), 200
+
+
+@dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST", "GET"])
+@login_required
+@is_dataset_owner
+def sync_dataset(dataset_id):
+    dataset = dataset_service.get_or_404(dataset_id)
+
+    if dataset.ds_meta_data.dataset_doi:
+        return jsonify({"error": "Dataset already synchronized"}), 400
+
+    try:
+        doi = dataset_service.upload_to_zenodo(
+            dataset, dataset.ds_meta_data, "zenodo", current_user
+        )
+    except Exception as exc:
+        logger.exception(f"[SYNC ERROR] {exc}")
+        return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
+    # Indexing: explore listens to dataset-published, sent on publication.
+
+    if request.method == "GET":
+        # Browser redirect
+        return redirect(url_for("dataset.list_dataset"))
+    else:
+        # JSON response (useful for future AJAX callers)
+        return jsonify({"message": "Dataset synchronized", "doi": doi}), 200
+
+
+@dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])
+@login_required
+def delete_dataset(dataset_id):
+    """Delete a dataset (draft or synchronized) that belongs to the current user,
+    while it is still within its 30-day deletion window."""
+    dataset = dataset_service.get_or_404(dataset_id)
+
+    if dataset.user_id != current_user.id:
+        abort(403)
+
+    if not dataset.is_deletable():
+        flash(
+            f"This dataset can no longer be deleted: datasets can only be removed "
+            f"within {DataSet.DELETE_WINDOW_DAYS} days of creation.",
+            "danger",
+        )
+        return redirect(url_for("dataset.list_dataset"))
+
+    try:
+        dataset_service.delete_dataset(dataset)
+        flash("Dataset deleted successfully.", "success")
+        return redirect(url_for("dataset.list_dataset"))
+    except Exception as exc:
+        current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
+        flash(f"Error deleting dataset: {str(exc)}", "danger")
+        return redirect(url_for("dataset.list_dataset"))
