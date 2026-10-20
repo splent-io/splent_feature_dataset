@@ -3,6 +3,9 @@ import Mustache from 'mustache';
 // Configure Mustache delimiters
 Mustache.tags = ['[[', ']]'];
 
+// The signed-in user's own profile, served by the profile feature.
+const PROFILE_ME_URL = '/api/v1/profile/me';
+
 // ----------------- VALIDATORS -----------------
 
 function validateNameInput(input) {
@@ -164,15 +167,20 @@ export function initializeAuthors() {
     document.getElementById('add-myself-btn').addEventListener('click', async function () {
         const btn = this;
         try {
-            const res = await fetch('/api/me');
-            if (!res.ok) {
+            // The profile feature answers with name, surname, orcid and
+            // affiliation. A product without it answers 404, and the button
+            // then adds an empty author block for the user to fill in.
+            const res = await fetch(PROFILE_ME_URL, { headers: { "Accept": "application/json" } });
+            let data = {};
+            if (res.ok) {
+                data = await res.json();
+            } else if (res.status !== 404) {
                 const text = await res.text();
                 throw new Error(`Backend error ${res.status}: ${text}`);
             }
-            const data = await res.json();
 
             // Check whether an author with this ORCID is already present.
-            const existing = Array.from(document.querySelectorAll("#authors-container input[name*='[orcid]']"))
+            const existing = Boolean(data.orcid) && Array.from(document.querySelectorAll("#authors-container input[name*='[orcid]']"))
                 .some(input => input.value === data.orcid);
             if (existing) {
                 alert("You already added yourself!");
@@ -192,7 +200,7 @@ export function initializeAuthors() {
 
             // Fill in the fields of the newly created block.
             const base = document.getElementById(`author-${uniqueId}`);
-            base.querySelector('.author-name').value = `${data.name} ${data.surname}`;
+            base.querySelector('.author-name').value = [data.name, data.surname].filter(Boolean).join(' ');
             base.querySelector('.author-affiliation').value = data.affiliation || "";
             base.querySelector('.orcid-input').value = data.orcid || "";
 

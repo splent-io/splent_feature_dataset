@@ -683,7 +683,9 @@
             if (addMyselfBtn) {
                 addMyselfBtn.addEventListener('click', async function (e) {
                     try {
-                        var meResponse = await fetch('/api/me');
+                        // The profile feature's endpoint. Without it (404) there
+                        // is nobody to compare, and authors.js adds a blank block.
+                        var meResponse = await fetch('/api/v1/profile/me', { headers: { 'Accept': 'application/json' } });
                         if (!meResponse.ok) return;
                         var me = await meResponse.json();
                         var meName = normalizeText((me.name || '') + ' ' + (me.surname || ''));
