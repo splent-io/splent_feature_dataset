@@ -83,6 +83,21 @@ def block_outbound_http(request):
         yield
 
 
+@pytest.fixture(autouse=True)
+def x_api_key_header(test_app, monkeypatch):
+    """The header these tests send their API keys in.
+
+    uvlhub's clients send the token raw in X-API-Key, which apikeys reads once
+    a product names that header in APIKEYS_HEADER_ALIASES. The tests were
+    written against that convention, so they name it themselves, and they
+    offer every registered scope (the dataset ones included) whatever the
+    product running the suite narrows APIKEYS_SCOPES to.
+    """
+    monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", ["X-API-Key"])
+    monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", [])
+    monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
+
+
 @pytest.fixture(scope="module")
 def test_client(test_app):
     from splent_framework.db import db

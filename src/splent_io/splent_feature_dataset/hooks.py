@@ -5,7 +5,8 @@ the product's slots:
 
 - the "Datasets" section of the signed-in sidebar (before "Developer"),
 - the "Download all" button of the header (after "Cite us!"),
-- the top datasets on the home page (home.main),
+- the top datasets on the home page (home.section, first of the sections,
+  since a repository's home is about what it holds),
 - the QR modal, copyText() and the download-format menus (layout.scripts).
 """
 
@@ -37,5 +38,8 @@ def dataset_layout_scripts():
 
 register_template_hook("layout.authenticated_sidebar", sidebar_datasets, order=50)
 register_template_hook("layout.navbar.items", navbar_download_all)
-register_template_hook("home.main", home_datasets)
+# home.section is the slot every home page opens for content features, in
+# their registered order. Order 10 puts the datasets ahead of the usual
+# sections (posts and events at 20, partners at 30, photos at 40).
+register_template_hook("home.section", home_datasets, order=10)
 register_template_hook("layout.scripts", dataset_layout_scripts)

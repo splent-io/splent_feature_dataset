@@ -42,22 +42,22 @@ routes     = ["/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/",
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
 commands   = []
-hooks      = ["home.main", "layout.authenticated_sidebar", "layout.navbar.items", "layout.scripts"]
+hooks      = ["home.section", "layout.authenticated_sidebar", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService"]
 signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-updated", "dataset-viewed"]
-translations = []
+translations = ["es"]
 docker     = []
 
 [tool.splent.contract.requires]
-features = ["apikeys", "auth"]
-env_vars = ["FLAMAPY_IDE_ORIGINS", "PREFERRED_URL_SCHEME", "SERVER_NAME", "WORKING_DIR"]
+features = ["apikeys", "auth", "hubfile"]
+env_vars = ["FLAMAPY_IDE_ORIGINS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = []
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService"]
 templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html", "hooks/sidebar_datasets.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
-hooks     = ["dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.main", "layout.authenticated_sidebar", "layout.navbar.items", "layout.scripts"]
+hooks     = ["dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.authenticated_sidebar", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
 # ── Configuration ─────────────────────────────────────────────────────────────

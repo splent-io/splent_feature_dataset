@@ -1,9 +1,11 @@
 """uvlhub's REST API (v1) for datasets and their files.
 
-Authenticated with an API key: Authorization: Bearer, or uvlhub's X-API-Key
-header (splent_feature_apikeys_uvlhub turns one into the other), with the
-read_dataset / write_dataset scopes. The upload also accepts a session, the
-way flamapyIDE posts a model. Token-authenticated, so outside CSRF.
+Authenticated with an apikeys token carrying the read_dataset or
+write_dataset scope, which this feature registers (see __init__.py). The
+token travels in Authorization: Bearer, or raw in any header the product
+names in APIKEYS_HEADER_ALIASES (X-API-Key, say); apikeys reads both. The
+upload also accepts a session, the way flamapyIDE posts a model.
+Token-authenticated, so outside CSRF.
 """
 
 import logging
@@ -17,7 +19,11 @@ from splent_framework.db import db
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
-from splent_io.splent_feature_apikeys.decorators import require_token, resolve_token
+from splent_io.splent_feature_apikeys.decorators import (
+    bearer_token,
+    require_token,
+    resolve_token,
+)
 from splent_io.splent_feature_auth.models import User
 from splent_io.splent_feature_dataset import dataset_bp
 from splent_io.splent_feature_dataset.models import DataSet
@@ -234,10 +240,12 @@ def api_upload_dataset():
 
     # Two auth mechanisms: the flamapyIDE session (cookie) and an API key with
     # the write_dataset scope. Only the API-key path runs the synchronous
-    # flamapy check, so the IDE flow keeps its current behaviour.
+    # flamapy check, so the IDE flow keeps its current behaviour. A key counts
+    # in whatever header apikeys reads one from (Bearer or the product's
+    # aliases); the session wins when both arrive.
     authenticated_user = current_user if current_user.is_authenticated else None
     api_key_user = None
-    if not authenticated_user and request.headers.get("X-API-Key"):
+    if not authenticated_user and bearer_token():
         _, api_key_error = resolve_token("write_dataset")
         if api_key_error:
             return api_key_error

@@ -1,7 +1,9 @@
 from flask import current_app
+from flask_babel import lazy_gettext as _l
 from splent_framework.blueprints.base_blueprint import create_blueprint
 from splent_framework.services.service_locator import register_service
 
+from splent_io.splent_feature_apikeys.scopes import register_api_scope
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -15,6 +17,7 @@ dataset_bp = create_blueprint(__name__)
 
 
 def init_feature(app):
+    _register_api_scopes()
     _exempt_api_from_csrf(app)
     _allow_flamapy_ide_uploads(app)
     register_service(app, "DataSetService", DataSetService)
@@ -23,6 +26,14 @@ def init_feature(app):
     register_service(app, "DOIMappingService", DOIMappingService)
     register_service(app, "DSViewRecordService", DSViewRecordService)
     register_service(app, "DSDownloadRecordService", DSDownloadRecordService)
+
+
+def _register_api_scopes():
+    """The scopes the REST API checks (routes_api.py), declared by the feature
+    that checks them so a token can be granted them. A product narrows what
+    it offers with apikeys' APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES."""
+    register_api_scope("read_dataset", _l("Read datasets and their files"))
+    register_api_scope("write_dataset", _l("Upload, publish and version datasets"))
 
 
 def _exempt_api_from_csrf(app):
