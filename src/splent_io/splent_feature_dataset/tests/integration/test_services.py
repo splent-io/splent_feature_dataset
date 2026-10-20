@@ -87,6 +87,7 @@ def test_zip_from_storage_takes_the_selected_formats(
     clean_database, make_user, make_dataset, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     user = make_user()
     dataset = make_dataset(user)
     base = dataset_storage_dir(user.id, dataset.id)
@@ -106,6 +107,7 @@ def test_zip_of_all_datasets_skips_unpublished_ones(
     clean_database, make_user, make_dataset, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     user = make_user()
     published = make_dataset(user)
     local = make_dataset(user, doi=None)

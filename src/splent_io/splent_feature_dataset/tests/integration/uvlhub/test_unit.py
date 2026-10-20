@@ -156,7 +156,7 @@ def test_zip_from_storage_filters_files_by_selected_formats(tmp_path, monkeypatc
     dataset.user_id = 42
     dataset.id = 99
 
-    base = tmp_path / "uploads" / "user_42" / "dataset_99"
+    base = tmp_path / "protected" / "hubfile" / "user_42" / "dataset_99"
     (base / "uvl").mkdir(parents=True)
     (base / "glencoe").mkdir(parents=True)
     (base / "dimacs").mkdir(parents=True)
@@ -165,6 +165,7 @@ def test_zip_from_storage_filters_files_by_selected_formats(tmp_path, monkeypatc
     (base / "dimacs" / "model.cnf").write_text("cnf", encoding="utf-8")
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
 
     zip_path = service.zip_from_storage(dataset, formats=["uvl", "dimacs"])
 
@@ -182,14 +183,15 @@ def test_zip_all_datasets_by_formats_only_includes_selected_format(
     monkeypatch.chdir(tmp_path)
     # The port reads the storage root from WORKING_DIR, not from the cwd.
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
 
-    ds10 = tmp_path / "uploads" / "user_1" / "dataset_10"
+    ds10 = tmp_path / "protected" / "hubfile" / "user_1" / "dataset_10"
     ds10.joinpath("uvl").mkdir(parents=True)
     ds10.joinpath("glencoe").mkdir(parents=True)
     ds10.joinpath("uvl", "a.uvl").write_text("a", encoding="utf-8")
     ds10.joinpath("glencoe", "a.json").write_text("a", encoding="utf-8")
 
-    ds11 = tmp_path / "uploads" / "user_1" / "dataset_11"
+    ds11 = tmp_path / "protected" / "hubfile" / "user_1" / "dataset_11"
     ds11.joinpath("glencoe").mkdir(parents=True)
     ds11.joinpath("glencoe", "b.json").write_text("b", encoding="utf-8")
 

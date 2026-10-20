@@ -1494,6 +1494,7 @@ def test_api_transfer_offers_the_lineage_and_moves_it_only_once_accepted(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     token = _api_token(test_client, ["write_dataset"])
     owner_id = _test_user_id(test_client)
     v1, v2 = _seed_lineage(
@@ -1564,6 +1565,7 @@ def test_api_transfer_can_be_declined_and_the_dataset_stays_put(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     token = _api_token(test_client, ["write_dataset"])
     owner_id = _test_user_id(test_client)
     (dataset,) = _seed_lineage(

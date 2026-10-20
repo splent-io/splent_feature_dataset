@@ -666,6 +666,7 @@ def test_create_new_version_removes_the_clone_when_zenodo_fails(
     from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("orphan-clone@example.com", versions=1)
     zenodo = MagicMock()
     zenodo.create_new_version_draft.side_effect = RuntimeError("Zenodo returned 502")
@@ -700,6 +701,7 @@ def test_create_new_version_keeps_the_clone_when_the_doi_read_fails_after_publis
     from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("published-orphan@example.com", versions=1)
     zenodo = _zenodo_that_publishes()
     zenodo.get_doi.side_effect = RuntimeError("read timed out")
@@ -729,6 +731,7 @@ def test_create_new_version_keeps_the_clone_when_zenodo_returns_no_doi_after_pub
     from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("published-nodoi@example.com", versions=1)
     zenodo = _zenodo_that_publishes()
     zenodo.get_doi.return_value = ""
@@ -758,6 +761,7 @@ def test_create_new_version_records_the_deposition_before_publishing(
     from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("deposition-first@example.com", versions=1)
 
     seen = {}
@@ -792,6 +796,7 @@ def test_discard_unpublished_version_refuses_a_row_that_names_a_deposition(
     from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     _, (v1,) = _make_lineage("guard@example.com", versions=1)
 
     DataSetService()._discard_unpublished_version(v1)
@@ -1084,7 +1089,7 @@ def _dataset_dir(root, user_id, dataset_id):
     import os
 
     return os.path.join(
-        str(root), "uploads", f"user_{user_id}", f"dataset_{dataset_id}"
+        str(root), "protected", "hubfile", f"user_{user_id}", f"dataset_{dataset_id}"
     )
 
 
@@ -1105,6 +1110,7 @@ def test_transfer_ownership_moves_the_whole_lineage_and_its_files(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("transfer-from@example.com")
     service_account = UserRepository().create(
         email="transfer-to@example.com", password="pw-123456"
@@ -1134,6 +1140,7 @@ def test_transfer_ownership_works_without_files_on_disk(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     _, (v1,) = _make_lineage("transfer-nofiles@example.com", versions=1)
     service_account = UserRepository().create(
         email="transfer-nofiles-to@example.com", password="pw-123456"
@@ -1148,6 +1155,7 @@ def test_transfer_ownership_rejects_the_current_owner(
     test_app, clean_database, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("transfer-self@example.com", versions=1)
 
     with pytest.raises(DatasetOwnershipError, match="already belongs"):
@@ -1160,6 +1168,7 @@ def test_transfer_ownership_refuses_a_lineage_split_across_accounts(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("transfer-split@example.com")
     other = UserRepository().create(
         email="transfer-split-other@example.com", password="pw-123456"
@@ -1192,6 +1201,7 @@ def test_transfer_ownership_moves_every_branch_of_a_split_lineage(
     )
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("split-branch@example.com", versions=1)
     target = UserRepository().create(
         email="split-branch-to@example.com", password="pw-123456"
@@ -1239,6 +1249,7 @@ def test_request_ownership_transfer_moves_nothing_until_it_is_accepted(
     from splent_io.splent_feature_dataset.models import DatasetTransferStatus
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("offer-from@example.com")
     recipient = UserRepository().create(
         email="offer-to@example.com", password="pw-123456"
@@ -1265,6 +1276,7 @@ def test_accept_ownership_transfer_moves_the_whole_lineage(
     from splent_io.splent_feature_dataset.models import DatasetTransferStatus
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("accept-from@example.com")
     recipient = UserRepository().create(
         email="accept-to@example.com", password="pw-123456"
@@ -1289,6 +1301,7 @@ def test_declined_transfer_leaves_the_dataset_where_it_was(
     from splent_io.splent_feature_dataset.models import DatasetTransferStatus
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("decline-from@example.com", versions=1)
     recipient = UserRepository().create(
         email="decline-to@example.com", password="pw-123456"
@@ -1312,6 +1325,7 @@ def test_only_the_receiving_account_can_accept_a_transfer(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("wrong-accept-from@example.com", versions=1)
     recipient = UserRepository().create(
         email="wrong-accept-to@example.com", password="pw-123456"
@@ -1338,6 +1352,7 @@ def test_a_second_offer_on_the_same_lineage_is_refused(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("double-offer@example.com")
     first = UserRepository().create(
         email="double-offer-one@example.com", password="pw-123456"
@@ -1362,6 +1377,7 @@ def test_a_cancelled_offer_can_no_longer_be_accepted(
     from splent_io.splent_feature_dataset.models import DatasetTransferStatus
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1,) = _make_lineage("cancel-from@example.com", versions=1)
     recipient = UserRepository().create(
         email="cancel-to@example.com", password="pw-123456"
@@ -1386,6 +1402,7 @@ def test_transfer_ownership_restores_the_files_it_moved_when_it_fails(
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     owner, (v1, v2) = _make_lineage("transfer-rollback@example.com")
     target = UserRepository().create(
         email="transfer-rollback-to@example.com", password="pw-123456"

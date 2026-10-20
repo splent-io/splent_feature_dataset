@@ -163,6 +163,7 @@ def test_download_of_a_dataset_without_files_is_404(
 ):
     # An empty storage: the product's own uploads may hold files for this id.
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     _, dataset_id = _setup(test_client, make_user, make_dataset)
 
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
@@ -172,6 +173,7 @@ def test_download_zips_the_stored_files(
     test_client, make_user, make_dataset, tmp_path, monkeypatch
 ):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     user_id, dataset_id = _setup(test_client, make_user, make_dataset)
     folder = os.path.join(dataset_storage_dir(user_id, dataset_id), "uvl")
     os.makedirs(folder)
@@ -196,6 +198,7 @@ def test_download_rejects_unknown_formats(test_client, make_user, make_dataset):
 
 def test_download_all(test_client, tmp_path, monkeypatch):
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
 
     response = test_client.get("/datasets/download/all")
 

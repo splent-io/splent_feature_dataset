@@ -120,14 +120,11 @@ def _zenodo_unavailable_errors() -> tuple:
 def dataset_storage_dir(user_id: int, dataset_id: int) -> str:
     """Where a dataset's files live, one folder per format (uvl, glencoe…).
 
-    The same layout uvlhub used, so its uploads folder carries over as is.
+    hubfile owns the layout, the same one uvlhub used.
     """
-    return os.path.join(
-        os.getenv("WORKING_DIR", ""),
-        "uploads",
-        f"user_{user_id}",
-        f"dataset_{dataset_id}",
-    )
+    from splent_io.splent_feature_hubfile.storage import dataset_dir
+
+    return dataset_dir(user_id, dataset_id)
 
 
 class DataSetService(BaseService):
@@ -1826,9 +1823,9 @@ class DataSetService(BaseService):
         self, zip_path: str, formats: Optional[List[str]] = None
     ):
         selected_formats = self.resolve_download_formats(formats)
-        # uvlhub read "uploads" relative to the working directory; the storage
-        # root is spelled out here so the result does not depend on it.
-        uploads = os.path.join(os.getenv("WORKING_DIR", ""), "uploads")
+        from splent_io.splent_feature_hubfile.storage import storage_root
+
+        uploads = storage_root()
         with zipfile.ZipFile(zip_path, "w") as zipf:
             if not os.path.isdir(uploads):
                 return
