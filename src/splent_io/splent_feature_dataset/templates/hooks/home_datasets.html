@@ -63,11 +63,13 @@
 
                 <div class="datasets-home-description">{{ dataset.ds_meta_data.description | rich_text }}</div>
 
+                {% if dataset.ds_meta_data.tags %}
                 <div class="datasets-home-tags">
                     {% for tag in dataset.ds_meta_data.tags.split(',') %}
                         <span class="badge bg-secondary">{{ tag.strip() }}</span>
                     {% endfor %}
                 </div>
+                {% endif %}
 
                 {# View and download, in the formats the dataset is stored in.
                    Every menu of the section shares one name, so opening one

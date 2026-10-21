@@ -488,6 +488,18 @@ def test_the_home_section_is_empty_without_datasets(test_client):
     assert _home_section(test_client) == ""
 
 
+def test_the_home_section_draws_a_dataset_without_tags(
+    test_client, make_user, make_dataset
+):
+    # The column may be empty, as a dataset imported without keywords left it.
+    _setup(test_client, make_user, make_dataset, tags=None)
+
+    html = _home_section(test_client)
+
+    assert "Test dataset" in html
+    assert "datasets-home-tags" not in html
+
+
 def test_the_home_section_has_no_inline_script_and_no_metronic_icons(
     test_client, make_user, make_dataset
 ):
