@@ -829,9 +829,10 @@
         };
     })();
 </script>
-{% if endpoint_exists('hubfile.upload_file') %}
-<script src="{{ url_for('hubfile.assets', subfolder='dist', filename='hubfile.bundle.js') }}"></script>
-{% endif %}
+{# The scripts of the features stacked on top, ahead of this feature's own,
+   through the dataset.form.scripts slot: hubfile's, which turns the upload
+   step into a dropzone, say. #}
+{{ render_template_hooks("dataset.form.scripts") }}
 <script src="{{ url_for('dataset.assets', subfolder='dist', filename='dataset.bundle.js') }}"></script>
 
 

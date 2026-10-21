@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-21 05:31+0000\n"
+"POT-Creation-Date: 2026-10-21 09:27+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -113,24 +113,19 @@ msgstr[1] "%(num)d no me gusta"
 msgid "Anonymous"
 msgstr "Anónimo"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:82
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:84
 msgid "View"
 msgstr "Ver"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:88
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:90
 #, python-format
 msgid "Download (%(size)s)"
 msgstr "Descargar (%(size)s)"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:95
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:97
 msgid "Formats"
 msgstr "Formatos"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:105
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:107
 msgid "Download"
 msgstr "Descargar"
-
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:124
-msgid "Explore more datasets"
-msgstr "Explorar más datasets"
-

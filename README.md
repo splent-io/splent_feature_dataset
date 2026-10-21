@@ -62,6 +62,35 @@ keeps the name `hubfile` it had when hubfile owned the layout, so the files
 already stored are found where they are. hubfile writes the files and hands
 the same helpers on from `splent_feature_hubfile.storage`.
 
+## The features stacked on top
+
+hubfile, featuremodel, zenodo, rating, statistics and explore require
+this feature, and flamapy and factlabel build on hubfile. This feature
+requires none of them, so a product line can state `hubfile => dataset`
+without the reverse, which would leave no product it could load. It
+reaches them in two ways, and both leave the page or the call working
+when the feature is missing.
+
+- Services, through the service locator (`HubfileService`,
+  `FeatureModelService`, `ZenodoService`…), never through an import.
+- Slots on its pages, which the features above fill from their `hooks.py`.
+
+| Slot | Where | Filled by |
+|------|-------|-----------|
+| `dataset.home.actions` | Under the top datasets of the home section | explore, with its "Explore more datasets" link |
+| `dataset.form.scripts` | On the upload and edit form, ahead of this feature's bundle | hubfile, with the bundle of its dropzone |
+| `dataset.view.meta` | The metadata column of the dataset page | hubfile (file tree), rating |
+| `dataset.view.workbench` | The body of the dataset page | hubfile |
+| `dataset.view.scripts` | The end of the dataset page | hubfile |
+
+The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
+argument, and those of `dataset.view.*` get the dataset.
+
+`requires.features_optional` names the features it uses when they are
+there and does without otherwise. orcid and signup add their sign-in and
+sign-up pages to what the API answers an anonymous flamapyIDE, and profile
+gives the "Add myself" button of the form its author.
+
 ## Develop
 
 ```bash

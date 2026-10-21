@@ -119,11 +119,8 @@
     {% endfor %}
     </div>
 
-    {# Shown once the product has the explore page. #}
-    {% if endpoint_exists('explore.index') %}
-    <a href="{{ url_for('explore.index') }}" class="btn btn-primary datasets-home-explore">
-        {{ icon('search', size=16) }}
-        <span>{{ _('Explore more datasets') }}</span>
-    </a>
-    {% endif %}
+    {# What the features stacked on top offer under the list, through the
+       dataset.home.actions slot: explore's "Explore more datasets" link,
+       say. Nothing at all while no feature fills it. #}
+    {{ render_template_hooks("dataset.home.actions") }}
 </section>
