@@ -405,7 +405,7 @@ def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
 
     body = test_client.get("/").data.decode()
 
-    assert 'id="main-datasets-real"' in body
+    assert '<section class="container section datasets-home">' in body
     assert "Test dataset" in body
 
 
@@ -443,13 +443,52 @@ def test_the_home_section_has_no_inline_script_and_no_metronic_icons(
     assert 'data-feather="eye"' in html
 
 
-def test_the_home_section_script_is_an_asset_of_the_layout(test_client):
+def test_the_home_section_shows_its_cards_without_javascript(
+    test_client, make_user, make_dataset
+):
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
     body = test_client.get("/").data.decode()
 
-    assert "/dataset/js/home.js" in body
-    asset = test_client.get("/dataset/js/home.js")
+    assert "Test dataset" in html
+    assert "skeleton" not in html
+    assert "d-none" not in html
+    assert "/dataset/js/home.js" not in body
+
+
+def test_the_home_section_has_no_inline_styles(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "style=" not in html
+    assert "datasets-home-action" in html
+
+
+def test_the_home_section_styles_are_the_features_stylesheet(
+    test_client, make_user, make_dataset
+):
+    _setup(test_client, make_user, make_dataset)
+    stylesheet = "/dataset/css/dataset.css"
+
+    # The public shell reads the asset registry, the app shell layout.head.css.
+    assert stylesheet in test_client.get("/").data.decode()
+    assert stylesheet in test_client.get(DOI_PAGE).data.decode()
+    asset = test_client.get(stylesheet)
     assert asset.status_code == 200
-    assert b"main-datasets-skeleton" in asset.data
+    assert b".datasets-home-action" in asset.data
+
+
+def test_the_orcid_mark_comes_with_the_feature(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+    mark = "/dataset/vendor/orcid/orcid-id.svg"
+
+    assert mark in _home_section(test_client)
+    assert mark in test_client.get(DOI_PAGE).data.decode()
+    asset = test_client.get(mark)
+    assert asset.status_code == 200
+    assert asset.content_type.startswith("image/svg+xml")
 
 
 def test_header_offers_download_all(test_client, make_user, make_dataset):

@@ -26,7 +26,7 @@
     {% if _copy %}
     <button type="button"
             class="btn btn-sm btn-icon btn-light flex-shrink-0"
-            onclick="copyText('dataset_doi_uvlhub_{{ dataset.id }}')"
+            onclick="copyText('dataset_doi_url_{{ dataset.id }}')"
             data-bs-toggle="tooltip" title="Copy DOI">
         <i data-feather="copy" width="14" height="14" aria-hidden="true"></i>
     </button>
@@ -42,5 +42,5 @@
         </svg>
     </button>
     {% endif %}
-    <div id="dataset_doi_uvlhub_{{ dataset.id }}" style="display: none;">{{ dataset.get_uvlhub_doi() }}</div>
+    <div id="dataset_doi_url_{{ dataset.id }}" hidden>{{ dataset.get_uvlhub_doi() }}</div>
 </div>

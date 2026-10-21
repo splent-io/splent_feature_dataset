@@ -8,11 +8,13 @@ slots:
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
   there is no dataset),
-- the QR modal, copyText(), the download-format menus and the script of the
-  home section (layout.scripts).
+- the QR modal, copyText() and the download-format menus (layout.scripts),
+- assets/css/dataset.css, for the app shell, which does not render the
+  asset registry (layout.head.css). The public shell loads it from the
+  registry (see __init__.py).
 """
 
-from flask import render_template
+from flask import render_template, url_for
 from markupsafe import Markup
 
 from splent_framework.hooks.template_hooks import register_template_hook
@@ -41,6 +43,11 @@ def dataset_layout_scripts():
     return render_template("hooks/dataset_layout_scripts.html")
 
 
+def dataset_stylesheet():
+    href = url_for("dataset.assets", subfolder="css", filename="dataset.css")
+    return Markup(f'<link rel="stylesheet" href="{href}">')
+
+
 register_template_hook("layout.authenticated_sidebar", sidebar_datasets, order=50)
 register_template_hook("layout.navbar.items", navbar_download_all)
 # home.section is the slot every home page opens for content features, in
@@ -48,3 +55,4 @@ register_template_hook("layout.navbar.items", navbar_download_all)
 # sections (posts and events at 20, partners at 30, photos at 40).
 register_template_hook("home.section", home_datasets, order=10)
 register_template_hook("layout.scripts", dataset_layout_scripts)
+register_template_hook("layout.head.css", dataset_stylesheet)

@@ -117,7 +117,7 @@
                                     <a href="https://orcid.org/{{ author.orcid }}" target="_blank"
                                        class="text-success ms-1"
                                        data-bs-toggle="tooltip" title="ORCID: {{ author.orcid }}">
-                                        <img src="{{ url_for('static', filename='media/logos/orcid.svg') }}" alt="ORCID" width="12" height="12" />
+                                        <img src="{{ url_for('dataset.assets', subfolder='vendor', filename='orcid/orcid-id.svg') }}" alt="ORCID" width="12" height="12" />
                                     </a>
                                 {% endif %}
                                 {% if author.affiliation %}

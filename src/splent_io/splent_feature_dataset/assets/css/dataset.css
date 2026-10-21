@@ -1,0 +1,27 @@
+/* splent_feature_dataset
+ *
+ * The top datasets section of the home page (hooks/home_datasets.html),
+ * which the home.section slot draws. The public shell loads this file from
+ * the asset registry and the app shell through layout.head.css, so the
+ * section looks the same whichever shell draws the home page.
+ */
+
+/* Authors, one per line with their affiliation and ORCID. */
+.datasets-home .datasets-home-authors {
+    font-size: 0.85rem;
+}
+
+.datasets-home .datasets-home-author {
+    line-height: 1.2;
+}
+
+.datasets-home .datasets-home-affiliation {
+    font-size: 0.75rem;
+}
+
+/* The View and Download buttons of each card. */
+.datasets-home .datasets-home-action {
+    font-size: 0.75rem;
+    padding: 0.25rem 0.5rem;
+    border-radius: 4px;
+}

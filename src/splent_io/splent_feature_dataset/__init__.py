@@ -2,6 +2,7 @@ import logging
 
 from flask import current_app
 from flask_babel import lazy_gettext as _l
+from splent_framework.assets.asset_registry import register_asset
 from splent_framework.blueprints.base_blueprint import create_blueprint
 from splent_framework.services.service_locator import register_service
 
@@ -21,6 +22,11 @@ dataset_bp = create_blueprint(__name__)
 
 def init_feature(app):
     _register_api_scopes()
+    # The home section's sizes, for the public shell. The app shell gets the
+    # same file through layout.head.css (hooks.py).
+    register_asset(
+        "css", "dataset.assets", order=100, subfolder="css", filename="dataset.css"
+    )
     _exempt_api_from_csrf(app)
     _allow_flamapy_ide_uploads(app)
     register_service(app, "DataSetService", DataSetService)
