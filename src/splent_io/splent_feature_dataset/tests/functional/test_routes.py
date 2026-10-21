@@ -264,6 +264,12 @@ def test_profile_summary_counts_the_users_datasets(
 # ── Layout and home ──────────────────────────────────────────────────────────
 
 
+# The DOI landing page extends base_template.html, so it draws every slot of
+# the product's layout. The home page may live in another shell.
+DOI_PAGE = "/doi/10.1234/test1/"
+MY_DATASETS_LINK = '<span class="menu-title">My datasets</span>'
+
+
 def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
     _setup(test_client, make_user, make_dataset)
 
@@ -273,22 +279,68 @@ def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
     assert "Test dataset" in body
 
 
-def test_header_offers_download_all(test_client):
+def _home_section(test_client):
+    from splent_io.splent_feature_dataset.hooks import home_datasets
+
+    with test_client.application.test_request_context("/"):
+        return str(home_datasets())
+
+
+def test_the_home_section_is_a_titled_section(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client).strip()
+
+    assert html.startswith('<section class="container section datasets-home">')
+    assert html.endswith("</section>")
+    assert '<h2 class="section-title">Top datasets</h2>' in html
+    assert "Test dataset" in html
+
+
+def test_the_home_section_is_empty_without_datasets(test_client):
+    assert _home_section(test_client) == ""
+
+
+def test_the_home_section_has_no_inline_script_and_no_metronic_icons(
+    test_client, make_user, make_dataset
+):
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "<script" not in html
+    assert "ki-duotone" not in html
+    assert 'data-feather="eye"' in html
+
+
+def test_the_home_section_script_is_an_asset_of_the_layout(test_client):
     body = test_client.get("/").data.decode()
+
+    assert "/dataset/js/home.js" in body
+    asset = test_client.get("/dataset/js/home.js")
+    assert asset.status_code == 200
+    assert b"main-datasets-skeleton" in asset.data
+
+
+def test_header_offers_download_all(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get(DOI_PAGE).data.decode()
 
     assert 'id="download-all-button"' in body
     assert "/datasets/download/all" in body
     assert 'id="datasetQrModal"' in body  # the modal the DOI pills open
 
 
-def test_sidebar_has_the_datasets_section_when_signed_in(test_client, make_user, login):
-    with test_client.application.app_context():
-        make_user()
+def test_sidebar_has_the_datasets_section_when_signed_in(
+    test_client, make_user, make_dataset, login
+):
+    _setup(test_client, make_user, make_dataset)
 
-    assert "My datasets" not in test_client.get("/").data.decode()
+    assert MY_DATASETS_LINK not in test_client.get(DOI_PAGE).data.decode()
     login()
-    body = test_client.get("/").data.decode()
+    body = test_client.get(DOI_PAGE).data.decode()
 
     assert ">Datasets<" in body
-    assert "My datasets" in body
-    assert body.index("My datasets") < body.index("Developer")
+    assert MY_DATASETS_LINK in body
+    assert 'href="/datasets/list"' in body

@@ -1,7 +1,10 @@
-{# What uvlhub's layout carried for every page that shows datasets: the QR
-   modal the DOI pills open, copyText() for their copy button, and the
-   handler of the "Download" format menus. #}
+{# What every page that shows datasets needs from the layout: the QR modal
+   the DOI pills open, copyText() for their copy button, the handler of the
+   "Download" format menus, and the script that shows the home section's
+   datasets once the page has loaded (it does nothing on other pages). #}
 {% include "dataset/_qr_modal.html" %}
+
+<script src="{{ url_for('dataset.assets', subfolder='js', filename='home.js') }}"></script>
 
 <script>
 function copyText(id) {

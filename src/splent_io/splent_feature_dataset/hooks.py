@@ -1,16 +1,19 @@
 """Template hooks for splent_feature_dataset.
 
-Where uvlhub's layout and home drew datasets, this feature does it through
-the product's slots:
+What this feature adds to the pages other features draw, through their
+slots:
 
-- the "Datasets" section of the signed-in sidebar (before "Developer"),
-- the "Download all" button of the header (after "Cite us!"),
+- the "Datasets" section of the signed-in sidebar,
+- the "Download all" button of the header,
 - the top datasets on the home page (home.section, first of the sections,
-  since a repository's home is about what it holds),
-- the QR modal, copyText() and the download-format menus (layout.scripts).
+  since a repository's home is about what it holds; nothing at all while
+  there is no dataset),
+- the QR modal, copyText(), the download-format menus and the script of the
+  home section (layout.scripts).
 """
 
 from flask import render_template
+from markupsafe import Markup
 
 from splent_framework.hooks.template_hooks import register_template_hook
 
@@ -24,12 +27,14 @@ def navbar_download_all():
 
 
 def home_datasets():
+    """The home section of the top datasets, or "" while there is none, so
+    the slot collapses instead of showing an empty heading."""
     from splent_io.splent_feature_dataset.services import DataSetService
 
-    return render_template(
-        "hooks/home_datasets.html",
-        datasets=DataSetService().get_top_5_datasets_by_feature_model_count(),
-    )
+    datasets = DataSetService().get_top_5_datasets_by_feature_model_count()
+    if not datasets:
+        return ""
+    return Markup(render_template("hooks/home_datasets.html", datasets=datasets))
 
 
 def dataset_layout_scripts():

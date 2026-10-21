@@ -7,8 +7,8 @@
     - full_width (optional, default False): stretch the pill to fill its container.
     - wrapper_class (optional): extra classes on the outer flex container.
 
-  Required on the page: a `copyText(elId)` helper (global in uvlhub) and the
-  `_qr_modal.html` partial included somewhere (it is, via base_template.html).
+  Required on the page: a `copyText(elId)` helper and the `_qr_modal.html`
+  partial, which this feature's layout.scripts hook adds to every page.
 #}
 {% set _qr = qr if qr is defined else True %}
 {% set _copy = copy if copy is defined else True %}
@@ -28,7 +28,7 @@
             class="btn btn-sm btn-icon btn-light flex-shrink-0"
             onclick="copyText('dataset_doi_uvlhub_{{ dataset.id }}')"
             data-bs-toggle="tooltip" title="Copy DOI">
-        <i class="ki-duotone ki-copy fs-4"></i>
+        <i data-feather="copy" width="14" height="14" aria-hidden="true"></i>
     </button>
     {% endif %}
     {% if _qr %}

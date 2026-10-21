@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-20 12:00+0000\n"
+"POT-Creation-Date: 2026-10-21 02:34+0200\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -16,10 +16,39 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:36
+#: src/splent_io/splent_feature_dataset/__init__.py:50
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:37
+#: src/splent_io/splent_feature_dataset/__init__.py:51
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:7
+msgid "Top datasets"
+msgstr "Datasets destacados"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:33
+msgid "Community rating"
+msgstr "Valoración de la comunidad"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:44
+msgid "Anonymous"
+msgstr "Anónimo"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:92
+msgid "View"
+msgstr "Ver"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:102
+#, python-format
+msgid "Download (%(size)s)"
+msgstr "Descargar (%(size)s)"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:119
+msgid "Download"
+msgstr "Descargar"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:143
+msgid "Explore more datasets"
+msgstr "Explorar más datasets"
