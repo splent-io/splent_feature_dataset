@@ -1,14 +1,20 @@
 """How the REST API meets apikeys: the scopes this feature registers, and the
 upload reading a token from every header apikeys accepts, not only one."""
 
+import subprocess
+import sys
+
 import pytest
 from splent_framework.hooks.template_hooks import get_template_hooks
 
+from splent_io.splent_feature_apikeys import scopes as scope_registry
 from splent_io.splent_feature_apikeys.scopes import (
+    default_scopes,
     offered_scopes,
     registered_scopes,
     scope_label,
 )
+from splent_io.splent_feature_dataset import _register_api_scopes
 from splent_io.splent_feature_dataset.hooks import home_datasets
 
 UPLOAD_URL = "/api/v1/datasets/upload"
@@ -46,6 +52,73 @@ def test_a_token_can_be_granted_the_api_scopes(
         assert {"read_dataset", "write_dataset"} <= set(offered_scopes())
 
     assert _token(test_client, make_user, ["read_dataset", "write_dataset"])
+
+
+def test_the_write_scope_is_offered_but_never_a_default(
+    test_client, monkeypatch, offer_every_scope
+):
+    monkeypatch.setitem(test_client.application.config, "APIKEYS_DEFAULT_SCOPES", [])
+
+    with test_client.application.app_context():
+        assert "write_dataset" in offered_scopes()
+        assert "write_dataset" not in default_scopes()
+        assert "read_dataset" in default_scopes()
+
+
+def test_a_token_asked_without_scopes_cannot_write(
+    test_client, monkeypatch, make_user, offer_every_scope
+):
+    from splent_io.splent_feature_apikeys.services import ApiTokenService
+
+    monkeypatch.setitem(test_client.application.config, "APIKEYS_DEFAULT_SCOPES", [])
+    with test_client.application.app_context():
+        user = make_user()
+        row, _plaintext = ApiTokenService().mint(user, "no choice", None, 30)
+
+        assert "read_dataset" in row.scope_list
+        assert "write_dataset" not in row.scope_list
+
+
+@pytest.fixture
+def saved_scopes():
+    """The registry as the product left it, restored after the test."""
+    saved = dict(scope_registry._scopes)
+    yield
+    scope_registry._scopes.clear()
+    scope_registry._scopes.update(saved)
+
+
+def test_an_apikeys_without_the_default_argument_still_gets_both_scopes(
+    monkeypatch, saved_scopes
+):
+    registered = {}
+
+    def older_register_api_scope(name, label=None, order=100):
+        registered[name] = label
+
+    monkeypatch.setattr(scope_registry, "register_api_scope", older_register_api_scope)
+
+    _register_api_scopes()
+
+    assert set(registered) == {"read_dataset", "write_dataset"}
+
+
+def test_an_apikeys_without_the_scope_registry_does_not_stop_the_app():
+    """In a fresh interpreter, since this one imported the feature already.
+    None in sys.modules makes the import fail as it does with an apikeys
+    release that predates scopes.py."""
+    code = (
+        "import sys\n"
+        "sys.modules['splent_io.splent_feature_apikeys.scopes'] = None\n"
+        "import splent_io.splent_feature_dataset as feature\n"
+        "feature._register_api_scopes()\n"
+    )
+
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=300
+    )
+
+    assert result.returncode == 0, result.stderr
 
 
 # ── the upload reads the token wherever apikeys does ─────────────────────────

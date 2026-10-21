@@ -3,7 +3,6 @@ from flask_babel import lazy_gettext as _l
 from splent_framework.blueprints.base_blueprint import create_blueprint
 from splent_framework.services.service_locator import register_service
 
-from splent_io.splent_feature_apikeys.scopes import register_api_scope
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -31,9 +30,30 @@ def init_feature(app):
 def _register_api_scopes():
     """The scopes the REST API checks (routes_api.py), declared by the feature
     that checks them so a token can be granted them. A product narrows what
-    it offers with apikeys' APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES."""
+    it offers with apikeys' APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES.
+
+    write_dataset lets a token publish under its owner's name, so it is
+    offered but never granted to a caller that does not ask for it.
+
+    Both reach into apikeys' scope registry, which older apikeys releases do
+    not have. Against one of those the product still starts: without the
+    registry nothing is registered (those tokens carry the scopes that
+    release defines), and without the ``default`` argument write_dataset is
+    registered like any other scope, so a product keeps it out of the
+    defaults with APIKEYS_DEFAULT_SCOPES.
+    """
+    try:
+        from splent_io.splent_feature_apikeys.scopes import register_api_scope
+    except (ImportError, AttributeError):
+        # An apikeys release older than its scope registry.
+        return
     register_api_scope("read_dataset", _l("Read datasets and their files"))
-    register_api_scope("write_dataset", _l("Upload, publish and version datasets"))
+    write_label = _l("Upload, publish and version datasets")
+    try:
+        register_api_scope("write_dataset", write_label, default=False)
+    except TypeError:
+        # An apikeys release older than the default argument.
+        register_api_scope("write_dataset", write_label)
 
 
 def _exempt_api_from_csrf(app):
