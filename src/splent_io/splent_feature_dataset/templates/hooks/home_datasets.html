@@ -61,7 +61,7 @@
                     </ul>
                 {% endif %}
 
-                <div class="datasets-home-description">{{ dataset.ds_meta_data.description | safe }}</div>
+                <div class="datasets-home-description">{{ dataset.ds_meta_data.description | rich_text }}</div>
 
                 <div class="datasets-home-tags">
                     {% for tag in dataset.ds_meta_data.tags.split(',') %}

@@ -14,10 +14,10 @@ from urllib import error as urllib_error
 from urllib import request as urllib_request
 from zipfile import ZipFile
 
-import bleach
 import pytz
 from flask import current_app, has_request_context, request, url_for
 from splent_framework.db import db
+from splent_framework.rich_text import is_safe_url, sanitize_html
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
 from sqlalchemy.exc import SQLAlchemyError
@@ -285,10 +285,9 @@ class DataSetService(BaseService):
         if not (uvl_content or "").strip():
             raise DatasetMetadataValidationError("UVL content is required.")
 
-        # The dataset page renders the description with |safe, and the web
-        # upload already runs it through bleach. This entry point feeds the
-        # same column from an API request, so it has to clean it the same way
-        # or an API key turns a public DOI landing page into a script sink.
+        # create_local_dataset cleans the description as well. It is cleaned
+        # here first so that one with nothing left after cleaning gets the
+        # default text instead of an empty body.
         clean_description = (
             self.sanitize_description(description) or "Imported from flamapyIDE."
         )
@@ -512,18 +511,35 @@ class DataSetService(BaseService):
 
     @staticmethod
     def sanitize_description(raw_description: str) -> str:
-        """Clean a dataset description down to the formatting the pages render.
+        """A dataset description cut down to what a stored body may hold.
 
-        ``view_dataset.html`` prints the description with the ``safe`` filter,
-        so whatever survives here is live HTML on a public page. The allowlist
-        matches the one the web upload has always used.
+        It is the platform's one allowlist, splent_framework's sanitize_html,
+        which the rich_text filter the pages draw the description with runs
+        too. That list holds everything the description editor writes
+        (paragraphs, bold, italic, underline, lists and links) and drops
+        scripts with their text, event handlers, styles and javascript:
+        links. Cleaning on the way in as well keeps the stored copy, the
+        search index and the record Zenodo receives free of them, and
+        cleaning a cleaned body again changes nothing.
         """
-        return bleach.clean(
-            raw_description or "",
-            tags=["b", "i", "u", "a", "p", "br"],
-            attributes={"a": ["href", "title", "target"]},
-            strip=True,
-        ).strip()
+        return str(sanitize_html(raw_description or "")).strip()
+
+    @staticmethod
+    def clean_publication_doi(raw_value) -> str:
+        """The publication DOI a form or a request sent, trimmed.
+
+        The dataset page links it, so an address a browser would run is
+        refused with DatasetMetadataValidationError: javascript:, data: and
+        every scheme but http, https and mailto, read the way is_safe_url
+        reads them. A bare DOI (10.1234/abcd) has no scheme and passes.
+        """
+        value = (raw_value or "").strip()
+        if not is_safe_url(value):
+            raise DatasetMetadataValidationError(
+                "The publication DOI must be a DOI, such as 10.1234/abcd, or an "
+                "http or https address."
+            )
+        return value
 
     @staticmethod
     def _sanitize_person_field(value) -> str:
@@ -654,15 +670,14 @@ class DataSetService(BaseService):
         return authors
 
     def _apply_metadata_from_form(self, dataset: DataSet, form_data) -> None:
+        # Checked before anything changes, so a refused address leaves the
+        # dataset as it was.
+        publication_doi = self.clean_publication_doi(form_data.get("publication_doi"))
         dataset.ds_meta_data.title = form_data.get("title", "").strip()
-        # Same sink as the creation paths: the description is rendered with
-        # |safe on the public dataset page.
         dataset.ds_meta_data.description = self.sanitize_description(
             form_data.get("description", "")
         )
-        dataset.ds_meta_data.publication_doi = (
-            form_data.get("publication_doi", "") or ""
-        ).strip()
+        dataset.ds_meta_data.publication_doi = publication_doi
         dataset.ds_meta_data.tags = self._parse_tags_from_form(form_data)
         dataset.ds_meta_data.dataset_anonymous = (
             form_data.get("dataset_type", "draft") == "zenodo_anonymous"
@@ -2031,9 +2046,16 @@ class LocalDatasetService:
     def create_local_dataset(self, form, current_user, temp_root: str = None):
         try:
             title = form.get("title")
-            description = form.get("description")
+            # The web upload and the API both land here, so this is where a
+            # new dataset's description is cleaned and its publication DOI
+            # checked, before anything is written.
+            description = self.dataset_service.sanitize_description(
+                form.get("description")
+            )
             publication_type_id = form.get("publication_type")
-            publication_doi = form.get("publication_doi")
+            publication_doi = self.dataset_service.clean_publication_doi(
+                form.get("publication_doi")
+            )
             tags = form.getlist("tags[]")
 
             self.logger.info(

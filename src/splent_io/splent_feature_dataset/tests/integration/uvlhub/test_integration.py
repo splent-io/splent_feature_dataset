@@ -1815,8 +1815,8 @@ def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(
 
 
 def test_api_upload_sanitizes_the_description_it_stores(test_client):
-    # The dataset page renders the description with |safe, so an API key must
-    # not be able to run script on a public DOI landing page.
+    # The pages draw the description through rich_text, and it is cleaned
+    # with the same list when it is saved, so an API key stores no script.
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 
@@ -1836,7 +1836,10 @@ def test_api_upload_sanitizes_the_description_it_stores(test_client):
     description = dataset.ds_meta_data.description
     assert "onerror" not in description
     assert "<script>" not in description
-    assert "<img" not in description
+    # The script goes with its text, and the image stays without its handler,
+    # as the platform's one list keeps images.
+    assert "alert(2)" not in description
+    assert '<img src="x">' in description
     # The formatting the web upload has always allowed survives.
     assert "<b>bold</b>" in description
 

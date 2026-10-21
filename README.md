@@ -32,6 +32,17 @@ DATASET_CATALOG_URL = "https://models.example.org"
 DATASET_QR_LOGO = "media/logos/logo.png"
 ```
 
+## Stored descriptions and links
+
+A dataset's description is HTML, written in the upload form's editor or
+sent through the API. It is cleaned with the framework's `sanitize_html`
+when it is saved, and the dataset page and the home section draw it
+through the `rich_text` filter, so it keeps its paragraphs, bold, italic,
+underline, lists and links and loses scripts, event handlers and
+`javascript:` links. The page links the publication DOI through the
+`safe_url` filter, and the upload and the edit forms refuse a publication
+DOI that `is_safe_url` rejects.
+
 ## Develop
 
 ```bash
