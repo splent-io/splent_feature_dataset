@@ -2,6 +2,7 @@
 mappings, storage zips and the view/download signals."""
 
 import os
+import sys
 import zipfile
 
 from splent_framework.db import db
@@ -122,6 +123,39 @@ def test_zip_of_all_datasets_skips_unpublished_ones(
 
     with zipfile.ZipFile(zip_path) as zf:
         assert zf.namelist() == [f"dataset_{published.id}/uvl/m.uvl"]
+
+
+def test_the_zips_find_the_files_without_hubfile(
+    clean_database, make_user, make_dataset, tmp_path, monkeypatch
+):
+    """The zips read the folders this feature lays out, so they work in a
+    product without hubfile. None in sys.modules makes importing it fail."""
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    monkeypatch.setitem(sys.modules, "splent_io.splent_feature_hubfile", None)
+    monkeypatch.setitem(sys.modules, "splent_io.splent_feature_hubfile.storage", None)
+    user = make_user()
+    dataset = make_dataset(user)
+    folder = os.path.join(
+        str(tmp_path),
+        "protected",
+        "hubfile",
+        f"user_{user.id}",
+        f"dataset_{dataset.id}",
+        "uvl",
+    )
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.uvl"), "w") as f:
+        f.write("features")
+
+    one = DataSetService().zip_from_storage(dataset, formats=["uvl"])
+    every = str(tmp_path / "all.zip")
+    DataSetService().zip_all_datasets_by_formats(every, formats=["uvl"])
+
+    with zipfile.ZipFile(one) as zf:
+        assert zf.namelist() == ["uvl/m.uvl"]
+    with zipfile.ZipFile(every) as zf:
+        assert zf.namelist() == [f"dataset_{dataset.id}/uvl/m.uvl"]
 
 
 def test_a_view_is_announced_once_per_visitor(

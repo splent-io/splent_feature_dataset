@@ -47,6 +47,21 @@ The home section's download menus send the formats ticked in them. A menu
 sent with none ticked is answered with a 400 and a message, while a link to
 `/datasets/download/<id>` without `formats` still downloads every format.
 
+## Where the files live
+
+A dataset's files live in its own folder, whose layout this feature owns in
+`storage.py`.
+
+```text
+<PROTECTED_UPLOADS_DIR>/hubfile/user_<owner>/dataset_<id>/<format>/<path>
+```
+
+Deleting a dataset removes the folder, a download zips it and a transfer
+moves it to the new owner, with or without hubfile installed. The root
+keeps the name `hubfile` it had when hubfile owned the layout, so the files
+already stored are found where they are. hubfile writes the files and hands
+the same helpers on from `splent_feature_hubfile.storage`.
+
 ## Develop
 
 ```bash

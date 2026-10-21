@@ -25,6 +25,7 @@ from werkzeug.datastructures import MultiDict
 from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.models import User
+from splent_io.splent_feature_dataset import storage
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import (
     DataSet,
@@ -152,11 +153,9 @@ def _zenodo_unavailable_errors() -> tuple:
 def dataset_storage_dir(user_id: int, dataset_id: int) -> str:
     """Where a dataset's files live, one folder per format (uvl, glencoe…).
 
-    hubfile owns the layout.
+    The layout is this feature's own (storage.py).
     """
-    from splent_io.splent_feature_hubfile.storage import dataset_dir
-
-    return dataset_dir(user_id, dataset_id)
+    return storage.dataset_dir(user_id, dataset_id)
 
 
 class DataSetService(BaseService):
@@ -1858,9 +1857,7 @@ class DataSetService(BaseService):
         self, zip_path: str, formats: Optional[List[str]] = None
     ):
         selected_formats = self.resolve_download_formats(formats)
-        from splent_io.splent_feature_hubfile.storage import storage_root
-
-        uploads = storage_root()
+        uploads = storage.storage_root()
         with zipfile.ZipFile(zip_path, "w") as zipf:
             if not os.path.isdir(uploads):
                 return
