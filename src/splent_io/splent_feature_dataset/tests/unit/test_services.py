@@ -8,7 +8,12 @@ import pytz
 
 from splent_io.splent_feature_dataset.models import DataSet
 from splent_io.splent_feature_dataset.routes import _generate_bibtex
-from splent_io.splent_feature_dataset.services import DataSetService, SizeService
+from splent_io.splent_feature_dataset.services import (
+    AUTHOR_FIELD_MAX_LENGTH,
+    DataSetService,
+    SizeService,
+    profile_author,
+)
 
 
 @pytest.mark.parametrize(
@@ -118,3 +123,58 @@ def test_a_draft_gets_a_doi_none_url_inside_a_request():
         url = DataSetService.__new__(DataSetService).get_uvlhub_doi(dataset)
 
     assert url == "http://hub.test/doi/None"
+
+
+# ── the author a profile credits ─────────────────────────────────────────────
+
+
+def test_a_profile_without_affiliation_credits_the_name_alone():
+    """profile has no affiliation of its own; another feature adds it."""
+    profile = SimpleNamespace(name="Ada", surname="Lovelace")
+
+    assert profile_author(profile) == {
+        "name": "Lovelace, Ada",
+        "affiliation": "",
+        "orcid": "",
+    }
+
+
+def test_a_profile_with_affiliation_and_orcid_credits_both():
+    profile = SimpleNamespace(
+        name="Ada",
+        surname="Lovelace",
+        affiliation="  Analytical Engine ",
+        get_orcid=lambda: "0000-0002-1825-0097",
+    )
+
+    assert profile_author(profile) == {
+        "name": "Lovelace, Ada",
+        "affiliation": "Analytical Engine",
+        "orcid": "0000-0002-1825-0097",
+    }
+
+
+def test_an_affiliation_is_cut_to_the_author_column():
+    profile = SimpleNamespace(name="Ada", surname="", affiliation="x" * 255)
+
+    author = profile_author(profile)
+
+    assert author["name"] == "Ada"
+    assert len(author["affiliation"]) == AUTHOR_FIELD_MAX_LENGTH
+
+
+def test_a_profile_without_an_orcid_credits_none():
+    profile = SimpleNamespace(
+        name="Ada", surname="Lovelace", affiliation=None, get_orcid=lambda: None
+    )
+
+    assert profile_author(profile)["orcid"] == ""
+    assert profile_author(profile)["affiliation"] == ""
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [None, SimpleNamespace(name="", surname=None), SimpleNamespace(name="  ")],
+)
+def test_a_profile_without_a_name_credits_nobody(profile):
+    assert profile_author(profile) is None

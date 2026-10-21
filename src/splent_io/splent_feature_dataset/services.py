@@ -59,6 +59,37 @@ MAX_API_AUTHORS = 25
 AUTHOR_FIELD_MAX_LENGTH = 120
 
 
+def profile_author(profile) -> Optional[dict]:
+    """The author a user's profile credits, or None when it has no name.
+
+    The name is "Surname, Name" from the profile feature. The affiliation
+    and the ORCID iD come from features that add them to the profile (an
+    academic profile, orcid), so both are read only when the profile has
+    them, and a product without those features credits the name alone. The
+    affiliation is cut to what the author column holds.
+    """
+    if profile is None:
+        return None
+    parts = [
+        part.strip()
+        for part in (getattr(profile, "surname", None), getattr(profile, "name", None))
+        if isinstance(part, str) and part.strip()
+    ]
+    if not parts:
+        return None
+    affiliation = getattr(profile, "affiliation", None)
+    get_orcid = getattr(profile, "get_orcid", None)
+    return {
+        "name": ", ".join(parts),
+        "affiliation": (
+            affiliation.strip()[:AUTHOR_FIELD_MAX_LENGTH]
+            if isinstance(affiliation, str)
+            else ""
+        ),
+        "orcid": (get_orcid() or "") if callable(get_orcid) else "",
+    }
+
+
 class DatasetMetadataValidationError(Exception):
     pass
 
@@ -296,26 +327,11 @@ class DataSetService(BaseService):
                         f"authors[{index}][orcid]", author.get("orcid") or ""
                     )
             else:
-                profile = getattr(current_user, "profile", None)
-                if profile and (profile.name or profile.surname):
-                    author_parts = [
-                        part.strip()
-                        for part in [profile.surname, profile.name]
-                        if part and part.strip()
-                    ]
-                    author_name = (
-                        ", ".join(author_parts)
-                        if len(author_parts) > 1
-                        else author_parts[0]
-                    )
-                    import_form.add("authors[0][name]", author_name)
-                    import_form.add(
-                        "authors[0][affiliation]", (profile.affiliation or "").strip()
-                    )
-                    import_form.add(
-                        "authors[0][orcid]",
-                        profile.get_orcid() if hasattr(profile, "get_orcid") else "",
-                    )
+                author = profile_author(getattr(current_user, "profile", None))
+                if author:
+                    import_form.add("authors[0][name]", author["name"])
+                    import_form.add("authors[0][affiliation]", author["affiliation"])
+                    import_form.add("authors[0][orcid]", author["orcid"])
 
             local_service = LocalDatasetService(
                 dsmetadata_service=DSMetaDataService(),
