@@ -64,7 +64,14 @@ def test_doi_page_draws_the_workbench_hooks_with_the_dataset(
     from splent_framework.hooks import template_hooks
 
     _setup(test_client, make_user, make_dataset)
-    monkeypatch.setattr(template_hooks, "_hooks", dict(template_hooks._hooks))
+    # A copy of each slot's list too: the product's own workbench slot is
+    # already there, and appending to the shared list would leave this
+    # callback on every dataset page the later tests draw.
+    monkeypatch.setattr(
+        template_hooks,
+        "_hooks",
+        {name: list(hooks) for name, hooks in template_hooks._hooks.items()},
+    )
     register_template_hook(
         "dataset.view.workbench",
         lambda dataset: f'<div id="wb">{dataset.ds_meta_data.title}</div>',
