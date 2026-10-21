@@ -1,4 +1,5 @@
 import { validateAllAuthors } from './authors.js';
+import { buildSummary } from './summary_view.js';
 
 // Select the Stepper element
 const stepperElement = document.querySelector("#stepper_upload_dataset");
@@ -255,50 +256,18 @@ function get_summary() {
         return { name, affiliation, orcid };
     });
 
-    let summaryContent = `
-        <h3>Summary</h3>
-        <p><strong>Dataset Type:</strong><br>${datasetType}</p>
-        ${
-            isAnonymousUpload
-                ? '<div class="alert alert-warning py-3"><strong>Anonymous upload:</strong> enabled.</div>'
-                : ''
-        }
-        <p><strong>Title:</strong> ${title}</p>
-        <p><strong>Description:</strong> ${description}</p>
-        <p><strong>Publication Type:</strong> ${publicationType}</p>
-        <p><strong>Publication DOI:</strong> ${publicationDoi}</p>
-        <p><strong>Tags:</strong> ${
-            tags.length > 0
-                ? tags.map(tag => `<span class="badge bg-primary me-1">${tag}</span>`).join('')
-                : "No tags provided"
-        }</p>
-        <h4>Authors</h4>
-    `;
-
-    if (isAnonymousUpload) {
-        summaryContent += '<p><strong>Anonymous:</strong> Enabled. Author details will be hidden in publication.</p>';
-    } else if (authors.length > 0) {
-        summaryContent += '<ul>';
-        authors.forEach((author, index) => {
-            summaryContent += `
-                <li>
-                    <strong>Author ${index + 1}:</strong>
-                    <ul>
-                        <li><strong>Name:</strong> ${author.name}</li>
-                        <li><strong>Affiliation:</strong> ${author.affiliation}</li>
-                        <li><strong>ORCID:</strong> ${author.orcid}</li>
-                    </ul>
-                </li>
-            `;
-        });
-        summaryContent += '</ul>';
-    } else {
-        summaryContent += '<p>No authors added.</p>';
-    }
-
     const summaryDiv = document.getElementById('summary');
     if (summaryDiv) {
-        summaryDiv.innerHTML = summaryContent;
+        summaryDiv.replaceChildren(...buildSummary(document, {
+            datasetType,
+            isAnonymousUpload,
+            title,
+            description,
+            publicationType,
+            publicationDoi,
+            tags,
+            authors,
+        }));
     } else {
         console.error('Div with ID "summary" not found.');
     }
