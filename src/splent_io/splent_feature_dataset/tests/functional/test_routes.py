@@ -2,9 +2,12 @@
 machine-readable variants, BibTeX, QR, downloads, My datasets, the profile
 summary and what the feature adds to the layout and the home."""
 
+import io
 import json
 import os
 
+import pytest
+from PIL import Image, ImageChops
 from splent_framework.db import db
 from splent_framework.hooks.template_hooks import (
     get_template_hooks,
@@ -116,6 +119,95 @@ def test_doi_page_negotiates_turtle_and_datacite(test_client, make_user, make_da
     assert datacite.content_type.startswith("application/vnd.datacite.datacite+json")
 
 
+# ── Who publishes the datasets ──────────────────────────────────────────────
+
+
+@pytest.fixture
+def publisher_settings(test_client, monkeypatch):
+    """Set the settings the FAIR metadata reads its publisher from, the
+    ones a test leaves out empty, so the product's own values never leak in."""
+
+    def _set(**settings):
+        for key in ("DATASET_PUBLISHER_NAME", "DATASET_CATALOG_URL", "SITE_NAME"):
+            monkeypatch.setitem(
+                test_client.application.config, key, settings.get(key, "")
+            )
+
+    return _set
+
+
+def _fair(test_client, accept):
+    return test_client.get("/doi/10.1234/test1/", headers={"Accept": accept})
+
+
+def test_the_fair_metadata_names_the_configured_publisher(
+    test_client, make_user, make_dataset, publisher_settings
+):
+    _setup(test_client, make_user, make_dataset)
+    publisher_settings(
+        DATASET_PUBLISHER_NAME="Model Archive",
+        DATASET_CATALOG_URL="https://models.example.org/",
+        SITE_NAME="Another name",
+    )
+    organization = {"name": "Model Archive", "url": "https://models.example.org"}
+
+    json_ld = json.loads(_fair(test_client, "application/ld+json").data)
+    datacite = json.loads(
+        _fair(test_client, "application/vnd.datacite.datacite+json").data
+    )
+    turtle = _fair(test_client, "text/turtle").data.decode()
+    html = test_client.get("/doi/10.1234/test1/").data.decode()
+
+    assert json_ld["publisher"] == {"@type": "Organization", **organization}
+    assert json_ld["provider"] == {"@type": "Organization", **organization}
+    assert json_ld["includedInDataCatalog"] == {"@type": "DataCatalog", **organization}
+    assert datacite["data"]["attributes"]["publisher"] == "Model Archive"
+    assert (
+        'schema:publisher [ a schema:Organization ; schema:name "Model Archive" ; '
+        "schema:url <https://models.example.org> ] ;"
+    ) in turtle
+    assert 'dcterms:publisher "Model Archive" ;' in turtle
+    assert (
+        "schema:includedInDataCatalog [ a schema:DataCatalog ; "
+        'schema:name "Model Archive" ; schema:url <https://models.example.org> ]'
+    ) in turtle
+    assert '<meta name="DC.publisher" content="Model Archive">' in html
+    assert '<meta name="citation_publisher" content="Model Archive">' in html
+    assert "Another name" not in json.dumps(json_ld) + turtle + html
+
+
+def test_the_publisher_defaults_to_the_site_name_and_address(
+    test_client, make_user, make_dataset, publisher_settings
+):
+    _setup(test_client, make_user, make_dataset)
+    publisher_settings(SITE_NAME="Model Archive")
+
+    json_ld = json.loads(_fair(test_client, "application/ld+json").data)
+
+    # The test client reaches the app at http://localhost/.
+    assert json_ld["publisher"] == {
+        "@type": "Organization",
+        "name": "Model Archive",
+        "url": "http://localhost",
+    }
+    assert json_ld["includedInDataCatalog"]["url"] == "http://localhost"
+
+
+def test_without_a_site_name_the_publisher_is_the_catalog_host(
+    test_client, make_user, make_dataset, publisher_settings
+):
+    _setup(test_client, make_user, make_dataset)
+    publisher_settings(DATASET_CATALOG_URL="https://models.example.org")
+
+    datacite = json.loads(
+        _fair(test_client, "application/vnd.datacite.datacite+json").data
+    )
+    turtle = _fair(test_client, "text/turtle").data.decode()
+
+    assert datacite["data"]["attributes"]["publisher"] == "models.example.org"
+    assert 'dcterms:publisher "models.example.org" ;' in turtle
+
+
 # ── BibTeX and QR ────────────────────────────────────────────────────────────
 
 
@@ -147,6 +239,44 @@ def test_qr_codes(test_client, make_user, make_dataset):
     assert png.mimetype == "image/png" and png.data[:4] == b"\x89PNG"
     assert svg.mimetype == "image/svg+xml"
     assert "attachment" in svg.headers["Content-Disposition"]
+
+
+def _qr_image(test_client, dataset_id):
+    response = test_client.get(f"/datasets/{dataset_id}/qr?format=png")
+    assert response.status_code == 200
+    return Image.open(io.BytesIO(response.data)).convert("RGB")
+
+
+def test_the_qr_code_has_no_logo_unless_the_product_names_one(
+    test_client, make_user, make_dataset, monkeypatch
+):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+    config = test_client.application.config
+
+    for logo in ("", "../../../../etc/hostname", "media/no-such-logo.png"):
+        monkeypatch.setitem(config, "DATASET_QR_LOGO", logo)
+        image = _qr_image(test_client, dataset_id)
+
+        # Black modules on white, with grey only at their rounded edges: the
+        # image is its own greyscale copy.
+        greyscale = image.convert("L").convert("RGB")
+        assert ImageChops.difference(image, greyscale).getbbox() is None, logo
+
+
+def test_the_qr_code_draws_the_logo_the_product_names(
+    test_client, make_user, make_dataset, monkeypatch, tmp_path
+):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+    (tmp_path / "brand").mkdir()
+    Image.new("RGB", (64, 64), (255, 0, 0)).save(tmp_path / "brand" / "logo.png")
+    monkeypatch.setattr(test_client.application, "static_folder", str(tmp_path))
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_QR_LOGO", "brand/logo.png"
+    )
+
+    image = _qr_image(test_client, dataset_id)
+
+    assert image.getpixel((image.width // 2, image.height // 2)) == (255, 0, 0)
 
 
 def test_qr_needs_a_doi(test_client, make_user, make_dataset):
@@ -203,7 +333,7 @@ def test_download_all(test_client, tmp_path, monkeypatch):
     response = test_client.get("/datasets/download/all")
 
     assert response.status_code == 200
-    assert "uvlhub_bulk_" in response.headers["Content-Disposition"]
+    assert "all_datasets_" in response.headers["Content-Disposition"]
 
 
 # ── My datasets, local datasets, profile summary ─────────────────────────────

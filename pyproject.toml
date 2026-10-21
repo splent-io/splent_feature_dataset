@@ -50,7 +50,7 @@ docker     = []
 
 [tool.splent.contract.requires]
 features = ["apikeys", "auth", "hubfile"]
-env_vars = ["FLAMAPY_IDE_ORIGINS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "FLAMAPY_IDE_ORIGINS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = []
 
 [tool.splent.contract.extensible]
@@ -75,3 +75,15 @@ routes    = true
 # becomes a comma separated string. Keys ending in _HOST_PORT get the
 # product's port offset, so two products can run at once.
 [tool.splent.config]
+# Who publishes the datasets: the publisher, provider and data catalog their
+# FAIR metadata names (schema.org, Dublin Core, DataCite, Turtle), and the
+# site the mails and messages about them name. Empty uses SITE_NAME, and
+# without one the host name of DATASET_CATALOG_URL.
+DATASET_PUBLISHER_NAME = ""
+# Address of that catalog, the publisher's url in the metadata. Empty uses
+# the site's own external address: the one the request reached, or
+# PREFERRED_URL_SCHEME and SERVER_NAME outside a request.
+DATASET_CATALOG_URL = ""
+# An image in the product's static folder drawn in the middle of the PNG and
+# JPG QR codes, for example "media/logos/logo.png". Empty draws none.
+DATASET_QR_LOGO = ""

@@ -5,27 +5,73 @@ Emitted representations:
     * Dublin Core / DCTERMS HTML meta tags
     * Datacite JSON
     * Turtle (hand-serialised, no rdflib dependency)
+
+Every record names the same organisation as its publisher, its provider and
+its data catalog: DATASET_PUBLISHER_NAME and DATASET_CATALOG_URL, read by
+site_publisher() (see config.py for their defaults).
 """
 
 from __future__ import annotations
 
-from urllib.parse import quote
+import os
+from typing import NamedTuple
+from urllib.parse import quote, urlsplit
+
+from flask import current_app, has_request_context, request
 
 CC_BY_40 = "https://creativecommons.org/licenses/by/4.0/"
 CC_BY_40_NAME = "Creative Commons Attribution 4.0 International"
 UVL_SPEC = "https://universal-variability-language.github.io/"
-UVLHUB_URL = "https://www.uvlhub.io"
-UVLHUB_ORG = {
-    "@type": "Organization",
-    "name": "uvlhub",
-    "url": UVLHUB_URL,
-}
-UVLHUB_CATALOG = {
-    "@type": "DataCatalog",
-    "name": "uvlhub",
-    "url": UVLHUB_URL,
-}
 UVL_MEDIA_TYPE = "text/plain"
+
+
+class Publisher(NamedTuple):
+    """Who publishes the datasets, and the address of the catalog holding
+    them: the publisher, the provider and the data catalog of every record."""
+
+    name: str
+    url: str
+
+
+def site_publisher(host_url: str | None = None) -> Publisher:
+    """The publisher the metadata names, from the product's settings.
+
+    The address is DATASET_CATALOG_URL, else the site's own: ``host_url``,
+    the root the request reached, or outside a request PREFERRED_URL_SCHEME
+    and SERVER_NAME. The name is DATASET_PUBLISHER_NAME, else SITE_NAME,
+    else the host name of that address, since DataCite requires a
+    publisher. Both are read on every call, because SITE_NAME may come from
+    a feature that loads after this one.
+    """
+    config = current_app.config
+    url = (
+        str(config.get("DATASET_CATALOG_URL") or "").strip()
+        or host_url
+        or _site_root(config)
+    ).rstrip("/")
+    name = (
+        str(config.get("DATASET_PUBLISHER_NAME") or "").strip()
+        or str(config.get("SITE_NAME") or "").strip()
+        or urlsplit(url).netloc
+    )
+    return Publisher(name, url)
+
+
+def _site_root(config) -> str:
+    if has_request_context():
+        return request.host_url
+    # The same settings get_uvlhub_doi builds a link from outside a request.
+    scheme = (
+        os.getenv("PREFERRED_URL_SCHEME")
+        or config.get("PREFERRED_URL_SCHEME")
+        or "http"
+    )
+    server = config.get("SERVER_NAME") or os.getenv("SERVER_NAME") or "localhost"
+    return f"{scheme}://{server}"
+
+
+def _organization(publisher: Publisher, kind: str = "Organization") -> dict:
+    return {"@type": kind, "name": publisher.name, "url": publisher.url}
 
 
 def _doi_url(doi):
@@ -100,8 +146,9 @@ def _year(dataset):
     return dataset.created_at.year if dataset.created_at else None
 
 
-def build_json_ld(dataset, host_url):
+def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
     meta = dataset.ds_meta_data
+    publisher = publisher or site_publisher(host_url)
     doi = meta.dataset_doi
     doi_url = _doi_url(doi)
     landing = _landing_url(dataset, host_url)
@@ -154,8 +201,8 @@ def build_json_ld(dataset, host_url):
         "name": meta.title,
         "description": meta.description,
         "creator": _authors_jsonld(dataset),
-        "publisher": UVLHUB_ORG,
-        "provider": UVLHUB_ORG,
+        "publisher": _organization(publisher),
+        "provider": _organization(publisher),
         "datePublished": _date(dataset),
         "dateCreated": _date(dataset),
         "dateModified": _date(dataset),
@@ -169,7 +216,7 @@ def build_json_ld(dataset, host_url):
         "version": "1.0",
         "encodingFormat": UVL_MEDIA_TYPE,
         "sameAs": same_as,
-        "includedInDataCatalog": UVLHUB_CATALOG,
+        "includedInDataCatalog": _organization(publisher, "DataCatalog"),
         "distribution": distributions,
         "conformsTo": UVL_SPEC,
         "dcterms:conformsTo": {"@id": UVL_SPEC},
@@ -182,9 +229,10 @@ def build_json_ld(dataset, host_url):
     return {k: v for k, v in doc.items() if v not in (None, [], "")}
 
 
-def build_dublin_core_tags(dataset):
+def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
     """Returns (name, content) pairs to be emitted as <meta> tags."""
     meta = dataset.ds_meta_data
+    publisher = publisher or site_publisher()
     doi = meta.dataset_doi
     doi_url = _doi_url(doi)
     date = _date(dataset)
@@ -194,8 +242,8 @@ def build_dublin_core_tags(dataset):
         ("DCTERMS.title", meta.title),
         ("DC.description", meta.description),
         ("DCTERMS.description", meta.description),
-        ("DC.publisher", "uvlhub"),
-        ("DCTERMS.publisher", "uvlhub"),
+        ("DC.publisher", publisher.name),
+        ("DCTERMS.publisher", publisher.name),
         ("DC.type", "Dataset"),
         ("DCTERMS.type", "http://purl.org/dc/dcmitype/Dataset"),
         ("DC.format", UVL_MEDIA_TYPE),
@@ -240,13 +288,14 @@ def build_dublin_core_tags(dataset):
         pairs.append(("citation_publication_date", date.replace("-", "/")))
     for author in meta.authors:
         pairs.append(("citation_author", author.name))
-    pairs.append(("citation_publisher", "uvlhub"))
+    pairs.append(("citation_publisher", publisher.name))
     pairs.append(("citation_language", "en"))
     return pairs
 
 
-def build_datacite_json(dataset):
+def build_datacite_json(dataset, publisher: Publisher | None = None):
     meta = dataset.ds_meta_data
+    publisher = publisher or site_publisher()
     creators = []
     for a in meta.authors:
         c = {"name": a.name, "nameType": "Personal"}
@@ -267,7 +316,7 @@ def build_datacite_json(dataset):
         "url": _doi_url(meta.dataset_doi),
         "titles": [{"title": meta.title, "lang": "en"}],
         "creators": creators,
-        "publisher": "uvlhub",
+        "publisher": publisher.name,
         "publicationYear": _year(dataset),
         "types": {
             "resourceType": "Dataset",
@@ -320,9 +369,10 @@ def build_datacite_json(dataset):
     return {"data": {"type": "dois", "id": meta.dataset_doi or "", "attributes": attrs}}
 
 
-def build_turtle(dataset, host_url):
+def build_turtle(dataset, host_url, publisher: Publisher | None = None):
     """Minimal Turtle serialisation. No rdflib required."""
     meta = dataset.ds_meta_data
+    publisher = publisher or site_publisher(host_url)
     doi_url = _doi_url(meta.dataset_doi)
     landing = _landing_url(dataset, host_url)
     subject_iri = doi_url or landing
@@ -351,8 +401,9 @@ def build_turtle(dataset, host_url):
         f'    schema:description "{esc(meta.description)}" ;',
         f'    dcterms:description "{esc(meta.description)}" ;',
         f"    schema:url <{landing}> ;",
-        f'    schema:publisher [ a schema:Organization ; schema:name "uvlhub" ; schema:url <{UVLHUB_URL}> ] ;',
-        '    dcterms:publisher "uvlhub" ;',
+        "    schema:publisher [ a schema:Organization ; "
+        f'schema:name "{esc(publisher.name)}" ; schema:url <{publisher.url}> ] ;',
+        f'    dcterms:publisher "{esc(publisher.name)}" ;',
         f"    schema:license <{CC_BY_40}> ;",
         f"    dcterms:license <{CC_BY_40}> ;",
         f'    dcterms:rights "{CC_BY_40_NAME}" ;',
@@ -397,7 +448,7 @@ def build_turtle(dataset, host_url):
         lines.append(f"    dcterms:isReferencedBy <{pub_url}> ;")
     lines.append(
         "    schema:includedInDataCatalog [ a schema:DataCatalog ; "
-        f'schema:name "uvlhub" ; schema:url <{UVLHUB_URL}> ] ;'
+        f'schema:name "{esc(publisher.name)}" ; schema:url <{publisher.url}> ] ;'
     )
 
     dists = _distributions(dataset, host_url)

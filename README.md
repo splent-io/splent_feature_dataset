@@ -14,6 +14,24 @@ product starts. What this feature provides and requires is listed in the
 splent feature:add splent_feature_dataset
 ```
 
+## Configuration
+
+Every setting has a working default, declared in `[tool.splent.config]`.
+A product overrides the ones it decides in its own `[tool.splent.config]`.
+
+| Variable                 | Default | Meaning |
+|--------------------------|---------|---------|
+| `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (JSON-LD, Dublin Core, DataCite, Turtle), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
+| `DATASET_CATALOG_URL`    | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
+| `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`. Empty draws none |
+
+```toml
+[tool.splent.config]
+DATASET_PUBLISHER_NAME = "Model Archive"
+DATASET_CATALOG_URL = "https://models.example.org"
+DATASET_QR_LOGO = "media/logos/logo.png"
+```
+
 ## Develop
 
 ```bash

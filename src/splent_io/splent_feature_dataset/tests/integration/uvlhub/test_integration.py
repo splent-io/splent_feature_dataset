@@ -1784,10 +1784,15 @@ def test_api_upload_credits_the_authors_it_is_given(test_client):
     assert f"uvlhub account {_test_user_id(test_client)}" in metadata["notes"]
 
 
-def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(test_client):
+def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(
+    test_client, monkeypatch
+):
     # An ORCID is machine resolvable: Zenodo turns it into a permanent link to
     # that researcher's profile. Accepting one on the word of whoever holds an
     # API key is enough to pin an arbitrary record on a real named person.
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_PUBLISHER_NAME", "Model Archive"
+    )
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 
@@ -1805,7 +1810,7 @@ def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(test_client):
         )
 
     assert response.status_code == 400
-    assert "not linked to any uvlhub account" in response.get_json()["error"]
+    assert "not linked to any account on Model Archive" in response.get_json()["error"]
     mock_create.assert_not_called()
 
 

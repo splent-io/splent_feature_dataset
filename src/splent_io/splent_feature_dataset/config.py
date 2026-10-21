@@ -1,0 +1,31 @@
+"""
+dataset feature configuration.
+
+Injects environment variables into Flask app.config.
+Every value has a working default, so the feature needs no .env entry to run.
+
+To regenerate from source code: splent feature:inject-config splent_feature_dataset
+"""
+
+import os
+
+
+def inject_config(app):
+    app.config.update(
+        {
+            # Who publishes the datasets: the publisher, provider and data
+            # catalog their FAIR metadata names, and the site the mails and
+            # messages about them name. Empty uses SITE_NAME when the
+            # metadata is built (it may come from a feature that loads after
+            # this one), and without one the host name of the catalog.
+            "DATASET_PUBLISHER_NAME": os.getenv("DATASET_PUBLISHER_NAME", ""),
+            # Address of that catalog, the publisher's url in the metadata.
+            # Empty uses the site's own external address: the one the request
+            # reached, or PREFERRED_URL_SCHEME and SERVER_NAME outside one.
+            "DATASET_CATALOG_URL": os.getenv("DATASET_CATALOG_URL", ""),
+            # An image in the product's static folder drawn in the middle of
+            # the PNG and JPG QR codes, for example media/logos/logo.png.
+            # Empty draws none.
+            "DATASET_QR_LOGO": os.getenv("DATASET_QR_LOGO", ""),
+        }
+    )

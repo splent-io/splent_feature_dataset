@@ -26,6 +26,7 @@ from splent_io.splent_feature_apikeys.decorators import (
 )
 from splent_io.splent_feature_auth.models import User
 from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import DataSet
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataUpdateError,
@@ -51,7 +52,10 @@ def _auth_status_payload() -> tuple[dict, int]:
     pages where it can sign in or sign up."""
     payload = {
         "authenticated": False,
-        "message": "You need to sign in before saving a model from flamapyIDE to UVLHub.",
+        "message": (
+            "You need to sign in before saving a model from flamapyIDE to "
+            f"{site_publisher().name}."
+        ),
         "login_url": url_for("auth.login", _external=True),
     }
     for key, endpoint in (

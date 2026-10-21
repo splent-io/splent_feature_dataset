@@ -22,6 +22,7 @@ from PIL import Image, ImageDraw
 from qrcode.image.styledpil import StyledPilImage
 from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
 from splent_framework.services.service_locator import service_proxy
+from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
@@ -235,10 +236,8 @@ def _build_dataset_qr_response(
         back_color="white",
     ).convert("RGBA")
 
-    logo_path = os.path.join(
-        current_app.root_path, "static", "media", "logos", "uvlhub_ball.png"
-    )
-    if os.path.exists(logo_path):
+    logo_path = _qr_logo_path()
+    if logo_path:
         logo = Image.open(logo_path).convert("RGBA")
         qr_width, qr_height = img.size
 
@@ -303,6 +302,22 @@ def _build_dataset_qr_response(
     )
 
 
+def _qr_logo_path():
+    """The image DATASET_QR_LOGO names in the product's static folder, or
+    None when it names none, a missing file or a path outside that folder."""
+    logo = str(current_app.config.get("DATASET_QR_LOGO") or "").strip()
+    if not logo:
+        return None
+    static_folder = current_app.static_folder or os.path.join(
+        current_app.root_path, "static"
+    )
+    path = safe_join(static_folder, logo)
+    if path is None or not os.path.isfile(path):
+        logger.warning("DATASET_QR_LOGO names no file in the static folder: %s", logo)
+        return None
+    return path
+
+
 def _parse_qr_params():
     return (
         request.args.get("format", "png"),
@@ -343,7 +358,7 @@ def download_all_dataset():
 
         # Build the filename with the current date
         current_date = datetime.now().strftime("%Y_%m_%d")
-        zip_filename = f"uvlhub_bulk_{current_date}.zip"
+        zip_filename = f"all_datasets_{current_date}.zip"
 
         # Send the file as the response (send_file opens it right away, so
         # removing the folder below does not cut the download short).
@@ -381,6 +396,7 @@ def subdomain_index(doi):
 
     dataset = ds_meta_data.dataset
     host_url = request.host_url
+    publisher = fair_metadata.site_publisher(host_url)
     link_header = fair_metadata.build_link_header(dataset, host_url)
 
     # Content negotiation: machine clients get structured metadata directly.
@@ -398,7 +414,7 @@ def subdomain_index(doi):
     )
 
     if best in ("text/turtle", "application/x-turtle", "application/rdf+xml"):
-        payload = fair_metadata.build_turtle(dataset, host_url)
+        payload = fair_metadata.build_turtle(dataset, host_url, publisher)
         resp = make_response(payload, 200)
         resp.headers["Content-Type"] = "text/turtle; charset=utf-8"
         resp.headers["Link"] = link_header
@@ -406,7 +422,7 @@ def subdomain_index(doi):
         return resp
     if best == "application/ld+json":
         payload = json.dumps(
-            fair_metadata.build_json_ld(dataset, host_url),
+            fair_metadata.build_json_ld(dataset, host_url, publisher),
             indent=2,
             ensure_ascii=False,
         )
@@ -417,7 +433,7 @@ def subdomain_index(doi):
         return resp
     if best == "application/vnd.datacite.datacite+json":
         payload = json.dumps(
-            fair_metadata.build_datacite_json(dataset),
+            fair_metadata.build_datacite_json(dataset, publisher),
             indent=2,
             ensure_ascii=False,
         )
@@ -434,12 +450,12 @@ def subdomain_index(doi):
 
     meta = dataset.ds_meta_data
     json_ld_payload = json.dumps(
-        fair_metadata.build_json_ld(dataset, host_url),
+        fair_metadata.build_json_ld(dataset, host_url, publisher),
         ensure_ascii=False,
         indent=2,
     ).replace("</", "<\\/")
     fair_meta = {
-        "dc_tags": fair_metadata.build_dublin_core_tags(dataset),
+        "dc_tags": fair_metadata.build_dublin_core_tags(dataset, publisher),
         "json_ld_str": json_ld_payload,
         "landing_url": f"{host_url.rstrip('/')}/doi/{meta.dataset_doi or ''}/",
         "doi_url": (

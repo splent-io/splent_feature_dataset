@@ -84,7 +84,7 @@ def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
             "The imported resource must be a .uvl file."
         )
 
-    request_headers = {"User-Agent": "UVLHub dataset import"}
+    request_headers = {"User-Agent": "splent_feature_dataset UVL import"}
     remote_request = urllib_request.Request(normalized_url, headers=request_headers)
 
     try:

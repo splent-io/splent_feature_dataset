@@ -25,6 +25,7 @@ from werkzeug.datastructures import MultiDict
 from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.models import User
+from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import (
     DataSet,
     DatasetTransferRequest,
@@ -566,8 +567,9 @@ class DataSetService(BaseService):
         ):
             return
         raise DatasetMetadataValidationError(
-            f"ORCID {orcid} cannot be credited for author '{name}': it is not linked to any uvlhub account. "
-            "Ask the author to sign in with ORCID once, or send the author without an orcid field."
+            f"ORCID {orcid} cannot be credited for author '{name}': it is not "
+            f"linked to any account on {site_publisher().name}. Ask the author to "
+            "sign in with ORCID once, or send the author without an orcid field."
         )
 
     def normalize_authors(
@@ -1323,14 +1325,15 @@ class DataSetService(BaseService):
         Best effort. A mail outage must not block the offer, which is visible
         through the transfers endpoint either way.
         """
+        site = site_publisher().name
         body = (
-            f"uvlhub account {sender.id} wants to transfer the dataset "
+            f"Account {sender.id} on {site} wants to transfer the dataset "
             f'"{dataset.ds_meta_data.title}" (dataset {dataset.id}) and all of its versions to you.\n\n'
             f"Nothing has changed yet. Accept or decline transfer {transfer.id} "
-            "through the uvlhub API to answer."
+            f"through the API of {site} to answer."
         )
         self._send_transfer_email(
-            recipient, "A uvlhub dataset has been offered to you", body
+            recipient, f"A dataset on {site} has been offered to you", body
         )
 
     def _notify_transfer_resolution(
@@ -1350,7 +1353,9 @@ class DataSetService(BaseService):
         )
         body = f'Account {recipient.id} {outcome} the transfer of "{title}" (transfer {transfer.id}).'
         self._send_transfer_email(
-            sender, f"Your uvlhub dataset transfer was {outcome}", body
+            sender,
+            f"Your dataset transfer on {site_publisher().name} was {outcome}",
+            body,
         )
 
     @staticmethod
