@@ -1,0 +1,30 @@
+{#
+  Inline SVG icons, drawn by the markup itself, so they show in whichever
+  shell renders the page and need no icon script. They are Feather icons
+  (https://feathericons.com, MIT licence): 24x24, stroked with the colour
+  of the text around them.
+
+  Usage:
+      {% from "dataset/_icons.html" import icon %}
+      {{ icon("download") }}
+      {{ icon("search", size=16, class_="me-2") }}
+
+  An icon is always hidden from assistive technology. Where it carries
+  meaning, the markup around it says it in words: visible text next to
+  it, or the aria-label of an icon-only button.
+#}
+{% macro icon(name, size=14, class_="") -%}
+{%- set paths = {
+    "check": '<polyline points="20 6 9 17 4 12"></polyline>',
+    "chevron-down": '<polyline points="6 9 12 15 18 9"></polyline>',
+    "copy": '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>',
+    "download": '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line>',
+    "eye": '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>',
+    "search": '<circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>',
+    "thumbs-down": '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3zm7-13h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"></path>',
+    "thumbs-up": '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>',
+    "user": '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>',
+    "x": '<line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>',
+} -%}
+<svg class="dataset-icon{% if class_ %} {{ class_ }}{% endif %}" xmlns="http://www.w3.org/2000/svg" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{{ paths[name] | safe }}</svg>
+{%- endmacro %}

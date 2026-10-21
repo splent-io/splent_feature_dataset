@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-21 02:34+0200\n"
+"POT-Creation-Date: 2026-10-21 04:10+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -16,39 +16,88 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:50
+#: src/splent_io/splent_feature_dataset/__init__.py:65
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:51
+#: src/splent_io/splent_feature_dataset/__init__.py:67
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:7
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:34
+msgid "Copied!"
+msgstr "¡Copiado!"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:35
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:36
+msgid "Copy DOI"
+msgstr "Copiar DOI"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:46
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:47
+msgid "Show QR"
+msgstr "Mostrar QR"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:15
+msgid "Dataset QR"
+msgstr "QR del dataset"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:17
+msgid "Close"
+msgstr "Cerrar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:23
+msgid "QR code of the dataset DOI"
+msgstr "Código QR del DOI del dataset"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:26
+msgid "Download as"
+msgstr "Descargar como"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:12
 msgid "Top datasets"
 msgstr "Datasets destacados"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:33
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:30
 msgid "Community rating"
 msgstr "Valoración de la comunidad"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:44
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:31
+#, python-format
+msgid "%(num)d like"
+msgid_plural "%(num)d likes"
+msgstr[0] "%(num)d me gusta"
+msgstr[1] "%(num)d me gusta"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
+#, python-format
+msgid "%(num)d dislike"
+msgid_plural "%(num)d dislikes"
+msgstr[0] "%(num)d no me gusta"
+msgstr[1] "%(num)d no me gusta"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:39
 msgid "Anonymous"
 msgstr "Anónimo"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:92
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:77
 msgid "View"
 msgstr "Ver"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:102
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:83
 #, python-format
 msgid "Download (%(size)s)"
 msgstr "Descargar (%(size)s)"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:119
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:89
+msgid "Formats"
+msgstr "Formatos"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:99
 msgid "Download"
 msgstr "Descargar"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:143
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:118
 msgid "Explore more datasets"
 msgstr "Explorar más datasets"
+

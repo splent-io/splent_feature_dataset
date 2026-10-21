@@ -22,8 +22,9 @@ dataset_bp = create_blueprint(__name__)
 
 def init_feature(app):
     _register_api_scopes()
-    # The home section's sizes, for the public shell. The app shell gets the
-    # same file through layout.head.css (hooks.py).
+    # The looks of the home section, the DOI pill and the QR dialog, for the
+    # public shell. The app shell gets the same file through layout.head.css
+    # (hooks.py).
     register_asset(
         "css", "dataset.assets", order=100, subfolder="css", filename="dataset.css"
     )

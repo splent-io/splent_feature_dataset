@@ -1,138 +1,121 @@
 {# Homepage section contributed through the home.section slot with:
      datasets : the published datasets with the most models, at least one
    (the hook renders nothing when there are none).
-   The cards are drawn as they are, so the section reads the same with or
-   without JavaScript. Their sizes are in assets/css/dataset.css. #}
+   The section needs nothing from the scripts of the shell that draws the
+   home page. Its icons are inline SVG (dataset/_icons.html), and each
+   download menu is a <details> holding a plain form that asks for the
+   ticked formats, so the section reads and works the same in the public
+   shell and in the app shell, with or without JavaScript. Its looks are in
+   assets/css/dataset.css. #}
+{% from "dataset/_icons.html" import icon %}
 <section class="container section datasets-home">
     <h2 class="section-title">{{ _('Top datasets') }}</h2>
 
     <div class="datasets-home-list">
     {% for dataset in datasets %}
-        <div class="row">
-            <div class="col-12 mb-5">
-                <div class="card">
-                    <div class="card-body">
+        <article class="card datasets-home-card">
+            <div class="card-body">
 
-                        <div class="d-flex align-items-center justify-content-between">
-                            <h3 class="mb-0">
-                                <a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a>
-                            </h3>
-                            <span class="badge bg-secondary">{{ dataset.get_cleaned_publication_type() }}</span>
-                        </div>
-
-                        <p class="text-muted mt-2 mb-1">
-                            {{ dataset.created_at.strftime('%B %d, %Y at %I:%M %p') }}
-                            {% if dataset.ds_meta_data.dataset_doi and dataset_rating_counts is defined %}
-                                {% set _rating = dataset_rating_counts(dataset) %}
-                                <span class="ms-3" title="{{ _('Community rating') }}">
-                                    <i data-feather="thumbs-up" width="14" height="14" class="align-middle"></i> {{ _rating.likes }}
-                                    <i data-feather="thumbs-down" width="14" height="14" class="align-middle ms-2"></i> {{ _rating.dislikes }}
-                                </span>
-                            {% endif %}
-                        </p>
-
-                        {# Authors, one per line with their affiliation and ORCID. #}
-                        <div class="row mb-3">
-                            <div class="col-12">
-                            {% if dataset.ds_meta_data.dataset_anonymous %}
-                                <p class="text-muted fst-italic">{{ _('Anonymous') }}</p>
-                            {% else %}
-                                <ul class="list-unstyled mb-0 datasets-home-authors">
-                                {% for author in dataset.ds_meta_data.authors %}
-                                    <li class="d-flex align-items-center mb-1 datasets-home-author">
-                                        <i data-feather="user" width="14" height="14" class="me-2"></i>
-                                        <span class="me-2">{{ author.name }}</span>
-                                        {% if author.affiliation %}
-                                            <span class="badge bg-light text-muted me-2 datasets-home-affiliation">{{ author.affiliation }}</span>
-                                        {% endif %}
-                                        {% if author.orcid %}
-                                            <a href="https://orcid.org/{{ author.orcid }}"
-                                               target="_blank" rel="noopener"
-                                               class="text-success d-flex align-items-center"
-                                               data-bs-toggle="tooltip" data-bs-placement="top"
-                                               title="ORCID {{ author.orcid }}">
-                                                <img src="{{ url_for('dataset.assets', subfolder='vendor', filename='orcid/orcid-id.svg') }}"
-                                                     alt="ORCID" class="me-1" width="14" height="14" />
-                                            </a>
-                                        {% endif %}
-                                    </li>
-                                {% endfor %}
-                                </ul>
-                            {% endif %}
-                            </div>
-                        </div>
-
-                        <div class="row mb-2">
-                            <div class="col-12">
-                                <p class="card-text">{{ dataset.ds_meta_data.description | safe }}</p>
-                            </div>
-                        </div>
-
-                        <div class="row mb-3">
-                            <div class="col-12">
-                                {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                                    <span class="badge bg-secondary">{{ tag.strip() }}</span>
-                                {% endfor %}
-                            </div>
-                        </div>
-
-                        {# View and download, in the formats the dataset is stored in. #}
-                        <div class="row mt-4">
-                            <div class="col-12">
-                                <a href="{{ dataset.get_uvlhub_doi() }}"
-                                   class="btn btn-outline-secondary btn-xs me-2 d-inline-flex align-items-center datasets-home-action">
-                                    <i data-feather="eye" width="14" height="14" class="me-1"></i>
-                                    {{ _('View') }}
-                                </a>
-
-                                <div class="position-relative d-inline-block">
-                                    <button class="btn btn-outline-secondary btn-xs d-inline-flex align-items-center datasets-home-action"
-                                            data-kt-menu-trigger="click"
-                                            data-kt-menu-placement="bottom-end"
-                                            data-kt-menu-attach="parent">
-                                        <i data-feather="download" width="14" height="14" class="me-1"></i>
-                                        {{ _('Download (%(size)s)', size=dataset.get_file_total_size_for_human()) }}
-                                    </button>
-
-                                    <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-title-gray-700 menu-icon-gray-500 fw-semibold py-4 px-4 fs-base w-200px" data-kt-menu="true" data-download-menu>
-                                        {% for value, label in [('uvl', 'UVL'), ('glencoe', 'Glencoe'), ('dimacs', 'DIMACS'), ('splot', 'SPLOT')] %}
-                                        <div class="menu-item px-0 py-1">
-                                            <label class="form-check form-check-custom form-check-solid align-items-center m-0">
-                                                <input class="form-check-input me-3 download-format-checkbox" type="checkbox" value="{{ value }}" checked />
-                                                <span class="menu-title">{{ label }}</span>
-                                            </label>
-                                        </div>
-                                        {% endfor %}
-                                        <div class="separator my-3"></div>
-                                        <button type="button"
-                                                class="btn btn-light-primary btn-sm w-100"
-                                                data-download-formats-action
-                                                data-download-base-url="{{ url_for('dataset.download_dataset', dataset_id=dataset.id) }}">
-                                            {{ _('Download') }}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="row mt-3">
-                            <div class="col-12">
-                                {% include 'dataset/_doi_pill.html' %}
-                            </div>
-                        </div>
-
-                    </div>
+                <div class="datasets-home-head">
+                    <h3 class="datasets-home-title">
+                        <a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a>
+                    </h3>
+                    <span class="badge bg-secondary">{{ dataset.get_cleaned_publication_type() }}</span>
                 </div>
+
+                <p class="datasets-home-meta">
+                    <span>{{ dataset.created_at.strftime('%B %d, %Y at %I:%M %p') }}</span>
+                    {% if dataset.ds_meta_data.dataset_doi and dataset_rating_counts is defined %}
+                        {% set _rating = dataset_rating_counts(dataset) %}
+                        <span class="datasets-home-rating" title="{{ _('Community rating') }}">
+                            <span class="datasets-home-rating-count">{{ icon('thumbs-up') }} {{ ngettext('%(num)d like', '%(num)d likes', _rating.likes) }}</span>
+                            <span class="datasets-home-rating-count">{{ icon('thumbs-down') }} {{ ngettext('%(num)d dislike', '%(num)d dislikes', _rating.dislikes) }}</span>
+                        </span>
+                    {% endif %}
+                </p>
+
+                {# Authors, one per line with their affiliation and ORCID. #}
+                {% if dataset.ds_meta_data.dataset_anonymous %}
+                    <p class="datasets-home-anonymous">{{ _('Anonymous') }}</p>
+                {% else %}
+                    <ul class="datasets-home-authors">
+                    {% for author in dataset.ds_meta_data.authors %}
+                        <li class="datasets-home-author">
+                            {{ icon('user') }}
+                            <span>{{ author.name }}</span>
+                            {% if author.affiliation %}
+                                <span class="badge bg-light text-muted datasets-home-affiliation">{{ author.affiliation }}</span>
+                            {% endif %}
+                            {% if author.orcid %}
+                                <a href="https://orcid.org/{{ author.orcid }}"
+                                   target="_blank" rel="noopener"
+                                   class="datasets-home-orcid"
+                                   data-bs-toggle="tooltip" data-bs-placement="top"
+                                   title="ORCID {{ author.orcid }}">
+                                    <img src="{{ url_for('dataset.assets', subfolder='vendor', filename='orcid/orcid-id.svg') }}"
+                                         alt="ORCID" width="14" height="14" />
+                                </a>
+                            {% endif %}
+                        </li>
+                    {% endfor %}
+                    </ul>
+                {% endif %}
+
+                <div class="datasets-home-description">{{ dataset.ds_meta_data.description | safe }}</div>
+
+                <div class="datasets-home-tags">
+                    {% for tag in dataset.ds_meta_data.tags.split(',') %}
+                        <span class="badge bg-secondary">{{ tag.strip() }}</span>
+                    {% endfor %}
+                </div>
+
+                {# View and download, in the formats the dataset is stored in.
+                   Without a ticked format the download holds every format. #}
+                <div class="datasets-home-actions">
+                    <a href="{{ dataset.get_uvlhub_doi() }}" class="datasets-home-action">
+                        {{ icon('eye') }}
+                        <span>{{ _('View') }}</span>
+                    </a>
+
+                    <details class="datasets-home-download">
+                        <summary class="datasets-home-action">
+                            {{ icon('download') }}
+                            <span>{{ _('Download (%(size)s)', size=dataset.get_file_total_size_for_human()) }}</span>
+                            {{ icon('chevron-down', size=12, class_='datasets-home-chevron') }}
+                        </summary>
+                        <form class="datasets-home-download-menu" method="get"
+                              action="{{ url_for('dataset.download_dataset', dataset_id=dataset.id) }}">
+                            <fieldset>
+                                <legend>{{ _('Formats') }}</legend>
+                                {% for value, label in [('uvl', 'UVL'), ('glencoe', 'Glencoe'), ('dimacs', 'DIMACS'), ('splot', 'SPLOT')] %}
+                                <label class="datasets-home-format">
+                                    <input type="checkbox" name="formats" value="{{ value }}" checked />
+                                    <span>{{ label }}</span>
+                                </label>
+                                {% endfor %}
+                            </fieldset>
+                            <button type="submit" class="datasets-home-download-submit">
+                                {{ icon('download') }}
+                                <span>{{ _('Download') }}</span>
+                            </button>
+                        </form>
+                    </details>
+                </div>
+
+                <div class="datasets-home-doi">
+                    {% include 'dataset/_doi_pill.html' %}
+                </div>
+
             </div>
-        </div>
+        </article>
     {% endfor %}
     </div>
 
     {# Shown once the product has the explore page. #}
     {% if endpoint_exists('explore.index') %}
-    <a href="{{ url_for('explore.index') }}" class="btn btn-primary">
-        <i data-feather="search" class="center-button-icon"></i>
-        {{ _('Explore more datasets') }}
+    <a href="{{ url_for('explore.index') }}" class="btn btn-primary datasets-home-explore">
+        {{ icon('search', size=16) }}
+        <span>{{ _('Explore more datasets') }}</span>
     </a>
     {% endif %}
 </section>

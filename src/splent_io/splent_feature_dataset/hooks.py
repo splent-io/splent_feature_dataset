@@ -8,10 +8,12 @@ slots:
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
   there is no dataset),
-- the QR modal, copyText() and the download-format menus (layout.scripts),
+- the QR dialog, the copy handler of the DOI pills and the download-format
+  menus of the dataset page (layout.scripts),
 - assets/css/dataset.css, for the app shell, which does not render the
   asset registry (layout.head.css). The public shell loads it from the
-  registry (see __init__.py).
+  registry (see __init__.py). It holds the looks of the home section, the
+  DOI pill and the QR dialog, which use no utility class of either shell.
 """
 
 from flask import render_template, url_for

@@ -5,6 +5,7 @@ summary and what the feature adds to the layout and the home."""
 import io
 import json
 import os
+import re
 
 import pytest
 from PIL import Image, ImageChops
@@ -439,8 +440,156 @@ def test_the_home_section_has_no_inline_script_and_no_metronic_icons(
     html = _home_section(test_client)
 
     assert "<script" not in html
+    assert "onclick=" not in html
     assert "ki-duotone" not in html
-    assert 'data-feather="eye"' in html
+
+
+def test_the_home_section_draws_its_own_icons(test_client, make_user, make_dataset):
+    # The public shell loads no feather.js: an <i data-feather> stays blank.
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "data-feather" not in html
+    assert '<svg class="dataset-icon"' in html
+    assert 'viewBox="0 0 24 24"' in html
+    assert 'stroke="currentColor"' in html
+    for tag in re.findall(r"<svg\b[^>]*>", html):
+        assert 'aria-hidden="true"' in tag
+
+
+def test_the_home_section_says_in_words_what_its_icons_mean(
+    test_client, make_user, make_dataset
+):
+    if "dataset_rating_counts" not in test_client.application.jinja_env.globals:
+        pytest.skip("the product has no rating feature")
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "0 likes" in html
+    assert "0 dislikes" in html
+    assert ">View</span>" in html
+    assert 'aria-label="Copy DOI"' in html
+    assert 'aria-label="Show QR"' in html
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "check",
+        "chevron-down",
+        "copy",
+        "download",
+        "eye",
+        "search",
+        "thumbs-down",
+        "thumbs-up",
+        "user",
+        "x",
+    ],
+)
+def test_every_icon_has_a_drawing(test_client, name):
+    from flask import render_template_string
+
+    with test_client.application.test_request_context("/"):
+        svg = render_template_string(
+            '{% from "dataset/_icons.html" import icon %}{{ icon(name, size=18) }}',
+            name=name,
+        )
+
+    assert svg.startswith('<svg class="dataset-icon"')
+    assert 'width="18" height="18"' in svg
+    assert re.search(r"<(path|polyline|line|circle|rect)\b", svg)
+
+
+def test_the_home_download_menu_needs_no_menu_script(
+    test_client, make_user, make_dataset
+):
+    # The public shell loads no Metronic menu script, so a data-kt-menu
+    # stays open with every checkbox showing. A <details> opens on a click.
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "data-kt-menu" not in html
+    assert '<details class="datasets-home-download">' in html
+    assert "<summary" in html
+    assert re.search(
+        rf'<form[^>]*method="get"[^>]*action="/datasets/download/{dataset_id}"',
+        html,
+    )
+    formats = re.findall(r'<input type="checkbox" name="formats" value="(\w+)"', html)
+    assert formats == ["uvl", "glencoe", "dimacs", "splot"]
+
+
+def test_the_home_download_form_downloads_the_ticked_formats(
+    test_client, make_user, make_dataset, tmp_path, monkeypatch
+):
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    user_id, dataset_id = _setup(test_client, make_user, make_dataset)
+    folder = os.path.join(dataset_storage_dir(user_id, dataset_id), "uvl")
+    os.makedirs(folder)
+    with open(os.path.join(folder, "m.uvl"), "w") as f:
+        f.write("features")
+
+    html = _home_section(test_client)
+    action = re.search(r'<form[^>]*action="([^"]+)"', html).group(1)
+    name = re.search(r'<input type="checkbox" name="(\w+)" value="uvl"', html).group(1)
+    response = test_client.get(action, query_string={name: "uvl"})
+
+    assert response.status_code == 200
+    assert response.mimetype == "application/zip"
+
+
+def test_the_doi_pill_needs_no_inline_script(test_client, make_user, make_dataset):
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "copyText(" not in html
+    assert f'data-copy-target="dataset_doi_url_{dataset_id}"' in html
+    assert f'id="dataset_doi_url_{dataset_id}" hidden' in html
+    # Without the dialog's script, the QR button still shows the code.
+    href = re.search(
+        r'<a class="dataset-doi-action dataset-qr-trigger"\s+href="([^"]+)"', html
+    ).group(1)
+    assert href.startswith(f"/datasets/{dataset_id}/qr")
+    qr = test_client.get(href)
+    assert qr.status_code == 200
+    assert qr.mimetype == "image/png"
+
+
+def test_the_qr_dialog_is_hidden_until_opened_in_any_shell(
+    test_client, make_user, make_dataset
+):
+    # A Bootstrap modal shows as plain markup under the footer of a shell
+    # without Bootstrap. A <dialog> stays hidden until it is opened.
+    from flask import render_template
+
+    _setup(test_client, make_user, make_dataset)
+
+    for page in ("/", DOI_PAGE):
+        body = test_client.get(page).data.decode()
+        assert '<dialog class="dataset-qr-dialog" id="datasetQrModal"' in body
+        assert 'class="modal fade" id="datasetQrModal"' not in body
+    with test_client.application.test_request_context("/"):
+        dialog = render_template("dataset/_qr_modal.html")
+    assert "dialog.showModal()" in dialog
+    assert "bootstrap" not in dialog
+
+
+def test_the_copy_handler_works_without_bootstrap(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get("/").data.decode()
+
+    # Kept for the pages that still call copyText('<id>') inline.
+    assert "function copyText(id, button)" in body
+    assert "closest('[data-copy-target]')" in body
+    # Bootstrap's tooltip only when the shell has it.
+    assert "window.bootstrap && bootstrap.Tooltip" in body
 
 
 def test_the_home_section_shows_its_cards_without_javascript(
@@ -478,6 +627,32 @@ def test_the_home_section_styles_are_the_features_stylesheet(
     asset = test_client.get(stylesheet)
     assert asset.status_code == 200
     assert b".datasets-home-action" in asset.data
+    # The pill, the format menu and the QR dialog draw themselves in any shell.
+    assert b".doi-pill-value" in asset.data
+    assert b".datasets-home-download-menu" in asset.data
+    assert b".dataset-qr-dialog::backdrop" in asset.data
+
+
+@pytest.fixture
+def spanish(test_client, monkeypatch):
+    """The test client, reading the pages in Spanish."""
+    app = test_client.application
+    supported = list(app.config.get("BABEL_SUPPORTED_LOCALES") or ["en"])
+    monkeypatch.setitem(app.config, "BABEL_SUPPORTED_LOCALES", [*supported, "es"])
+    with test_client.session_transaction() as session:
+        session["locale"] = "es"
+    return test_client
+
+
+def test_the_home_section_speaks_spanish(spanish, make_user, make_dataset):
+    _setup(spanish, make_user, make_dataset)
+
+    body = spanish.get("/").data.decode()
+
+    assert "<legend>Formatos</legend>" in body
+    assert 'aria-label="Copiar DOI"' in body
+    if "dataset_rating_counts" in spanish.application.jinja_env.globals:
+        assert "0 me gusta" in body
 
 
 def test_the_orcid_mark_comes_with_the_feature(test_client, make_user, make_dataset):

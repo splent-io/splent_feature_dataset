@@ -1,26 +1,46 @@
-{# What every page that shows datasets needs from the layout: the QR modal
-   the DOI pills open, copyText() for their copy button, and the handler of
-   the "Download" format menus. #}
+{# What every page that shows datasets needs from the layout: the QR dialog
+   the DOI pills open, the copy handler of their copy button, and the
+   handler of the "Download" format menus of the dataset page. None of it
+   needs a script of the shell, so the pills work in any shell. #}
 {% include "dataset/_qr_modal.html" %}
 
 <script>
-function copyText(id) {
-    const text = document.getElementById(id).innerText;
-    navigator.clipboard.writeText(text).then(() => {
-        const icon = document.querySelector(`[onclick="copyText('${id}')"]`);
-        const tooltip = bootstrap.Tooltip.getInstance(icon);
-
-        // Temporarily switch the label to "Copied!"
-        icon.setAttribute('data-bs-original-title', 'Copied!');
-        tooltip.show();
-
-        // Wait 1.5s, then restore the original title and hide the tooltip.
+// Copies the text of the element with this id. The button is the one that
+// asked, or the older inline copyText('<id>') button other pages still draw.
+// It says "Copied!" for a moment, through its tooltip when the shell has
+// Bootstrap and through its title otherwise.
+function copyText(id, button) {
+    const source = document.getElementById(id);
+    if (!source || !navigator.clipboard) return;
+    const trigger = button || document.querySelector(`[onclick="copyText('${id}')"]`);
+    navigator.clipboard.writeText(source.innerText).then(() => {
+        if (!trigger) return;
+        const original = trigger.getAttribute('data-bs-original-title') || trigger.getAttribute('title') || '';
+        const copied = trigger.dataset.copiedLabel || 'Copied!';
+        const tooltip = window.bootstrap && bootstrap.Tooltip
+            ? bootstrap.Tooltip.getInstance(trigger)
+            : null;
+        if (tooltip) {
+            trigger.setAttribute('data-bs-original-title', copied);
+            tooltip.show();
+        } else {
+            trigger.setAttribute('title', copied);
+        }
         setTimeout(() => {
-            icon.setAttribute('data-bs-original-title', 'Copy DOI');
-            tooltip.hide();
+            if (tooltip) {
+                trigger.setAttribute('data-bs-original-title', original);
+                tooltip.hide();
+            } else {
+                trigger.setAttribute('title', original);
+            }
         }, 1500);
     });
 }
+
+document.addEventListener('click', (e) => {
+    const button = e.target.closest('[data-copy-target]');
+    if (button) copyText(button.dataset.copyTarget, button);
+});
 </script>
 
 <script>
