@@ -54,6 +54,35 @@ msgstr "Código QR del DOI del dataset"
 msgid "Download as"
 msgstr "Descargar como"
 
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:50
+msgid "This dataset is local."
+msgstr "Este dataset es local."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:51
+msgid ""
+"It has not been synchronized with Zenodo yet, so it is only stored "
+"locally and is not publicly visible."
+msgstr ""
+"Todavía no se ha sincronizado con Zenodo, así que solo está guardado en local "
+"y no es visible públicamente."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:53
+msgid "Publish it from My datasets."
+msgstr "Publícalo desde Mis datasets."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:63
+msgid "There is no connection to Zenodo."
+msgstr "No hay conexión con Zenodo."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:64
+msgid ""
+"Metadata changes are saved locally but could not be pushed to Zenodo, so "
+"the public record is out of date until the connection is restored."
+msgstr ""
+"Los cambios de metadatos se han guardado en local pero no se han podido "
+"enviar a Zenodo, así que el registro público estará desactualizado hasta "
+"que vuelva la conexión."
+
 #: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:12
 msgid "Top datasets"
 msgstr "Datasets destacados"

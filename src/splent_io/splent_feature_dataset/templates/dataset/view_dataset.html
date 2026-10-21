@@ -47,10 +47,10 @@
             <span class="path1"></span><span class="path2"></span><span class="path3"></span>
         </i>
         <div>
-            <strong>Local dataset</strong> — This dataset has not been synchronized with Zenodo yet.
-            It is only stored locally and is not publicly visible.
+            <strong>{{ _('This dataset is local.') }}</strong>
+            {{ _('It has not been synchronized with Zenodo yet, so it is only stored locally and is not publicly visible.') }}
             {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
-                <a href="{{ url_for('dataset.list_dataset') }}" class="alert-link ms-1">Go to My datasets</a> to publish it.
+                <a href="{{ url_for('dataset.list_dataset') }}" class="alert-link ms-1">{{ _('Publish it from My datasets.') }}</a>
             {% endif %}
         </div>
     </div>
@@ -60,8 +60,8 @@
             <span class="path1"></span><span class="path2"></span>
         </i>
         <div>
-            <strong>No connection to Zenodo</strong> — Metadata changes are saved locally but could not be pushed to Zenodo.
-            The public record is out of date until the connection is restored.
+            <strong>{{ _('There is no connection to Zenodo.') }}</strong>
+            {{ _('Metadata changes are saved locally but could not be pushed to Zenodo, so the public record is out of date until the connection is restored.') }}
         </div>
     </div>
     {% endif %}
@@ -183,7 +183,7 @@
                 </div>
                 {% endif %}
 
-                {# Actions — primary download + icon-only secondary actions #}
+                {# Actions: the download first, then the icon-only secondary actions. #}
                 <label class="form-label fs-7 fw-bold text-muted text-uppercase mb-2">Actions</label>
                 <div class="d-flex flex-wrap align-items-center gap-1">
                     {% with size=False, button_class='btn-light btn-sm' %}

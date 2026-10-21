@@ -377,6 +377,55 @@ def test_local_dataset_is_only_for_its_owner(
     assert test_client.get(f"/datasets/unsynchronized/{local_id}/").status_code == 404
 
 
+def _notice(body):
+    """The notice at the top of a dataset page, as text."""
+    match = re.search(
+        r'<div class="alert alert-\w+[^"]*">(.*?)</div>\s*</div>', body, re.S
+    )
+    assert match, "the page shows no notice"
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", match.group(1))).strip()
+
+
+def test_a_local_dataset_says_so_in_plain_sentences(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        local_id = make_dataset(make_user(), doi=None, title="Local one").id
+    login()
+
+    notice = _notice(
+        test_client.get(f"/datasets/unsynchronized/{local_id}/").data.decode()
+    )
+
+    assert notice == (
+        "This dataset is local. It has not been synchronized with Zenodo yet, "
+        "so it is only stored locally and is not publicly visible. "
+        "Publish it from My datasets."
+    )
+
+
+def test_a_dataset_out_of_sync_says_so_in_plain_sentences(
+    test_client, make_user, make_dataset
+):
+    _setup(test_client, make_user, make_dataset, metadata_synced=False)
+
+    notice = _notice(test_client.get(DOI_PAGE).data.decode())
+
+    assert notice == (
+        "There is no connection to Zenodo. Metadata changes are saved locally "
+        "but could not be pushed to Zenodo, so the public record is out of "
+        "date until the connection is restored."
+    )
+
+
+def test_the_notices_speak_spanish(spanish, make_user, make_dataset):
+    _setup(spanish, make_user, make_dataset, metadata_synced=False)
+
+    notice = _notice(spanish.get(DOI_PAGE).data.decode())
+
+    assert notice.startswith("No hay conexión con Zenodo.")
+
+
 def test_profile_summary_counts_the_users_datasets(
     test_client, make_user, make_dataset, login
 ):
