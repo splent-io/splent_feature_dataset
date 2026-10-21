@@ -473,7 +473,7 @@ def get_unsynchronized_dataset(dataset_id):
     return _render_dataset(dataset)
 
 
-# ── uvlhub's /profile/summary: the user's profile and their datasets ─────────
+# ── /profile/summary: the user's profile and their datasets ─────────────────
 
 
 @dataset_bp.route("/profile/summary")

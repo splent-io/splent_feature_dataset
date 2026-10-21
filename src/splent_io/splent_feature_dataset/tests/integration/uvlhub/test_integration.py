@@ -1700,7 +1700,7 @@ def test_api_versions_reports_every_branch_of_a_split_lineage(test_client):
 
 
 def _link_orcid(orcid_id, email):
-    """Register an ORCID as belonging to a uvlhub account.
+    """Register an ORCID as belonging to an account of this hub.
 
     Mirrors what the ORCID OAuth flow leaves behind once a researcher has
     signed in here at least once.

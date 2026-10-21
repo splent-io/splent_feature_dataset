@@ -127,16 +127,16 @@ class DataSet(db.Model):
     ds_meta_data = db.relationship(
         "DSMetaData", backref=db.backref("dataset", uselist=False)
     )
-    # uvlhub declared it on User (data_sets, backref "user"); auth's User does
-    # not know datasets, so the relationship is declared from this side.
+    # auth's User does not know datasets, so the relationship (data_sets on
+    # User, user on DataSet) is declared from this side.
     user = db.relationship("User", backref=db.backref("data_sets", lazy=True))
 
     # Filled in by the features stacked on top: hubfile adds ``hubfiles`` (the
     # files of the dataset) and featuremodel ``feature_models`` (one per UVL),
     # both as backrefs, so this model never imports them.
 
-    # Kept here, on the datasets table, as in uvlhub: featuremodel updates it
-    # and the home and statistics rank by it.
+    # Kept here, on the datasets table: featuremodel updates it and the home
+    # and statistics rank by it.
     feature_model_count = db.Column(db.Integer, nullable=False, default=0)
 
     # Versioning / lineage: replacing a UVL on a published dataset creates a new

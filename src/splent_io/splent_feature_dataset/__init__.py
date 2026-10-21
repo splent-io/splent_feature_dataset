@@ -58,8 +58,8 @@ def _exempt_api_from_csrf(app):
 
 
 def _allow_flamapy_ide_uploads(app):
-    """flamapyIDE saves a model to UVLHub with the user's session, from its
-    own site: uvlhub opened /api/v1/datasets/upload to FLAMAPY_IDE_ORIGINS."""
+    """flamapyIDE saves a model to the hub with the user's session, from its
+    own site, so /api/v1/datasets/upload is open to FLAMAPY_IDE_ORIGINS."""
     import os
 
     from flask_cors import CORS

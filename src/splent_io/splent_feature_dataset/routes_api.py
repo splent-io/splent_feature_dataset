@@ -1,4 +1,4 @@
-"""uvlhub's REST API (v1) for datasets and their files.
+"""The REST API (v1) for datasets and their files.
 
 Authenticated with an apikeys token carrying the read_dataset or
 write_dataset scope, which this feature registers (see __init__.py). The
@@ -47,8 +47,8 @@ def _announce_published(dataset):
 
 
 def _auth_status_payload() -> tuple[dict, int]:
-    """What /api/v1/auth/status answers an anonymous flamapyIDE (uvlhub's
-    AuthenticationService.get_flamapy_ide_auth_status_payload)."""
+    """What /api/v1/auth/status answers an anonymous flamapyIDE, with the
+    pages where it can sign in or sign up."""
     payload = {
         "authenticated": False,
         "message": "You need to sign in before saving a model from flamapyIDE to UVLHub.",
@@ -219,7 +219,7 @@ def api_upload_dataset():
           JSON body it is a real array. When omitted, the dataset is credited
           to the account owning the request, exactly as before. These authors
           are the creators sent to Zenodo on publication. An orcid is only
-          accepted when that ORCID has signed in to uvlhub at least once, since
+          accepted when that ORCID has signed in to this hub at least once, since
           it becomes a permanent public link to a named researcher; authors
           without one are credited by name. The publishing account is recorded
           and published in the Zenodo record's notes.
@@ -383,7 +383,7 @@ def api_publish_dataset(dataset_id):
                 deposition_id: 123
                 files:
                   - name: "model.uvl"
-                    raw_url: "https://www.uvlhub.io/doi/10.5072/zenodo.123/files/raw/model.uvl/"
+                    raw_url: "https://hub.example.org/doi/10.5072/zenodo.123/files/raw/model.uvl/"
       400:
         description: Dataset already published or Zenodo upload failed
       403:
@@ -473,7 +473,7 @@ def api_new_dataset_version(dataset_id):
                 version: 2
                 files:
                   - name: "model_v2.uvl"
-                    raw_url: "https://www.uvlhub.io/doi/10.5072/zenodo.124/files/raw/model_v2.uvl/"
+                    raw_url: "https://hub.example.org/doi/10.5072/zenodo.124/files/raw/model_v2.uvl/"
       400:
         description: Missing or invalid .uvl file, dataset not published yet, or Zenodo failure
       403:
@@ -1109,7 +1109,7 @@ def api_dataset_by_doi(doi):
                   doi: "10.5072/zenodo.456"
                 files:
                   - name: "model.uvl"
-                    raw_url: "https://www.uvlhub.io/doi/10.5072/zenodo.123/files/raw/model.uvl/"
+                    raw_url: "https://hub.example.org/doi/10.5072/zenodo.123/files/raw/model.uvl/"
       404:
         description: No dataset with that DOI
     """
@@ -1703,8 +1703,8 @@ def api_file_metadata(file_id):
     if not file:
         return jsonify({"error": "File not found"}), 404
 
-    # uvlhub's feature models lost their own metadata (fm_meta_data) and this
-    # endpoint answered 500 there; here it gives the 404 it documents.
+    # A feature model may have no metadata of its own (fm_meta_data), and then
+    # this endpoint gives the 404 it documents rather than a 500.
     fm = getattr(file, "feature_model", None)
     meta = getattr(fm, "fm_meta_data", None)
     if not meta:

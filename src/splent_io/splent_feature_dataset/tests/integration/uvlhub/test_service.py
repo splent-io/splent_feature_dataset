@@ -39,7 +39,7 @@ def test_get_uvlhub_doi_builds_the_external_url():
 
     with app.app_context():
         # One app serves the whole session here: put SERVER_NAME back, or
-        # every later request would be routed for uvlhub.io only.
+        # every later request would be routed for that host only.
         previous = app.config.get("SERVER_NAME")
         app.config["SERVER_NAME"] = "uvlhub.io"
         try:

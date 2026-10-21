@@ -97,21 +97,21 @@ def test_the_public_doi_url_outside_a_request_comes_from_the_environment(monkeyp
 
     from flask import Flask
 
-    monkeypatch.setenv("SERVER_NAME", "www.uvlhub.io")
+    monkeypatch.setenv("SERVER_NAME", "hub.example.org")
     monkeypatch.setenv("PREFERRED_URL_SCHEME", "https")
     dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(dataset_doi="10.1/x"))
 
     with Flask(__name__).app_context():
         url = DataSetService.__new__(DataSetService).get_uvlhub_doi(dataset)
 
-    assert url == "https://www.uvlhub.io/doi/10.1/x"
+    assert url == "https://hub.example.org/doi/10.1/x"
 
 
-def test_a_draft_gets_uvlhubs_doi_none_url_inside_a_request():
+def test_a_draft_gets_a_doi_none_url_inside_a_request():
     from flask import Flask
 
-    # A draft has no DOI to route to; uvlhub answered ".../doi/None" and the
-    # API (to_dict's "url") must not fail building it.
+    # A draft has no DOI to route to; it gets ".../doi/None" and the API
+    # (to_dict's "url") must not fail building it.
     dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(dataset_doi=None))
 
     with Flask(__name__).test_request_context("/", base_url="http://hub.test"):

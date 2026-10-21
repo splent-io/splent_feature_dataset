@@ -11,7 +11,7 @@ from splent_io.splent_feature_dataset.models import (
 
 
 class DataSetSeeder(BaseSeeder):
-    """uvlhub's four sample datasets: metadata, authors and DOIs.
+    """Four sample datasets: metadata, authors and DOIs.
 
     Their feature models and UVL files (three per dataset) are seeded by the
     hubfile and featuremodel features, which own them.

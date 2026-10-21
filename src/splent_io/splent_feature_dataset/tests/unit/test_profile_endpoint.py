@@ -1,8 +1,7 @@
 """The "Add myself" button reads the signed-in user from the profile feature.
 
-It called /api/me, an endpoint only a product specific refinement ever
-served, so in any other product the button answered with an error dialog.
-The profile feature serves /api/v1/profile/me; a product without it answers
+The profile feature serves /api/v1/profile/me, and the button asks that
+endpoint whatever else the product installs. A product without it answers
 404, which the script treats as "nothing to fill in" rather than an error.
 """
 

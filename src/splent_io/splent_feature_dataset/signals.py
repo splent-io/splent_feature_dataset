@@ -1,7 +1,7 @@
 """Signals for splent_feature_dataset.
 
-Sent once per new visitor (the cookie decides, as in uvlhub), so whoever
-counts them, statistics in uvlhub, needs no import of this feature and this
+Sent once per new visitor (the cookie decides), so whoever counts them
+(the statistics feature, say) needs no import of this feature and this
 feature needs none of it.
 """
 

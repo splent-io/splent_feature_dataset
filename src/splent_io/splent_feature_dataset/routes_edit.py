@@ -1,4 +1,4 @@
-"""uvlhub's dataset pages that change things: upload (and import from a URL),
+"""The dataset pages that change things: upload (and import from a URL),
 edit metadata, replace a draft's UVL, publish a new version, publish to
 Zenodo (sync, retry), delete, and the TinyMCE runtime the forms load.
 

@@ -1,10 +1,10 @@
-"""Fixtures for the suite ported from uvlhub's app/features/dataset/tests.
+"""Fixtures for the dataset suite this feature was ported with.
 
-The tests keep uvlhub's shapes: a module-scoped client whose database starts
-with test@example.com (password test1234) and a profile, and every outbound
-HTTP door closed, as uvlhub's app/features/conftest.py did.
+The tests keep their original shapes: a module-scoped client whose database
+starts with test@example.com (password test1234) and a profile, and every
+outbound HTTP door closed, as their original conftest.py did.
 
-What changed from uvlhub's copies, so a reader can line them up:
+What changed from the original copies, so a reader can line them up:
 - Route-module patches name the module that now holds the code: routes (read
   side), routes_edit (forms, dist assets), routes_api (the REST API).
 - Services are patched on their class: a SPLENT service_proxy builds a new
@@ -13,8 +13,9 @@ What changed from uvlhub's copies, so a reader can line them up:
   the tests stub the routes' announcements instead of IndexingService.
 - API keys are minted with ApiTokenService.mint; mail goes through
   MailService.send.
-- Dropped: the two tests of uvlhub's c9d0e1f2a3b4 migration file and the one
-  of rosemary's db:delete-dataset command, neither of which exists here.
+- Dropped: the two tests of the original c9d0e1f2a3b4 migration file and the
+  one of the original db:delete-dataset command, neither of which exists
+  here.
 """
 
 import http.client
@@ -87,11 +88,12 @@ def block_outbound_http(request):
 def x_api_key_header(test_app, monkeypatch):
     """The header these tests send their API keys in.
 
-    uvlhub's clients send the token raw in X-API-Key, which apikeys reads once
-    a product names that header in APIKEYS_HEADER_ALIASES. The tests were
-    written against that convention, so they name it themselves, and they
-    offer every registered scope (the dataset ones included) whatever the
-    product running the suite narrows APIKEYS_SCOPES to.
+    The clients these tests were written for send the token raw in X-API-Key,
+    which apikeys reads once a product names that header in
+    APIKEYS_HEADER_ALIASES. The tests were written against that convention,
+    so they name it themselves, and they offer every registered scope (the
+    dataset ones included) whatever the product running the suite narrows
+    APIKEYS_SCOPES to.
     """
     monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", ["X-API-Key"])
     monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", [])
@@ -133,6 +135,6 @@ def _share_testing_app(test_app):
 
 
 def pytest_configure(config):
-    # The markers uvlhub's pytest.ini declared for these modules.
+    # The markers the original pytest.ini declared for these modules.
     for marker in ("unit", "integration", "service", "repository"):
-        config.addinivalue_line("markers", f"{marker}: uvlhub test level")
+        config.addinivalue_line("markers", f"{marker}: ported test level")

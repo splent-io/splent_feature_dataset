@@ -120,7 +120,7 @@ def _zenodo_unavailable_errors() -> tuple:
 def dataset_storage_dir(user_id: int, dataset_id: int) -> str:
     """Where a dataset's files live, one folder per format (uvl, glencoe…).
 
-    hubfile owns the layout, the same one uvlhub used.
+    hubfile owns the layout.
     """
     from splent_io.splent_feature_hubfile.storage import dataset_dir
 
@@ -495,7 +495,7 @@ class DataSetService(BaseService):
 
     @staticmethod
     def sanitize_description(raw_description: str) -> str:
-        """Clean a dataset description down to the formatting uvlhub renders.
+        """Clean a dataset description down to the formatting the pages render.
 
         ``view_dataset.html`` prints the description with the ``safe`` filter,
         so whatever survives here is live HTML on a public page. The allowlist
@@ -532,12 +532,12 @@ class DataSetService(BaseService):
         return " ".join(cleaned.split())
 
     def _assert_orcid_is_claimable(self, orcid: str, name: str) -> None:
-        """Only let an API client attach an ORCID that uvlhub can vouch for.
+        """Only let an API client attach an ORCID that this hub can vouch for.
 
         An ORCID is machine resolvable: Zenodo turns it into a link to that
         researcher's profile, permanently. Accepting one on the word of
         whoever holds an API key is enough to attribute an arbitrary record to
-        a real named person. uvlhub cannot ask ORCID for consent, but it does
+        a real named person. The hub cannot ask ORCID for consent, but it does
         know which ORCIDs have signed in here through ORCID's own OAuth flow,
         which proves the holder controls that identifier and gives them an
         account where they can see and contest the record. Anything else is
@@ -563,7 +563,7 @@ class DataSetService(BaseService):
         that reaches Zenodo can carry control or bidi characters. ORCIDs are
         checked offline (shape plus check digit) so a publication never depends
         on orcid.org being reachable, and then checked against the ORCIDs that
-        have actually authenticated on uvlhub, so a key holder cannot pin a
+        have actually authenticated on this hub, so a key holder cannot pin a
         record on a researcher who has no relationship with it. Duplicates are
         rejected the same way the web form rejects them.
         """
@@ -1655,8 +1655,7 @@ class DataSetService(BaseService):
         user_id = dataset.user_id
 
         try:
-            # uvlhub resolved this next to the app's root; the storage root is
-            # the same one the files were written to.
+            # The storage root is the same one the files were written to.
             full_path = dataset_storage_dir(user_id, dataset_id)
             if os.path.exists(full_path):
                 shutil.rmtree(full_path, ignore_errors=True)
@@ -1684,9 +1683,9 @@ class DataSetService(BaseService):
             current_app.logger.info(f"Dataset {dataset_id} deleted successfully")
 
             # Best-effort side effects: the dataset row is already gone, so a
-            # failure here must not roll back the deletion. uvlhub removed it
-            # from the search index and refreshed the statistics right here;
-            # those features listen instead.
+            # failure here must not roll back the deletion. The search index
+            # and the statistics listen to dataset-deleted, so this feature
+            # imports neither.
             try:
                 dataset_deleted.send(
                     current_app._get_current_object(),
@@ -1712,8 +1711,8 @@ class DataSetService(BaseService):
     def upload_to_zenodo(self, dataset, ds_meta, dataset_type, current_user):
         """Upload the dataset to Zenodo (regular or anonymous); returns the DOI.
 
-        uvlhub's ZenodoDatasetService facade, here so this feature can drive a
-        publication through the zenodo feature's service without importing it.
+        Here so this feature can drive a publication through the zenodo
+        feature's service without importing it.
         """
         zenodo_service = _required("ZenodoService")
         try:
@@ -1769,10 +1768,10 @@ class DataSetService(BaseService):
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         """Public landing URL of the dataset (/doi/<doi>).
 
-        uvlhub built it from SERVER_NAME and PREFERRED_URL_SCHEME, which also
-        bound Flask's routing to that host; the request's own host serves the
-        same purpose without that side effect. A draft has no DOI and gets
-        uvlhub's ".../doi/None", which the API has always answered with.
+        Inside a request it is built from the request's own host, never from
+        SERVER_NAME in the app's config, which would also bind Flask's
+        routing to that host. A draft has no DOI and gets ".../doi/None",
+        which the API has always answered with.
         """
         doi = dataset.ds_meta_data.dataset_doi
         if has_request_context():
@@ -1781,7 +1780,7 @@ class DataSetService(BaseService):
             return f"{request.host_url.rstrip('/')}/doi/{doi}"
 
         # Outside a request (a command, a background task) there is no host
-        # to build from: the public one comes from the settings uvlhub used.
+        # to build from, so the public one comes from the settings.
         # SERVER_NAME: the app's config, else the environment (read here only,
         # so it never binds Flask's routing to one host). PREFERRED_URL_SCHEME:
         # the environment first, since Flask's config always holds its "http"
@@ -1922,7 +1921,7 @@ class DSDownloadRecordService(BaseService):
 
         if not existing_record:
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
-            # uvlhub incremented its statistics here; they listen instead.
+            # Whoever counts downloads listens; nothing is counted here.
             dataset_downloaded.send(current_app._get_current_object(), dataset=dataset)
 
         return user_cookie
@@ -1960,7 +1959,7 @@ class DSViewRecordService(BaseService):
 
         if not existing_record:
             self.create_new_record(dataset=dataset, user_cookie=user_cookie)
-            # uvlhub incremented its statistics here; they listen instead.
+            # Whoever counts visits listens; nothing is counted here.
             dataset_viewed.send(current_app._get_current_object(), dataset=dataset)
 
         return user_cookie
