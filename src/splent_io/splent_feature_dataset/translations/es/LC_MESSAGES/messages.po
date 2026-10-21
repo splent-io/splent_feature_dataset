@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-21 04:10+0000\n"
+"POT-Creation-Date: 2026-10-21 05:31+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -23,6 +23,10 @@ msgstr "Leer datasets y sus ficheros"
 #: src/splent_io/splent_feature_dataset/__init__.py:67
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
+
+#: src/splent_io/splent_feature_dataset/routes.py:73
+msgid "Choose at least one format to download."
+msgstr "Elige al menos un formato para descargar."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:34
 msgid "Copied!"
@@ -63,8 +67,8 @@ msgid ""
 "It has not been synchronized with Zenodo yet, so it is only stored "
 "locally and is not publicly visible."
 msgstr ""
-"Todavía no se ha sincronizado con Zenodo, así que solo está guardado en local "
-"y no es visible públicamente."
+"Todavía no se ha sincronizado con Zenodo, así que solo está guardado en "
+"local y no es visible públicamente."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:53
 msgid "Publish it from My datasets."
@@ -109,24 +113,24 @@ msgstr[1] "%(num)d no me gusta"
 msgid "Anonymous"
 msgstr "Anónimo"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:77
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:82
 msgid "View"
 msgstr "Ver"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:83
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:88
 #, python-format
 msgid "Download (%(size)s)"
 msgstr "Descargar (%(size)s)"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:89
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:95
 msgid "Formats"
 msgstr "Formatos"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:99
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:105
 msgid "Download"
 msgstr "Descargar"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:118
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:124
 msgid "Explore more datasets"
 msgstr "Explorar más datasets"
 

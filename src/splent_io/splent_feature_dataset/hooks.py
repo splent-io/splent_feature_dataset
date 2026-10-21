@@ -8,12 +8,15 @@ slots:
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
   there is no dataset),
-- the QR dialog, the copy handler of the DOI pills and the download-format
-  menus of the dataset page (layout.scripts),
+- the QR dialog of the DOI pills and assets/js/layout.js, which opens it,
+  copies a DOI and drives the format menus (layout.scripts),
 - assets/css/dataset.css, for the app shell, which does not render the
   asset registry (layout.head.css). The public shell loads it from the
-  registry (see __init__.py). It holds the looks of the home section, the
-  DOI pill and the QR dialog, which use no utility class of either shell.
+  registry (see __init__.py). It holds the looks of the DOI pill, the QR
+  dialog and most of the home section. The section still takes its frame
+  from classes of the shells, the container, section and section-title
+  every home section has, which the public shell styles, and card, badge
+  and btn, which both shells style.
 """
 
 from flask import render_template, url_for

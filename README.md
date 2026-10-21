@@ -43,6 +43,10 @@ underline, lists and links and loses scripts, event handlers and
 `safe_url` filter, and the upload and the edit forms refuse a publication
 DOI that `is_safe_url` rejects.
 
+The home section's download menus send the formats ticked in them. A menu
+sent with none ticked is answered with a 400 and a message, while a link to
+`/datasets/download/<id>` without `formats` still downloads every format.
+
 ## Develop
 
 ```bash

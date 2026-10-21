@@ -569,7 +569,7 @@ def test_the_home_download_menu_needs_no_menu_script(
     html = _home_section(test_client)
 
     assert "data-kt-menu" not in html
-    assert '<details class="datasets-home-download">' in html
+    assert re.search(r'<details class="datasets-home-download"[^>]*>', html)
     assert "<summary" in html
     assert re.search(
         rf'<form[^>]*method="get"[^>]*action="/datasets/download/{dataset_id}"',
@@ -632,20 +632,26 @@ def test_the_qr_dialog_is_hidden_until_opened_in_any_shell(
         assert 'class="modal fade" id="datasetQrModal"' not in body
     with test_client.application.test_request_context("/"):
         dialog = render_template("dataset/_qr_modal.html")
-    assert "dialog.showModal()" in dialog
+    # assets/js/layout.js opens it, with nothing of Bootstrap.
+    assert "<script" not in dialog
     assert "bootstrap" not in dialog
+    script = test_client.get("/dataset/js/layout.js").get_data(as_text=True)
+    assert "dialog.showModal()" in script
 
 
 def test_the_copy_handler_works_without_bootstrap(test_client, make_user, make_dataset):
     _setup(test_client, make_user, make_dataset)
 
     body = test_client.get("/").data.decode()
+    script = test_client.get("/dataset/js/layout.js").get_data(as_text=True)
 
+    # The home page loads the feature's script, which holds the handler.
+    assert "/dataset/js/layout.js" in body
     # Kept for the pages that still call copyText('<id>') inline.
-    assert "function copyText(id, button)" in body
-    assert "closest('[data-copy-target]')" in body
+    assert "function copyText(id, button)" in script
+    assert "closest('[data-copy-target]')" in script
     # Bootstrap's tooltip only when the shell has it.
-    assert "window.bootstrap && bootstrap.Tooltip" in body
+    assert "window.bootstrap && bootstrap.Tooltip" in script
 
 
 def test_the_home_section_shows_its_cards_without_javascript(

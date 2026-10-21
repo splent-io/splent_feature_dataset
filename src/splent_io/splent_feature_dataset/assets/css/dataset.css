@@ -6,9 +6,14 @@
  * (dataset/_qr_modal.html). The public shell loads this file from the
  * asset registry and the app shell through layout.head.css.
  *
- * None of it leans on the utility classes or the scripts of a shell. The
- * colours come from the public shell's brand tokens, then the app shell's
- * Bootstrap variables (which follow its dark mode), then a plain default.
+ * The home section does use classes of the shells for its frame: the
+ * container, section and section-title every home section has, which the
+ * public shell styles, and card, badge and btn, which both shells style.
+ * Its bg-secondary, bg-light and text-muted only change it in the app
+ * shell. This file draws everything else, and nothing here needs a script
+ * of a shell. The colours come from the public shell's brand tokens, then
+ * the app shell's Bootstrap variables (which follow its dark mode), then a
+ * plain default.
  */
 
 .datasets-home,
@@ -270,8 +275,10 @@
     cursor: pointer;
 }
 
-/* With no format ticked the button looks idle (the download would hold
-   every format, which is not what an empty choice asks for). */
+/* With no format ticked the button is idle. assets/js/layout.js disables
+   it, and without that script it only looks idle, while the download route
+   answers a menu sent with no format with a message. */
+.datasets-home-download-submit:disabled,
 .datasets-home-download-menu:not(:has(input:checked)) .datasets-home-download-submit {
     opacity: 0.5;
     pointer-events: none;

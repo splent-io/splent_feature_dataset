@@ -1,8 +1,8 @@
 {#
   The dataset QR dialog, added once to every page by this feature's
-  layout.scripts hook, and opened with
+  layout.scripts hook. assets/js/layout.js opens it with
       openDatasetQrModal(datasetId, doiUrl)
-  or by a click on any .dataset-qr-trigger (data-dataset-id, data-doi-url).
+  or on a click on any .dataset-qr-trigger (data-dataset-id, data-doi-url).
 
   It is a native <dialog>: hidden until opened, with its own backdrop,
   focus handling and Escape to close, so it needs no script of the shell
@@ -30,38 +30,3 @@
         </div>
     </div>
 </dialog>
-<script>
-(function () {
-    if (window.openDatasetQrModal) return;
-    // Opens the dialog for a dataset, and says whether it could.
-    window.openDatasetQrModal = function (datasetId, doiUrl) {
-        const dialog = document.getElementById('datasetQrModal');
-        if (!dialog || typeof dialog.showModal !== 'function') return false;
-        const base = `/datasets/${datasetId}/qr`;
-        document.getElementById('datasetQrModalImage').src = `${base}?format=png&t=${Date.now()}`;
-        const urlEl = document.getElementById('datasetQrModalUrl');
-        urlEl.textContent = doiUrl || '';
-        urlEl.href = doiUrl || '#';
-        document.getElementById('datasetQrDownloadPng').href = `${base}?format=png&download=1`;
-        document.getElementById('datasetQrDownloadSvg').href = `${base}?format=svg&download=1`;
-        document.getElementById('datasetQrDownloadJpg').href = `${base}?format=jpg&download=1`;
-        if (!dialog.open) dialog.showModal();
-        return true;
-    };
-    document.addEventListener('click', function (e) {
-        // Any .dataset-qr-trigger opens the dialog. One that is a link to
-        // the PNG follows it when the dialog cannot open.
-        const trigger = e.target.closest('.dataset-qr-trigger');
-        if (trigger) {
-            const id = parseInt(trigger.dataset.datasetId, 10);
-            if (Number.isNaN(id)) return;
-            if (window.openDatasetQrModal(id, trigger.dataset.doiUrl || '')) e.preventDefault();
-            return;
-        }
-        // A click on the backdrop lands on the dialog itself, never on its
-        // content, and closes it.
-        const dialog = document.getElementById('datasetQrModal');
-        if (dialog && dialog.open && e.target === dialog) dialog.close();
-    });
-})();
-</script>

@@ -70,14 +70,19 @@
                 </div>
 
                 {# View and download, in the formats the dataset is stored in.
-                   Without a ticked format the download holds every format. #}
+                   Every menu of the section shares one name, so opening one
+                   closes the others. The hidden field says the formats were
+                   offered, so a menu sent with none ticked is refused instead
+                   of meaning every format, as a link without formats does.
+                   assets/js/layout.js keeps the Download button disabled
+                   while nothing is ticked. #}
                 <div class="datasets-home-actions">
                     <a href="{{ dataset.get_uvlhub_doi() }}" class="datasets-home-action">
                         {{ icon('eye') }}
                         <span>{{ _('View') }}</span>
                     </a>
 
-                    <details class="datasets-home-download">
+                    <details class="datasets-home-download" name="datasets-home-download">
                         <summary class="datasets-home-action">
                             {{ icon('download') }}
                             <span>{{ _('Download (%(size)s)', size=dataset.get_file_total_size_for_human()) }}</span>
@@ -85,6 +90,7 @@
                         </summary>
                         <form class="datasets-home-download-menu" method="get"
                               action="{{ url_for('dataset.download_dataset', dataset_id=dataset.id) }}">
+                            <input type="hidden" name="formats_chosen" value="1" />
                             <fieldset>
                                 <legend>{{ _('Formats') }}</legend>
                                 {% for value, label in [('uvl', 'UVL'), ('glencoe', 'Glencoe'), ('dimacs', 'DIMACS'), ('splot', 'SPLOT')] %}

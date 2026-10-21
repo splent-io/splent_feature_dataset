@@ -17,6 +17,7 @@ from flask import (
     send_file,
     url_for,
 )
+from flask_babel import gettext as _
 from flask_login import current_user
 from PIL import Image, ImageDraw
 from qrcode.image.styledpil import StyledPilImage
@@ -30,6 +31,12 @@ from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.models import DataSet
 
 logger = logging.getLogger(__name__)
+
+
+def _plain_400(message: str):
+    """A 400 whose body is ``message``, as plain text."""
+    return make_response(message, 400, {"Content-Type": "text/plain; charset=utf-8"})
+
 
 dataset_service = service_proxy("DataSetService")
 dsmetadata_service = service_proxy("DSMetaDataService")
@@ -50,11 +57,21 @@ def list_dataset():
     )
 
 
+# Sent by a format menu along with the formats ticked in it (the home
+# section's). A link without "formats" asks for every format, and a menu sent
+# with none ticked asks for none, which is refused rather than read the same.
+FORMATS_CHOSEN_FIELD = "formats_chosen"
+
+
 @dataset_bp.route("/datasets/download/<int:dataset_id>", methods=["GET"])
 def download_dataset(dataset_id):
     dataset = dataset_service.get_or_404(dataset_id)
     selected_formats = request.args.getlist("formats")
-    selected_formats = selected_formats if selected_formats else None
+    if not selected_formats:
+        if request.args.get(FORMATS_CHOSEN_FIELD):
+            # Plain text, so the reason shows with no page around it.
+            return _plain_400(_("Choose at least one format to download."))
+        selected_formats = None
 
     try:
         zip_path = dataset_service.zip_from_storage(dataset, formats=selected_formats)
