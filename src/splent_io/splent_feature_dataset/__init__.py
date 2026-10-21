@@ -1,3 +1,5 @@
+import logging
+
 from flask import current_app
 from flask_babel import lazy_gettext as _l
 from splent_framework.blueprints.base_blueprint import create_blueprint
@@ -11,6 +13,8 @@ from splent_io.splent_feature_dataset.services import (
     DSMetaDataService,
     DSViewRecordService,
 )
+
+logger = logging.getLogger(__name__)
 
 dataset_bp = create_blueprint(__name__)
 
@@ -35,25 +39,26 @@ def _register_api_scopes():
     write_dataset lets a token publish under its owner's name, so it is
     offered but never granted to a caller that does not ask for it.
 
-    Both reach into apikeys' scope registry, which older apikeys releases do
-    not have. Against one of those the product still starts: without the
-    registry nothing is registered (those tokens carry the scopes that
-    release defines), and without the ``default`` argument write_dataset is
-    registered like any other scope, so a product keeps it out of the
-    defaults with APIKEYS_DEFAULT_SCOPES.
+    The registry and its ``default`` argument came in the same apikeys
+    release, so a registry that is there takes the argument.
     """
     try:
         from splent_io.splent_feature_apikeys.scopes import register_api_scope
     except (ImportError, AttributeError):
-        # An apikeys release older than its scope registry.
+        # An apikeys release older than its scope registry, which other
+        # products still pin. The product starts all the same, its tokens
+        # carry the scopes that release defines, and no token can be granted
+        # the two below, so the API refuses what needs them.
+        logger.warning(
+            "apikeys has no scope registry (it is older than one), so "
+            "read_dataset and write_dataset are not registered and no token "
+            "can be granted them"
+        )
         return
     register_api_scope("read_dataset", _l("Read datasets and their files"))
-    write_label = _l("Upload, publish and version datasets")
-    try:
-        register_api_scope("write_dataset", write_label, default=False)
-    except TypeError:
-        # An apikeys release older than the default argument.
-        register_api_scope("write_dataset", write_label)
+    register_api_scope(
+        "write_dataset", _l("Upload, publish and version datasets"), default=False
+    )
 
 
 def _exempt_api_from_csrf(app):

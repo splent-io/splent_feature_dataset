@@ -88,25 +88,28 @@ def saved_scopes():
     scope_registry._scopes.update(saved)
 
 
-def test_an_apikeys_without_the_default_argument_still_gets_both_scopes(
-    monkeypatch, saved_scopes
-):
+def test_the_write_scope_is_never_registered_as_a_default(monkeypatch, saved_scopes):
+    """The scope registry and its default argument come in one apikeys
+    release. A register_api_scope that cannot take the argument is not one
+    to fall back on, since it would make write_dataset a default."""
     registered = {}
 
-    def older_register_api_scope(name, label=None, order=100):
+    def register_without_default(name, label=None, order=100):
         registered[name] = label
 
-    monkeypatch.setattr(scope_registry, "register_api_scope", older_register_api_scope)
+    monkeypatch.setattr(scope_registry, "register_api_scope", register_without_default)
 
-    _register_api_scopes()
+    with pytest.raises(TypeError):
+        _register_api_scopes()
 
-    assert set(registered) == {"read_dataset", "write_dataset"}
+    assert "write_dataset" not in registered
 
 
 def test_an_apikeys_without_the_scope_registry_does_not_stop_the_app():
     """In a fresh interpreter, since this one imported the feature already.
     None in sys.modules makes the import fail as it does with an apikeys
-    release that predates scopes.py."""
+    release that predates scopes.py. The app starts, registers nothing and
+    says so in the log."""
     code = (
         "import sys\n"
         "sys.modules['splent_io.splent_feature_apikeys.scopes'] = None\n"
@@ -119,6 +122,8 @@ def test_an_apikeys_without_the_scope_registry_does_not_stop_the_app():
     )
 
     assert result.returncode == 0, result.stderr
+    assert "apikeys has no scope registry" in result.stderr
+    assert "read_dataset and write_dataset are not registered" in result.stderr
 
 
 # ── the upload reads the token wherever apikeys does ─────────────────────────
