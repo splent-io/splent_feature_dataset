@@ -5,8 +5,14 @@ Run with:  splent feature:test splent_feature_dataset --e2e
 (needs the seeded sample datasets: splent db:seed)
 """
 
+import time
+
 import pytest
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.remote.file_detector import LocalFileDetector
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.support.ui import WebDriverWait
 from splent_framework.environment.host import get_host_for_selenium_testing
 from splent_framework.selenium.common import close_driver, initialize_driver
 
@@ -57,5 +63,197 @@ def test_home_doi_pill_opens_the_qr_dialog(browser):
 def test_doi_page_opens_the_bibtex_dialog(browser):
     host = get_host_for_selenium_testing()
     browser.get(f"{host}/doi/10.1234/dataset1/")
-    browser.find_element(By.ID, "dataset-export-bibtex").click()
-    assert browser.find_element(By.ID, "bibtexExportModal").is_displayed()
+    # Below the fold in the app shell, under its footer until scrolled to.
+    _click(browser, browser.find_element(By.ID, "dataset-export-bibtex"))
+    WebDriverWait(browser, 10).until(
+        EC.visibility_of_element_located((By.ID, "bibtexExportModal"))
+    )
+
+
+# ── The upload form, My datasets and the dataset page ────────────────────────
+#
+# These sign in as the seeded user1, draw the upload zone of the feature that
+# fills dataset.form.upload (hubfile in uvlhub), and delete what they create.
+
+SEEDED_USER = ("user1@example.com", "1234")
+NEXT = "[data-stepper-action=next]"
+MODEL = "features\n    Pizza\n        optional\n            Cheese\n"
+# SortableJS moves the blocks on the browser's drag events, which WebDriver's
+# mouse actions do not start, so the drag is dispatched as those events.
+DRAG_SECOND_AUTHOR_ABOVE_THE_FIRST = """
+const [first, second] = document.querySelectorAll('#authors-container .dataset-author');
+const handle = second.querySelector('.draggable-handle');
+const at = (el, dy) => {
+    const r = el.getBoundingClientRect();
+    return { clientX: r.x + 10, clientY: r.y + dy, bubbles: true, cancelable: true, button: 0 };
+};
+const data = new DataTransfer();
+handle.dispatchEvent(new PointerEvent('pointerdown', { ...at(handle, 5), pointerType: 'mouse', isPrimary: true }));
+handle.dispatchEvent(new MouseEvent('mousedown', at(handle, 5)));
+second.dispatchEvent(new DragEvent('dragstart', { ...at(handle, 5), dataTransfer: data }));
+setTimeout(() => {
+    for (const type of ['dragenter', 'dragover', 'dragover']) {
+        first.dispatchEvent(new DragEvent(type, { ...at(first, 5), dataTransfer: data }));
+    }
+    setTimeout(() => {
+        first.dispatchEvent(new DragEvent('drop', { ...at(first, 5), dataTransfer: data }));
+        second.dispatchEvent(new DragEvent('dragend', { ...at(first, 5), dataTransfer: data }));
+    }, 100);
+}, 100);
+"""
+
+
+def _click(browser, element):
+    # Instantly: Bootstrap scrolls smoothly, and a click aimed while the page
+    # still moves lands on whatever is there by then.
+    browser.execute_script(
+        "arguments[0].scrollIntoView({block: 'center', behavior: 'instant'});", element
+    )
+    time.sleep(0.3)
+    element.click()
+
+
+def _sign_in(browser, host):
+    browser.get(f"{host}/login")
+    browser.find_element(By.NAME, "email").send_keys(SEEDED_USER[0])
+    browser.find_element(By.NAME, "password").send_keys(SEEDED_USER[1])
+    browser.find_element(By.CSS_SELECTOR, "form [type=submit]").click()
+    WebDriverWait(browser, 15).until(lambda d: "/login" not in d.current_url)
+
+
+def _step(browser):
+    return browser.execute_script(
+        "return [...document.querySelectorAll('[data-stepper-element=nav]')]"
+        ".findIndex(n => n.classList.contains('current')) + 1"
+    )
+
+
+def _uploads(browser):
+    return browser.execute_script(
+        "const p = window.SPLENT && SPLENT.dataset.uploads.provider();"
+        "return p ? p.files() : null;"
+    )
+
+
+def _authors(browser):
+    return browser.execute_script(
+        "return [...document.querySelectorAll('#authors-container .author-name')]"
+        ".map(i => i.value)"
+    )
+
+
+def _delete_from_my_datasets(browser, host, title):
+    browser.get(f"{host}/datasets/list")
+    rows = [
+        r for r in browser.find_elements(By.CSS_SELECTOR, "tbody tr") if title in r.text
+    ]
+    for row in rows[:1]:
+        _click(
+            browser,
+            row.find_element(By.CSS_SELECTOR, "[data-bs-target='#deleteDatasetModal']"),
+        )
+        WebDriverWait(browser, 10).until(
+            EC.visibility_of_element_located((By.ID, "deleteDatasetModal"))
+        )
+        _click(
+            browser,
+            browser.find_element(By.CSS_SELECTOR, "#deleteDatasetForm [type=submit]"),
+        )
+        WebDriverWait(browser, 15).until(lambda d: "/datasets/list" in d.current_url)
+
+
+def test_a_draft_goes_through_every_step_with_its_authors_in_order(browser, tmp_path):
+    host = get_host_for_selenium_testing()
+    title = f"E2E draft {int(time.time())}"
+    model = tmp_path / "e2e_pizza.uvl"
+    model.write_text(MODEL)
+    browser.file_detector = LocalFileDetector()
+    wait = WebDriverWait(browser, 20)
+    _sign_in(browser, host)
+
+    browser.get(f"{host}/datasets/upload")
+    if not browser.find_elements(
+        By.CSS_SELECTOR, "[data-hubfile-upload], .dataset-upload-zone"
+    ):
+        pytest.skip("no feature fills dataset.form.upload in this product")
+    wait.until(lambda d: _uploads(d) is not None)
+    try:
+        _click(browser, browser.find_element(By.CSS_SELECTOR, "label[for=draft]"))
+        wait.until(lambda d: d.find_element(By.ID, "step_1_summary").text == "Draft")
+        _click(browser, browser.find_element(By.CSS_SELECTOR, NEXT))
+        wait.until(lambda d: _step(d) == 2)
+        # Continue waits for a staged file.
+        assert not browser.find_element(By.CSS_SELECTOR, NEXT).is_enabled()
+        browser.find_element(By.CSS_SELECTOR, "input.dz-hidden-input").send_keys(
+            str(model)
+        )
+        wait.until(lambda d: [f["status"] for f in _uploads(d)] == ["success"])
+        assert browser.find_element(By.ID, "step_2_summary").text == "1 file uploaded"
+        _click(browser, browser.find_element(By.CSS_SELECTOR, NEXT))
+        wait.until(lambda d: _step(d) == 3)
+
+        browser.find_element(By.ID, "dataset_title").send_keys(title)
+        browser.switch_to.frame(browser.find_element(By.ID, "dataset_editor_ifr"))
+        body = browser.find_element(By.TAG_NAME, "body")
+        body.click()
+        body.send_keys("A draft the browser check uploads and deletes.")
+        browser.switch_to.default_content()
+        tags = browser.find_element(By.CSS_SELECTOR, ".tagify__input")
+        _click(browser, tags)
+        tags.send_keys("e2e", Keys.ENTER)
+        wait.until(
+            lambda d: '"e2e"' in d.find_element(By.ID, "tags").get_attribute("value")
+        )
+        _click(browser, browser.find_element(By.CSS_SELECTOR, NEXT))
+        wait.until(lambda d: _step(d) == 4)
+
+        for name in ("Zoe Second", "Ana First"):
+            _click(browser, browser.find_element(By.ID, "add-author-btn"))
+            browser.find_elements(By.CSS_SELECTOR, "#authors-container .author-name")[
+                -1
+            ].send_keys(name)
+        browser.execute_script(DRAG_SECOND_AUTHOR_ABOVE_THE_FIRST)
+        wait.until(lambda d: _authors(d) == ["Ana First", "Zoe Second"])
+        _click(browser, browser.find_element(By.CSS_SELECTOR, NEXT))
+        wait.until(lambda d: _step(d) == 5)
+        summary = browser.find_element(By.ID, "summary").text
+        assert summary.index("Ana First") < summary.index("Zoe Second")
+
+        _click(
+            browser,
+            browser.find_element(By.CSS_SELECTOR, "[data-stepper-action=submit]"),
+        )
+        wait.until(lambda d: "/datasets/list" in d.current_url)
+        table = wait.until(
+            EC.presence_of_element_located((By.ID, "unsynchronizedDatasetsTable"))
+        )
+        link = [a for a in table.find_elements(By.TAG_NAME, "a") if a.text == title][0]
+
+        browser.get(link.get_attribute("href"))
+        meta = browser.find_element(By.CSS_SELECTOR, ".workbench-meta-card").text
+        assert meta.index("Ana First") < meta.index("Zoe Second")
+        assert "e2e" in meta
+    finally:
+        _delete_from_my_datasets(browser, host, title)
+
+
+def test_my_datasets_draws_plain_tables_and_its_dialogs(browser):
+    host = get_host_for_selenium_testing()
+    _sign_in(browser, host)
+    browser.get(f"{host}/datasets/list")
+
+    assert not browser.execute_script(
+        "return typeof window.jQuery !== 'undefined' && !!jQuery.fn.DataTable"
+    )
+    row = browser.find_element(By.CSS_SELECTOR, "#synchronizedDatasetsTable tbody tr")
+    _click(browser, row.find_element(By.CSS_SELECTOR, ".dropdown-toggle"))
+    menu = row.find_element(By.CSS_SELECTOR, "[data-download-menu]")
+    WebDriverWait(browser, 10).until(lambda d: menu.is_displayed())
+    assert [
+        b.get_attribute("value") for b in menu.find_elements(By.TAG_NAME, "input")
+    ] == [
+        "uvl",
+        "glencoe",
+        "dimacs",
+        "splot",
+    ]
