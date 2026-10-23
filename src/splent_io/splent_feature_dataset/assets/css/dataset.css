@@ -3,8 +3,10 @@
  * What the feature draws on pages of any shell: the top datasets section
  * of the home page (hooks/home_datasets.html, drawn by the home.section
  * slot), the DOI pill (dataset/_doi_pill.html), the QR dialog
- * (dataset/_qr_modal.html) and the format menus of the download buttons
- * (dataset/_format_menu.html), and the pages of the app shell: the upload
+ * (dataset/_qr_modal.html), the format menus of the download buttons
+ * (dataset/_format_menu.html) and the skeleton placeholders of the loading
+ * states (dataset/_dataset_skeleton_card.html), and the pages of the app
+ * shell: the upload
  * and edit form, My datasets and the dataset page. The public shell loads
  * this file from the asset registry and the app shell through
  * layout.head.css.
@@ -515,6 +517,72 @@
 .dataset-qr-dialog-format:hover {
     border-color: var(--dataset-primary);
     color: var(--dataset-primary);
+}
+
+/* ── Skeleton placeholders ────────────────────────────────────────────────
+   The shimmer of the loading states: the dataset card of
+   dataset/_dataset_skeleton_card.html, which explore draws while its
+   results load, and what features that require dataset draw the same way,
+   such as hubfile's workbench. ─────────────────────────────────────────── */
+
+@keyframes skeleton-shimmer {
+    0%   { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.skeleton {
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(
+        90deg,
+        rgba(0, 0, 0, 0.06) 25%,
+        rgba(0, 0, 0, 0.12) 37%,
+        rgba(0, 0, 0, 0.06) 63%
+    );
+    background-size: 400% 100%;
+    animation: skeleton-shimmer 1.6s ease infinite;
+    border-radius: 6px;
+    color: transparent !important;
+    pointer-events: none;
+    user-select: none;
+}
+
+.skeleton-line {
+    display: block;
+    height: 12px;
+    width: 100%;
+    margin-bottom: 0.5rem;
+}
+
+.skeleton-line.sm {
+    height: 10px;
+}
+
+.skeleton-line.lg {
+    height: 18px;
+}
+
+.skeleton-line.xl {
+    height: 28px;
+}
+
+.skeleton-block {
+    display: block;
+    width: 100%;
+}
+
+.skeleton-circle {
+    border-radius: 50%;
+}
+
+/* Fade-in once real content replaces the skeleton. */
+.skeleton-fade-in {
+    animation: skeleton-fade-in 0.25s ease-out both;
+}
+
+@keyframes skeleton-fade-in {
+    from { opacity: 0; transform: translateY(2px); }
+    to   { opacity: 1; transform: none; }
 }
 
 /* ── Upload and edit form (dataset/create_and_edit_dataset.html) ─────────
