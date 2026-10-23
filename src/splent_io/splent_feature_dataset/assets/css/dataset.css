@@ -20,7 +20,8 @@
 .datasets-home,
 .dataset-doi,
 .dataset-qr-dialog,
-.dataset-form {
+.dataset-form,
+.dataset-table {
     --dataset-text: var(--brand-text, var(--bs-body-color, #1f2933));
     --dataset-muted: var(--brand-muted, var(--bs-secondary-color, #64748b));
     --dataset-border: var(--brand-border, var(--bs-gray-300, #dbdfe9));
@@ -582,5 +583,49 @@
 
 .dataset-form-error {
     white-space: pre-line;
+}
+
+/* ── Icon buttons (My datasets, the dataset page) ─────────────────────────
+   Square buttons with only an icon, named by their aria-label. A dropdown
+   among them hides Bootstrap's caret, which does not fit the square. ──── */
+
+.dataset-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+}
+
+.dataset-icon-btn.dropdown-toggle::after {
+    display: none;
+}
+
+/* The Z of Zenodo on the sync buttons and the retry dialog. */
+.dataset-zenodo-mark {
+    font-family: sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.dataset-zenodo-mark-lg {
+    font-size: 1.6rem;
+}
+
+/* ── My datasets (dataset/list_datasets.html) ─────────────────────────── */
+
+.dataset-table thead th {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dataset-muted);
+    white-space: nowrap;
+}
+
+.dataset-row-actions {
+    min-width: 11rem;
 }
 

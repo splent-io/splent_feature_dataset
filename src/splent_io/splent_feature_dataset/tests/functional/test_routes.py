@@ -834,3 +834,65 @@ def test_the_list_menus_escape_the_scrolling_table(
     assert len(menus) == 2
     for menu in menus:
         assert """data-bs-popper-config='{"strategy":"fixed"}'""" in menu["toggle"]
+
+
+def test_my_datasets_needs_no_jquery_datatables_or_toastr(
+    test_client, make_user, make_dataset, login
+):
+    # The previous shell loaded jQuery, DataTables and toastr for this page;
+    # AdminKit loads none of them, so the tables are plain Bootstrap tables
+    # and the answers of the sync buttons show as Bootstrap toasts.
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user)
+        make_dataset(user, doi=None, title="Local one")
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+
+    assert '$("' not in body
+    assert "DataTable" not in body
+    assert "toastr" not in body
+    assert 'id="datasetToasts"' in body
+    assert "bootstrap.Toast" in body
+    assert body.count('class="table table-hover align-middle mb-0 dataset-table"') == 2
+
+
+def test_my_datasets_buttons_carry_their_addresses(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        user = make_user()
+        published_id = make_dataset(user, metadata_synced=False).id
+        local_id = make_dataset(user, doi=None, title="Local one").id
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+
+    assert f'data-delete-url="/dataset/delete/{published_id}"' in body
+    assert f'data-delete-url="/dataset/delete/{local_id}"' in body
+    assert f'data-retry-url="/datasets/retry-sync/{published_id}"' in body
+    assert f'data-sync-url="/datasets/sync/{local_id}"' in body
+    assert '"/zenodo/test"' in body
+
+
+def test_my_datasets_icon_buttons_say_what_they_do(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user, metadata_synced=False)
+        make_dataset(user, doi=None, title="Local one")
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+    buttons = re.findall(
+        r"<(?:a|button)\b[^>]*dataset-icon-btn[^>]*>.*?</(?:a|button)>", body, re.S
+    )
+
+    assert len(buttons) >= 8
+    for button in buttons:
+        assert "aria-label=" in button.split(">", 1)[0], button
+        assert '<svg class="dataset-icon' in button or "dataset-zenodo-mark" in button
+    assert "ki-duotone" not in "".join(buttons)
+
