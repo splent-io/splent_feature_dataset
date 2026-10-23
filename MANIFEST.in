@@ -9,6 +9,13 @@
 recursive-include src/splent_io/splent_feature_dataset/assets *.css *.js *.map *.json
 recursive-include src/splent_io/splent_feature_dataset/assets *.svg *.png *.jpg *.jpeg *.gif *.webp *.ico
 recursive-include src/splent_io/splent_feature_dataset/assets *.woff *.woff2 *.ttf *.eot
+# Mustache's ES module, which webpack takes through the package's exports.
+recursive-include src/splent_io/splent_feature_dataset/assets/vendor *.mjs
+# The license of each library shipped vendored: the LICENSE of Mustache,
+# SortableJS and Tagify, and TinyMCE's license.md with its notices.txt. None
+# of them matches the patterns above, so the package carried the code
+# without the terms it comes under.
+recursive-include src/splent_io/splent_feature_dataset/assets/vendor LICENSE* license.md notices.txt
 
 # Build inputs, never shipped.
 prune src/splent_io/splent_feature_dataset/assets/node_modules
