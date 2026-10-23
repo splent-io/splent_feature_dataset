@@ -40,6 +40,14 @@ shell at another layout (`SPLENT_SHELL_APP`) moves them with it. They name
 themselves through the variable `title` (the profile summary through the
 `title` block), which the shell shows as the page's title.
 
+They are drawn with Bootstrap 5.2 classes, the feather icons of
+`dataset/_icons.html` and `assets/css/dataset.css`, and need no script of
+the shell but Bootstrap's: the form's steps are the feature's own
+(`assets/js/stepper_widget.js`), and My datasets is a plain table that
+answers in Bootstrap toasts. The libraries the form's bundle takes ship in
+`assets/vendor/npm`, each with its licence, which the wheel carries too:
+TinyMCE (GPL-2.0-or-later), Mustache, SortableJS and Tagify (MIT).
+
 ## Menus
 
 dataset registers a section of its own, `datasets` ("Datasets", order 110,
