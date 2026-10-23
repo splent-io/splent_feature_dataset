@@ -173,6 +173,19 @@ def test_the_upload_without_a_token_or_session_asks_to_sign_in(
     assert response.get_json()["authenticated"] is False
 
 
+def test_the_sign_in_answer_names_the_site_and_the_way_in(
+    test_client, monkeypatch, offer_every_scope
+):
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_PUBLISHER_NAME", "Model Archive"
+    )
+
+    data = test_client.post(UPLOAD_URL).get_json()
+
+    assert data["message"] == "You need to sign in before uploading to Model Archive."
+    assert data["login_url"].endswith("/login")
+
+
 def test_a_header_the_product_does_not_name_is_no_token(test_client, offer_every_scope):
     response = test_client.post(UPLOAD_URL, headers={"X-API-Key": "splent_not_issued"})
 

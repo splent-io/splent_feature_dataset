@@ -47,15 +47,13 @@ def _announce_published(dataset):
     dataset_published.send(current_app._get_current_object(), dataset=dataset)
 
 
-def _auth_status_payload() -> tuple[dict, int]:
-    """What /api/v1/auth/status answers an anonymous flamapyIDE, with the
-    pages where it can sign in or sign up."""
+def _sign_in_required_payload() -> tuple[dict, int]:
+    """What the upload answers a caller with neither a session nor a token:
+    the pages where they can sign in, and sign up when the product has
+    them."""
     payload = {
         "authenticated": False,
-        "message": (
-            "You need to sign in before saving a model from flamapyIDE to "
-            f"{site_publisher().name}."
-        ),
+        "message": f"You need to sign in before uploading to {site_publisher().name}.",
         "login_url": url_for("auth.login", _external=True),
     }
     for key, endpoint in (
@@ -256,7 +254,7 @@ def api_upload_dataset():
         api_key_user = g.api_user
         authenticated_user = api_key_user
     if not authenticated_user:
-        payload, status_code = _auth_status_payload()
+        payload, status_code = _sign_in_required_payload()
         return jsonify(payload), status_code
 
     payload = request.get_json(silent=True) if request.is_json else {}

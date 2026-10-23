@@ -16,7 +16,6 @@ dependencies = [
     # clean and check them when they are saved, came in 1.20.0.
     "splent_framework>=1.20.0",
     "qrcode==7.4.2",
-    "flask-cors==6.0.2",
 ]
 
 [tool.setuptools]
@@ -55,7 +54,7 @@ docker     = []
 [tool.splent.contract.requires]
 features = ["apikeys", "auth"]
 features_optional = ["orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "FLAMAPY_IDE_ORIGINS", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = []
 
 [tool.splent.contract.extensible]

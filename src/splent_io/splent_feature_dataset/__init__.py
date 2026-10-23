@@ -29,7 +29,6 @@ def init_feature(app):
         "css", "dataset.assets", order=100, subfolder="css", filename="dataset.css"
     )
     _exempt_api_from_csrf(app)
-    _allow_flamapy_ide_uploads(app)
     register_service(app, "DataSetService", DataSetService)
     register_service(app, "DSMetaDataService", DSMetaDataService)
     register_service(app, "AuthorService", AuthorService)
@@ -87,31 +86,6 @@ def _exempt_api_from_csrf(app):
             if callable(view) and name.startswith("api_"):
                 csrf.exempt(f"{routes_api.__name__}.{name}")
         csrf._dataset_api_exempted = True
-
-
-def _allow_flamapy_ide_uploads(app):
-    """flamapyIDE saves a model to the hub with the user's session, from its
-    own site, so /api/v1/datasets/upload is open to FLAMAPY_IDE_ORIGINS."""
-    import os
-
-    from flask_cors import CORS
-
-    origins = [
-        origin.strip()
-        for origin in os.getenv("FLAMAPY_IDE_ORIGINS", "https://ide.flamapy.org").split(
-            ","
-        )
-        if origin.strip()
-    ]
-    CORS(
-        app,
-        resources={
-            r"/api/v1/datasets/upload": {
-                "origins": origins,
-                "supports_credentials": True,
-            }
-        },
-    )
 
 
 def endpoint_exists(endpoint: str) -> bool:

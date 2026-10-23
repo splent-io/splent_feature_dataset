@@ -88,8 +88,12 @@ argument, and those of `dataset.view.*` get the dataset.
 
 `requires.features_optional` names the features it uses when they are
 there and does without otherwise. orcid and signup add their sign-in and
-sign-up pages to what the API answers an anonymous flamapyIDE, and profile
-gives the "Add myself" button of the form its author.
+sign-up pages to what the API upload answers a caller that is not signed
+in, and profile gives the "Add myself" button of the form its author.
+
+The upload also takes the session of a signed-in user, which is how
+flamapyIDE saves a model. The CORS that lets the IDE post from its own
+site belongs to featuremodel, the UVL layer, from dataset 0.1.2 on.
 
 ## Develop
 
