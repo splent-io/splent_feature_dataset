@@ -1,274 +1,230 @@
-import { validateAllAuthors } from './authors.js';
+import tinymce from 'tinymce';
+
+import { findDuplicateAuthor, validateAllAuthors } from './authors.js';
+import { formConfig } from './config.js';
+import { hideError, showError } from './errors.js';
+import { Stepper } from './stepper_widget.js';
 import { buildSummary } from './summary_view.js';
 
-// Select the Stepper element
-const stepperElement = document.querySelector("#stepper_upload_dataset");
+// The steps of the form. In the edit form the upload step stays in the page
+// with data-stepper-skip, so the numbers are the same in both.
+const STEP_TYPE = 1;
+const STEP_UPLOAD = 2;
+const STEP_INFO = 3;
+const STEP_AUTHORS = 4;
+const STEP_SUMMARY = 5;
 
-// Initialize Stepper
-const stepper = new KTStepper(stepperElement);
+let stepper = null;
+let continueButton = null;
 
-// Global Continue button
-const continueButton = document.querySelector("#continue_button");
+// The registry upload_contract.js defines, and the provider that registered
+// in it (hubfile's dropzone), if any.
+const uploads = () => (window.SPLENT && window.SPLENT.dataset ? window.SPLENT.dataset.uploads : null);
 
-// Step where file validation occurs
-const stepToValidateFiles = 2;
+function uploadProvider() {
+    const registry = uploads();
+    return registry ? registry.provider() : null;
+}
+
+// What the upload step knows of the files: how many there are, how many are
+// staged on the server, and whether one failed or is still on its way.
+function uploadState() {
+    const provider = uploadProvider();
+    const files = provider ? provider.files() : [];
+    return {
+        count: files.length,
+        staged: files.filter((file) => file.status === 'success').length,
+        errors: provider ? provider.hasErrors() : false,
+        pending: files.some((file) => file.status === 'queued' || file.status === 'uploading'),
+        messages: files.filter((file) => file.status === 'error' && file.message).map((file) => `${file.name}: ${file.message}`),
+    };
+}
+
+function uploadsReady() {
+    const state = uploadState();
+    return state.count > 0 && !state.errors && !state.pending;
+}
 
 // Step logic handlers
 const stepHandlers = {
-    1: {
-        onEnter: () => {
-            console.log("Entering Step 1");
-            toggleContinueButton(true);
-        },
-        onExit: () => {
-            console.log("Exiting Step 1");
-        },
+    [STEP_TYPE]: {
+        onEnter: () => toggleContinueButton(true),
     },
-    2: {
-        onEnter: () => {
-            console.log("Entering Step 2");
-            initializeDropzoneListeners();
-            toggleContinueButton(myDropzone.files.length > 0);
-        },
-        onExit: () => {
-            console.log("Exiting Step 2");
-            removeDropzoneListeners();
-        },
+    [STEP_UPLOAD]: {
+        onEnter: () => toggleContinueButton(uploadsReady()),
     },
-    3: {
+    [STEP_INFO]: {
         onEnter: () => {
-            console.log("Entering Step 3");
-            validateStep3(); // comprobar al entrar
-            initializeStep3Listeners(); // activar listeners
+            validateStep3();
+            initializeStep3Listeners();
         },
-        onExit: () => {
-            console.log("Exiting Step 3");
-            removeStep3Listeners();
-        },
+        onExit: () => removeStep3Listeners(),
     },
-    5: {
-        onEnter: () => {
-            console.log("Entering Step 5");
-            get_summary();
-        },
+    [STEP_AUTHORS]: {
+        onEnter: () => toggleContinueButton(true),
+    },
+    [STEP_SUMMARY]: {
+        onEnter: () => getSummary(),
     },
 };
 
 function validateStep3() {
     const title = document.querySelector('input[name="title"]')?.value.trim();
     const description = tinymce.get('dataset_editor')?.getContent({ format: 'text' }).trim();
-
-    if (title && description) {
-        toggleContinueButton(true);
-    } else {
-        toggleContinueButton(false);
-    }
+    toggleContinueButton(Boolean(title && description));
 }
 
 function initializeStep3Listeners() {
-    const titleInput = document.querySelector('input[name="title"]');
-    if (titleInput) {
-        titleInput.addEventListener("input", validateStep3);
-    }
-
-    // TinyMCE necesita listener especial
-    if (tinymce.get('dataset_editor')) {
-        tinymce.get('dataset_editor').on('input', validateStep3);
-        tinymce.get('dataset_editor').on('keyup', validateStep3);
+    document.querySelector('input[name="title"]')?.addEventListener('input', validateStep3);
+    // The editor sends its own events, not the textarea's.
+    const editor = tinymce.get('dataset_editor');
+    if (editor) {
+        editor.on('input', validateStep3);
+        editor.on('keyup', validateStep3);
     }
 }
 
 function removeStep3Listeners() {
-    const titleInput = document.querySelector('input[name="title"]');
-    if (titleInput) {
-        titleInput.removeEventListener("input", validateStep3);
-    }
-
-    if (tinymce.get('dataset_editor')) {
-        tinymce.get('dataset_editor').off('input', validateStep3);
-        tinymce.get('dataset_editor').off('keyup', validateStep3);
+    document.querySelector('input[name="title"]')?.removeEventListener('input', validateStep3);
+    const editor = tinymce.get('dataset_editor');
+    if (editor) {
+        editor.off('input', validateStep3);
+        editor.off('keyup', validateStep3);
     }
 }
 
-// Function to enable or disable the Continue button
 function toggleContinueButton(enable) {
-    if (enable) {
-        continueButton.classList.remove("disabled");
-        continueButton.disabled = false;
-    } else {
-        continueButton.classList.add("disabled");
-        continueButton.disabled = true;
-    }
+    continueButton.classList.toggle('disabled', !enable);
+    continueButton.disabled = !enable;
 }
 
-// Handle step change events
 function handleStepChange() {
     const currentStep = stepper.getCurrentStepIndex();
     const previousStep = stepper.getPreviousStepIndex();
 
-    if (stepHandlers[previousStep]?.onExit) {
-        stepHandlers[previousStep].onExit();
-    }
-
-    if (stepHandlers[currentStep]?.onEnter) {
-        stepHandlers[currentStep].onEnter();
-    }
+    if (previousStep !== null) stepHandlers[previousStep]?.onExit?.();
+    stepHandlers[currentStep]?.onEnter?.();
 }
 
-// Prevent advancing without validation
+// Continue moves on once the step is valid.
 async function handleNextStep(stepperObj) {
     const currentStep = stepperObj.getCurrentStepIndex();
 
-    // Step 2 → Dropzone files
-    if (currentStep === stepToValidateFiles) {
-        const files = myDropzone.files;
-
-        if (
-            files.length === 0 ||
-            files.some(f => f.status === Dropzone.ERROR || f.status === Dropzone.CANCELED)
-        ) {
-            console.log("Validation failed: cannot continue.");
-            updateDropzoneStatus();
-            return; // no avanzamos
-        }
+    if (currentStep === STEP_UPLOAD && !uploadsReady()) {
+        refreshUploadStep();
+        return;
     }
 
-    // Step 3 → if the dataset is anonymous, we skip authors (step 4)
-    if (currentStep === 3) {
-        const datasetTypeElement = document.querySelector('input[name="dataset_type"]:checked');
-        if (datasetTypeElement?.value === "zenodo_anonymous") {
-            console.log("Anonymous upload → skipping authors step.");
-            stepperObj.goNext(); // go to step 4
-            stepperObj.goNext(); // go to step 5
+    // An anonymous dataset names no authors, so the summary follows the info.
+    if (currentStep === STEP_INFO) {
+        const datasetType = document.querySelector('input[name="dataset_type"]:checked');
+        if (datasetType?.value === 'zenodo_anonymous') {
+            stepperObj.goTo(STEP_SUMMARY);
             return;
         }
     }
 
-
-    // Step 4 → Authors (async validation)
-    if (currentStep === 4) {
-        const valid = await validateAllAuthors();
-        if (!valid) {
-            console.log("Validation failed: authors have errors.");
-            return; // no avanzamos
+    if (currentStep === STEP_AUTHORS) {
+        if (formConfig().isEdit) {
+            const duplicate = findDuplicateAuthor();
+            if (duplicate) {
+                showError(duplicate);
+                return;
+            }
+            hideError();
         }
+        if (!(await validateAllAuthors())) return;
     }
 
-    console.log("Validation passed. Moving to the next step.");
     stepperObj.goNext();
 }
 
-// Initialize Stepper logic
+// The upload step follows the provider: Continue waits for every file to be
+// staged, the nav says how many are, and the error box lists the files that
+// failed until they are removed.
+function refreshUploadStep() {
+    const state = uploadState();
+
+    const summary = document.getElementById('step_2_summary');
+    if (summary) {
+        summary.textContent = state.staged > 0
+            ? `${state.staged} UVL file${state.staged > 1 ? 's' : ''} uploaded`
+            : 'No UVL files uploaded yet';
+    }
+
+    if (state.messages.length > 0) {
+        showError(state.messages.join('\n'), 'upload');
+    } else {
+        hideError('upload');
+    }
+
+    if (stepper && stepper.getCurrentStepIndex() === STEP_UPLOAD) {
+        toggleContinueButton(uploadsReady());
+    }
+}
+
 export function initializeStepper() {
-    console.log("Initializing Stepper...");
+    const root = document.getElementById('stepper_upload_dataset');
+    if (!root) return;
 
-    stepper.on("kt.stepper.changed", handleStepChange);
+    stepper = new Stepper(root);
+    continueButton = stepper.buttons.next;
 
-    stepper.on("kt.stepper.next", handleNextStep);
+    stepper.on('changed', handleStepChange);
+    stepper.on('next', handleNextStep);
+    stepper.on('previous', () => stepper.goPrevious());
 
-    stepper.on("kt.stepper.previous", () => {
-        console.log("Moving to the previous step.");
-        stepper.goPrevious();
-    });
+    const registry = uploads();
+    if (registry) {
+        document.addEventListener(registry.CHANGE, refreshUploadStep);
+        registry.whenReady(refreshUploadStep);
+    }
 
-    // Trigger the initial step logic
     handleStepChange();
 }
 
-// Dropzone event listeners
-function initializeDropzoneListeners() {
-    console.log("Initializing Dropzone listeners...");
-
-    myDropzone.on("addedfile", updateDropzoneStatus);
-    myDropzone.on("removedfile", updateDropzoneStatus);
-
-    myDropzone.on("error", updateDropzoneStatus);
-    myDropzone.on("success", updateDropzoneStatus);
-    myDropzone.on("canceled", updateDropzoneStatus);
-    myDropzone.on("complete", updateDropzoneStatus);
-
-    updateDropzoneStatus();
-}
-
-function removeDropzoneListeners() {
-    console.log("Removing Dropzone listeners...");
-
-    myDropzone.off("addedfile", updateDropzoneStatus);
-    myDropzone.off("removedfile", updateDropzoneStatus);
-}
-
-function updateDropzoneStatus() {
-    console.log("Updating Dropzone status...");
-
-    const files = myDropzone.files;
-
-    if (files.length === 0) {
-        toggleContinueButton(false);
-        return;
-    }
-
-    const hasInvalid = files.some(
-        f => f.status === Dropzone.ERROR || f.status === Dropzone.CANCELED
-    );
-    if (hasInvalid) {
-        toggleContinueButton(false);
-        return;
-    }
-
-    toggleContinueButton(true);
-}
-
-function get_summary() {
+function getSummary() {
     const datasetTypeElement = document.querySelector('input[name="dataset_type"]:checked');
-    const isAnonymousUpload = datasetTypeElement?.value === "zenodo_anonymous";
-    const datasetType = datasetTypeElement 
-        ? document.querySelector(`label[for="${datasetTypeElement.id}"]`)?.innerText.trim() || "Not selected"
-        : "Not selected";
+    const isAnonymousUpload = datasetTypeElement?.value === 'zenodo_anonymous';
+    const datasetType = datasetTypeElement
+        ? document.querySelector(`label[for="${datasetTypeElement.id}"] .dataset-type-label`)?.textContent.trim() || 'Not selected'
+        : 'Not selected';
 
-    const title = document.querySelector('input[name="title"]')?.value.trim() || "No title provided";
-    const description = tinymce.get('dataset_editor')?.getContent({ format: 'text' }).trim() || "No description provided";
+    const title = document.querySelector('input[name="title"]')?.value.trim() || 'No title provided';
+    const description = tinymce.get('dataset_editor')?.getContent({ format: 'text' }).trim() || 'No description provided';
 
     const publicationTypeElement = document.querySelector('select[name="publication_type"]');
-    const publicationType = publicationTypeElement 
-        ? publicationTypeElement.options[publicationTypeElement.selectedIndex]?.text.trim() || "Not selected"
-        : "Not selected";
+    const publicationType = publicationTypeElement
+        ? publicationTypeElement.options[publicationTypeElement.selectedIndex]?.text.trim() || 'Not selected'
+        : 'Not selected';
 
-    const publicationDoi = document.querySelector('input[name="publication_doi"]')?.value.trim() || "No DOI provided";
+    const publicationDoi = document.querySelector('input[name="publication_doi"]')?.value.trim() || 'No DOI provided';
 
     const tagsInput = document.querySelector('input#tags');
     let tags = [];
     if (tagsInput?.value.trim()) {
         try {
-            const parsedTags = JSON.parse(tagsInput.value);
-            tags = parsedTags.map(tag => tag.value.trim());
+            tags = JSON.parse(tagsInput.value).map((tag) => tag.value.trim());
         } catch (error) {
-            console.error("Invalid JSON in tags input:", error);
+            tags = tagsInput.value.split(',').map((tag) => tag.trim()).filter(Boolean);
         }
     }
 
-    const authorsContainer = document.getElementById('authors-container');
-    const authorCards = authorsContainer ? authorsContainer.querySelectorAll('.draggable') : [];
-    const authors = Array.from(authorCards).map((authorCard) => {
-        const name = authorCard.querySelector('input[name*="[name]"]')?.value.trim() || "No name provided";
-        const affiliation = authorCard.querySelector('input[name*="[affiliation]"]')?.value.trim() || "No affiliation provided";
-        const orcid = authorCard.querySelector('input[name*="[orcid]"]')?.value.trim() || "No ORCID provided";
+    const authorCards = document.querySelectorAll('#authors-container .dataset-author');
+    const authors = Array.from(authorCards).map((authorCard) => ({
+        name: authorCard.querySelector('input[name*="[name]"]')?.value.trim() || 'No name provided',
+        affiliation: authorCard.querySelector('input[name*="[affiliation]"]')?.value.trim() || 'No affiliation provided',
+        orcid: authorCard.querySelector('input[name*="[orcid]"]')?.value.trim() || 'No ORCID provided',
+    }));
 
-        return { name, affiliation, orcid };
-    });
-
-    const summaryDiv = document.getElementById('summary');
-    if (summaryDiv) {
-        summaryDiv.replaceChildren(...buildSummary(document, {
-            datasetType,
-            isAnonymousUpload,
-            title,
-            description,
-            publicationType,
-            publicationDoi,
-            tags,
-            authors,
-        }));
-    } else {
-        console.error('Div with ID "summary" not found.');
-    }
+    document.getElementById('summary')?.replaceChildren(...buildSummary(document, {
+        datasetType,
+        isAnonymousUpload,
+        title,
+        description,
+        publicationType,
+        publicationDoi,
+        tags,
+        authors,
+    }));
 }

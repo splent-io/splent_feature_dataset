@@ -19,7 +19,8 @@
 
 .datasets-home,
 .dataset-doi,
-.dataset-qr-dialog {
+.dataset-qr-dialog,
+.dataset-form {
     --dataset-text: var(--brand-text, var(--bs-body-color, #1f2933));
     --dataset-muted: var(--brand-muted, var(--bs-secondary-color, #64748b));
     --dataset-border: var(--brand-border, var(--bs-gray-300, #dbdfe9));
@@ -496,3 +497,90 @@
     border-color: var(--dataset-primary);
     color: var(--dataset-primary);
 }
+
+/* ── Upload and edit form (dataset/create_and_edit_dataset.html) ─────────
+   The steps' nav, which assets/js/stepper_widget.js marks current,
+   completed or pending, the authors' blocks SortableJS moves, and the
+   error box, which keeps the line breaks of a list of failed files. ───── */
+
+.dataset-stepper-item {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding-bottom: 1.5rem;
+}
+
+.dataset-stepper-item:last-child {
+    padding-bottom: 0;
+}
+
+/* The line down to the next step. */
+.dataset-stepper-item:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 2.75rem;
+    bottom: 0.25rem;
+    left: 1.25rem;
+    border-left: 1px dashed var(--dataset-border);
+}
+
+.dataset-stepper-icon {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--dataset-radius);
+    background: var(--dataset-subtle);
+    color: var(--dataset-primary);
+    font-weight: 600;
+}
+
+.dataset-stepper-item.current .dataset-stepper-icon {
+    background: var(--dataset-primary);
+    color: var(--dataset-primary-contrast);
+}
+
+.dataset-stepper-check,
+.dataset-stepper-item.completed .dataset-stepper-number {
+    display: none;
+}
+
+.dataset-stepper-item.completed .dataset-stepper-check {
+    display: inline;
+}
+
+.dataset-stepper-label {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-top: 0.5rem;
+}
+
+.dataset-stepper-title {
+    font-weight: 600;
+    color: var(--dataset-text);
+}
+
+.dataset-stepper-item.pending .dataset-stepper-title {
+    color: var(--dataset-muted);
+}
+
+.dataset-type-option {
+    min-height: 4.5rem;
+}
+
+.dataset-author .draggable-handle {
+    cursor: grab;
+}
+
+.dataset-author-ghost {
+    opacity: 0.4;
+}
+
+.dataset-form-error {
+    white-space: pre-line;
+}
+

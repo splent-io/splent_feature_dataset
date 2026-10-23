@@ -102,13 +102,43 @@ when the feature is missing.
 | Slot | Where | Filled by |
 |------|-------|-----------|
 | `dataset.home.actions` | Under the top datasets of the home section | explore, with its "Explore more datasets" link |
+| `dataset.form.upload` | The upload step of the upload form | hubfile, with its dropzone and the import from GitHub |
 | `dataset.form.scripts` | On the upload and edit form, ahead of this feature's bundle | hubfile, with the bundle of its dropzone |
 | `dataset.view.meta` | The metadata column of the dataset page | hubfile (file tree), rating |
 | `dataset.view.workbench` | The body of the dataset page | hubfile |
 | `dataset.view.scripts` | The end of the dataset page | hubfile |
 
 The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
-argument, and those of `dataset.view.*` get the dataset.
+argument, those of `dataset.view.*` get the dataset, and those of
+`dataset.form.upload` get the files already staged for the upload (an
+import from a URL), as `[{name, serverFilename, size, uuid}]`. With nothing
+in `dataset.form.upload` the upload step says the site cannot take UVL
+files.
+
+### The upload contract
+
+The upload step does not know who takes the files. The feature that draws
+its zone also registers a provider in `window.SPLENT.dataset.uploads`,
+which `assets/js/upload_contract.js` defines and the form loads before the
+`dataset.form.scripts` slot, and the steps ask the provider only.
+
+| Member | What it is |
+|--------|------------|
+| `register(provider)` | The provider says it can answer. It sends `dataset:upload-ready` and then `dataset:upload-change` on the document |
+| `changed()` | The provider says its files changed. It sends `dataset:upload-change` |
+| `provider()` | The provider, or `null` while none has registered |
+| `whenReady(callback)` | Calls back with the provider once one registers, at once if one has |
+| `STATUSES`, `READY`, `CHANGE` | The states and the names of the two events |
+
+A provider answers `files()`, one `{name, status, message}` per file in
+order, with `status` as text: `queued`, `uploading`, `success` (staged on
+the server, ready for the dataset), `error` or `canceled`, and `message`
+saying what went wrong in an `error`. It answers `hasErrors()`, true while
+a file is `error` or `canceled`. Continue waits until there is a file and
+every file is `success`, and the form's error box lists the files that
+failed until they are removed. The files never travel with the form: the
+provider has staged them, and the upload route takes them from the user's
+staging folder.
 
 `requires.features_optional` names the features it uses when they are
 there and does without otherwise. orcid and signup add their sign-in and

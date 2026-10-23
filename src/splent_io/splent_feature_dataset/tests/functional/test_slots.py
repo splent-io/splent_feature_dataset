@@ -2,6 +2,8 @@
 
 - dataset.home.actions, under the top datasets of the home page, where
   explore puts its "Explore more datasets" link,
+- dataset.form.upload, the upload step of the upload form, where hubfile
+  draws its dropzone; it gets the files the import from a URL staged,
 - dataset.form.scripts, ahead of this feature's bundle on the upload and
   edit form, where hubfile puts the bundle of its dropzone.
 
@@ -110,3 +112,92 @@ def test_the_form_draws_the_slot_ahead_of_its_own_bundle(
     body = _upload_page(test_client, make_user, login)
 
     assert body.index('<script src="/upper.js"></script>') < body.index(BUNDLE)
+
+
+def test_the_upload_contract_comes_before_the_slot(
+    test_client, make_user, login, storage, slots
+):
+    # A provider registers in the contract as soon as its script runs.
+    slots["dataset.form.scripts"] = []
+    register_template_hook(
+        "dataset.form.scripts", lambda: '<script src="/upper.js"></script>'
+    )
+
+    body = _upload_page(test_client, make_user, login)
+
+    assert body.index("upload_contract.js") < body.index('<script src="/upper.js">')
+
+
+# ── dataset.form.upload ──────────────────────────────────────────────────────
+
+
+def _zone(preloaded):
+    names = ",".join(item["name"] for item in preloaded)
+    return f'<div id="zone">{len(preloaded)}:{names}</div>'
+
+
+def test_the_upload_step_draws_what_the_slot_holds(
+    test_client, make_user, login, storage, slots
+):
+    slots["dataset.form.upload"] = []
+    register_template_hook("dataset.form.upload", _zone)
+
+    body = _upload_page(test_client, make_user, login)
+
+    assert '<div class="dataset-upload-zone"><div id="zone">0:</div></div>' in body
+    assert "no way to take UVL files" not in body
+
+
+def test_without_an_upload_provider_the_step_says_so(
+    test_client, make_user, login, storage, slots
+):
+    # dataset stores no files itself: without a feature that does, the step
+    # says the form cannot be sent rather than show an empty box.
+    slots["dataset.form.upload"] = []
+
+    body = _upload_page(test_client, make_user, login)
+
+    assert "dataset-upload-zone" not in body
+    assert "This site has no way to take UVL files yet" in body
+
+
+def test_the_import_hands_the_staged_file_to_the_upload_slot(
+    test_client, make_user, login, storage, slots, monkeypatch
+):
+    from splent_io.splent_feature_dataset import routes_edit
+
+    staged = {
+        "name": "pizza.uvl",
+        "serverFilename": "abc_pizza.uvl",
+        "size": 12,
+        "uuid": "abc",
+        "sourceUrl": "https://example.org/pizza.uvl",
+    }
+    monkeypatch.setattr(
+        routes_edit, "_import_remote_uvl_to_temp", lambda url, user: staged
+    )
+    slots["dataset.form.upload"] = []
+    register_template_hook("dataset.form.upload", _zone)
+    with test_client.application.app_context():
+        make_user()
+    login()
+
+    response = test_client.get("/dataset/import?import=https://example.org/pizza.uvl")
+
+    assert response.status_code == 200
+    assert '<div id="zone">1:pizza.uvl</div>' in response.data.decode()
+
+
+def test_the_edit_form_draws_no_upload_zone(
+    test_client, make_user, make_dataset, login, slots
+):
+    slots["dataset.form.upload"] = []
+    register_template_hook("dataset.form.upload", _zone)
+    with test_client.application.app_context():
+        dataset_id = make_dataset(make_user()).id
+    login()
+
+    body = test_client.get(f"/dataset/edit/{dataset_id}").data.decode()
+
+    assert 'id="zone"' not in body
+    assert "no way to take UVL files" not in body

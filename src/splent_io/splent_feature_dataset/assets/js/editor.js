@@ -11,23 +11,26 @@ export function initializeTinyMCE() {
     toolbar: 'undo redo | bold italic underline | bullist numlist | link removeformat',
     menubar: false,
     branding: false,
+    promotion: false,
     license_key: 'gpl',
 
     base_url: '/dataset/dist',
     skin_url: '/dataset/dist/skins/ui/oxide',
-    content_css: false, // 🚫 Desactivamos el CSS por defecto de TinyMCE
+    content_css: false, // TinyMCE's own content stylesheet is left out
 
-    // 🔹 Usamos las variables de Keen para respetar el tema (light/dark)
+    // The editor writes in an iframe of its own, which the page's stylesheets
+    // and variables do not reach, so its text takes plain values close to
+    // the shell's Bootstrap ones.
     content_style: `
       body {
-        font-family: var(--bs-body-font-family);
-        font-size: var(--bs-body-font-size);
-        color: var(--bs-body-color);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        font-size: 0.875rem;
+        color: #212529;
         background-color: transparent;
         line-height: 1.5;
       }
       a {
-        color: var(--bs-primary);
+        color: #0d6efd;
         text-decoration: underline;
       }
       ul, ol {
@@ -38,18 +41,12 @@ export function initializeTinyMCE() {
       }
     `,
 
-    // 🔒 Evita estilos inline o fuentes personalizadas
+    // No inline styles or custom fonts
     valid_elements: 'p,strong,em,b,i,ul,ol,li,a[href|title|target]',
     invalid_styles: {
       '*': 'color,font,font-size,font-family,background,background-color'
     },
-    // Evita que al pegar texto con formato traiga estilos externos
+    // Text pasted with formatting does not bring its styles along
     paste_as_text: true,
-
-    setup: (editor) => {
-      editor.on('change', () => {
-        console.log('TinyMCE Content:', editor.getContent());
-      });
-    },
   });
 }

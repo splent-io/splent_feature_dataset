@@ -204,7 +204,23 @@ def test_download_all_dataset_route_passes_selected_formats_to_service():
 # --- flamapyIDE import flow ----------------------------------------------
 
 
-def test_import_dataset_route_renders_create_form_with_preloaded_file(test_client):
+def test_import_dataset_route_renders_create_form_with_preloaded_file(
+    test_client, monkeypatch
+):
+    # The staged file goes to the upload zone the dataset.form.upload slot
+    # draws (hubfile's), not to a global of the page.
+    from splent_framework.hooks import template_hooks
+
+    monkeypatch.setattr(
+        template_hooks,
+        "_hooks",
+        {name: list(hooks) for name, hooks in template_hooks._hooks.items()},
+    )
+    template_hooks._hooks["dataset.form.upload"] = []
+    template_hooks.register_template_hook(
+        "dataset.form.upload",
+        lambda preloaded: "".join(f"<i>{item['name']}</i>" for item in preloaded),
+    )
     _login(test_client)
     imported_file = {
         "name": "editor_model.uvl",
@@ -221,8 +237,8 @@ def test_import_dataset_route_renders_create_form_with_preloaded_file(test_clien
         )
 
     assert response.status_code == 200
-    assert b"window.initialDropzoneFiles" in response.data
-    assert b"editor_model.uvl" in response.data
+    assert b"window.initialDropzoneFiles" not in response.data
+    assert b"<i>editor_model.uvl</i>" in response.data
     mock_import.assert_called_once()
     test_client.get("/logout", follow_redirects=True)
 

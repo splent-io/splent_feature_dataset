@@ -1,4 +1,8 @@
 import Mustache from 'mustache';
+import Sortable from 'sortablejs';
+
+import { formConfig } from './config.js';
+import { hideError, showError } from './errors.js';
 
 // Configure Mustache delimiters
 Mustache.tags = ['[[', ']]'];
@@ -107,6 +111,64 @@ export async function validateAllAuthors() {
     return isValid;
 }
 
+// ----------------- DUPLICATES -----------------
+
+function normalizeText(value) {
+    return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeOrcid(value) {
+    return String(value || '').trim().replace(/^https?:\/\/orcid\.org\//i, '').toUpperCase();
+}
+
+function authorValues(card) {
+    return {
+        name: card.querySelector('input[name$="[name]"]')?.value,
+        affiliation: card.querySelector('input[name$="[affiliation]"]')?.value,
+        orcid: card.querySelector('input[name$="[orcid]"]')?.value,
+    };
+}
+
+// What is wrong when two authors of the list are the same person, or "": the
+// same ORCID, or with no ORCID the same name and affiliation.
+export function findDuplicateAuthor() {
+    const seenNameOrcid = new Set();
+    const seenOrcid = new Set();
+    const seenNameAffiliation = new Set();
+
+    for (const card of document.querySelectorAll('#authors-container .dataset-author')) {
+        const values = authorValues(card);
+        const name = normalizeText(values.name);
+        const affiliation = normalizeText(values.affiliation);
+        const orcid = normalizeOrcid(values.orcid);
+        if (!name) continue;
+
+        if (orcid) {
+            if (seenNameOrcid.has(`${name}|${orcid}`)) return 'Duplicate author: same name and ORCID.';
+            seenNameOrcid.add(`${name}|${orcid}`);
+            if (seenOrcid.has(orcid)) return 'Duplicate author: ORCID is already in the list.';
+            seenOrcid.add(orcid);
+        } else {
+            if (seenNameAffiliation.has(`${name}|${affiliation}`)) return 'Duplicate author: same name and affiliation.';
+            seenNameAffiliation.add(`${name}|${affiliation}`);
+        }
+    }
+    return '';
+}
+
+// Whether someone with these values is already in the list: the same ORCID,
+// or the same name and affiliation.
+function isListed(person) {
+    const orcid = normalizeOrcid(person.orcid);
+    const name = normalizeText(person.name);
+    const affiliation = normalizeText(person.affiliation);
+    return Array.from(document.querySelectorAll('#authors-container .dataset-author')).some((card) => {
+        const values = authorValues(card);
+        return (orcid && normalizeOrcid(values.orcid) === orcid)
+            || (normalizeText(values.name) === name && normalizeText(values.affiliation) === affiliation);
+    });
+}
+
 // ----------------- AUTHORS LOGIC (Mustache, buttons, drag & drop) -----------------
 
 // Generate a unique ID for HTML IDs (not used in form field names)
@@ -115,52 +177,61 @@ function generateUniqueId() {
 }
 
 // Global index counter for authors (used in name attributes)
-let authorIndex = Number(window.initialAuthorIndex || 0);
+let authorIndex = 0;
+
+// Adds an author block to the list, filled with values, and returns its id.
+// The values go in through the inputs, never through the markup.
+export function addAuthor(values = {}) {
+    const uniqueId = generateUniqueId();
+    const template = document.getElementById('author-template').innerHTML;
+    const rendered = Mustache.render(template, {
+        id: uniqueId,
+        nameField: `authors[${authorIndex}][name]`,
+        affiliationField: `authors[${authorIndex}][affiliation]`,
+        orcidField: `authors[${authorIndex}][orcid]`
+    });
+    document.getElementById('authors-container').insertAdjacentHTML('beforeend', rendered);
+    authorIndex++;
+
+    const card = document.getElementById(`author-${uniqueId}`);
+    card.querySelector('.author-name').value = values.name || '';
+    card.querySelector('.author-affiliation').value = values.affiliation || '';
+    card.querySelector('.orcid-input').value = values.orcid || '';
+    return uniqueId;
+}
 
 export function initializeAuthors() {
+    const container = document.getElementById('authors-container');
+    if (!container) return;
+
+    // The authors the dataset already has, in the edit form.
+    (formConfig().authors || []).forEach((author) => addAuthor(author));
+
     // "Add author" button
-    document.getElementById('add-author-btn').addEventListener('click', function () {
-        const uniqueId = generateUniqueId();
-        const template = document.getElementById('author-template').innerHTML;
-
-        const rendered = Mustache.render(template, {
-            id: uniqueId,
-            nameField: `authors[${authorIndex}][name]`,
-            affiliationField: `authors[${authorIndex}][affiliation]`,
-            orcidField: `authors[${authorIndex}][orcid]`
-        });
-
-        document.getElementById('authors-container').insertAdjacentHTML('beforeend', rendered);
-
-        authorIndex++;
-    });
+    document.getElementById('add-author-btn').addEventListener('click', () => addAuthor());
 
     // "Remove author" button
-    document.getElementById('authors-container').addEventListener('click', function (e) {
-        if (e.target.classList.contains('remove-author') || e.target.closest('.remove-author')) {
-            const button = e.target.closest('.remove-author');
-            const authorId = button.getAttribute('data-id');
-            const node = document.getElementById(`author-${authorId}`);
-            if (node) node.remove();
+    container.addEventListener('click', function (e) {
+        const button = e.target.closest('.remove-author');
+        if (!button) return;
+        const authorId = button.getAttribute('data-id');
+        document.getElementById(`author-${authorId}`)?.remove();
 
-            // If the deletion targets the "myself" block, re-enable its button.
-            const myselfBtn = document.getElementById('add-myself-btn');
-            if (myselfBtn.dataset.myselfId === authorId) {
-                myselfBtn.disabled = false;
-                delete myselfBtn.dataset.myselfId;
-            }
+        // If the deletion targets the "myself" block, re-enable its button.
+        const myselfBtn = document.getElementById('add-myself-btn');
+        if (myselfBtn.dataset.myselfId === authorId) {
+            myselfBtn.disabled = false;
+            delete myselfBtn.dataset.myselfId;
         }
     });
 
-    // Drag & drop
-    const containers = document.querySelectorAll(".draggable-zone");
-    new Draggable.Sortable(containers, {
-        draggable: ".draggable",
-        handle: ".draggable .draggable-handle",
-        mirror: {
-            appendTo: "body",
-            constrainDimensions: true
-        }
+    // Drag & drop, by the handle of each block. The order of the blocks is
+    // the order of the authors: submit.js numbers them as they stand.
+    new Sortable(container, {
+        handle: '.draggable-handle',
+        draggable: '.dataset-author',
+        animation: 150,
+        ghostClass: 'dataset-author-ghost',
     });
 
     // "Add myself" button
@@ -179,39 +250,23 @@ export function initializeAuthors() {
                 throw new Error(`Backend error ${res.status}: ${text}`);
             }
 
-            // Check whether an author with this ORCID is already present.
-            const existing = Boolean(data.orcid) && Array.from(document.querySelectorAll("#authors-container input[name*='[orcid]']"))
-                .some(input => input.value === data.orcid);
-            if (existing) {
-                alert("You already added yourself!");
+            const me = {
+                name: [data.name, data.surname].filter(Boolean).join(' '),
+                affiliation: data.affiliation || '',
+                orcid: data.orcid || '',
+            };
+            if (me.name && isListed(me)) {
+                showError('You are already in the author list.');
                 return;
             }
-
-            const uniqueId = generateUniqueId();
-            const template = document.getElementById('author-template').innerHTML;
-            const rendered = Mustache.render(template, {
-                id: uniqueId,
-                nameField: `authors[${authorIndex}][name]`,
-                affiliationField: `authors[${authorIndex}][affiliation]`,
-                orcidField: `authors[${authorIndex}][orcid]`
-            });
-
-            document.getElementById('authors-container').insertAdjacentHTML('beforeend', rendered);
-
-            // Fill in the fields of the newly created block.
-            const base = document.getElementById(`author-${uniqueId}`);
-            base.querySelector('.author-name').value = [data.name, data.surname].filter(Boolean).join(' ');
-            base.querySelector('.author-affiliation').value = data.affiliation || "";
-            base.querySelector('.orcid-input').value = data.orcid || "";
+            hideError();
 
             // Disable the "myself" button until the block is removed.
-            btn.dataset.myselfId = uniqueId;
+            btn.dataset.myselfId = addAuthor(me);
             btn.disabled = true;
-
-            authorIndex++;
         } catch (err) {
             console.error("Add myself failed:", err);
-            alert(`Error fetching your profile: ${err.message}`);
+            showError(`Error fetching your profile: ${err.message}`);
         }
     });
 
