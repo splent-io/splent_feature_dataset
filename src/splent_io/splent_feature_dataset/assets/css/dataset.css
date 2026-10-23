@@ -401,6 +401,21 @@
     cursor: pointer;
 }
 
+/* AdminKit slides every open .dropdown-menu in with a transform animation
+   that fills forwards, and an animated transform beats the inline one
+   Popper places the menu with: the menu would stay at the corner of its
+   containing block, away from its button or over it. The menus Popper
+   places fade in instead. One in a Bootstrap .navbar is static, Popper
+   does not place it, and it keeps AdminKit's slide. */
+.dropdown .dropdown-menu.dataset-format-menu.show[data-popper-placement] {
+    animation-name: dataset-menu-fade;
+}
+
+@keyframes dataset-menu-fade {
+    from { opacity: 0; }
+    to   { opacity: 1; }
+}
+
 /* ── QR dialog ────────────────────────────────────────────────────────── */
 
 .dataset-qr-dialog {

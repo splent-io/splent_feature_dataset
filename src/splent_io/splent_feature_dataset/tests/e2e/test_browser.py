@@ -70,6 +70,19 @@ def test_doi_page_opens_the_bibtex_dialog(browser):
     )
 
 
+def test_the_download_menu_of_the_dataset_page_opens_under_its_button(browser):
+    host = get_host_for_selenium_testing()
+    browser.get(f"{host}/doi/10.1234/dataset1/")
+    card = browser.find_element(By.CSS_SELECTOR, ".workbench-meta-card")
+    toggle = card.find_element(By.CSS_SELECTOR, ".dropdown > .dropdown-toggle")
+    menu = card.find_element(By.CSS_SELECTOR, "[data-download-menu]")
+
+    _click(browser, toggle)
+
+    WebDriverWait(browser, 10).until(lambda d: menu.is_displayed())
+    _assert_opens_by_its_toggle(browser, toggle, menu)
+
+
 # ── The upload form, My datasets and the dataset page ────────────────────────
 #
 # These sign in as the seeded user1, draw the upload zone of the feature that
@@ -111,6 +124,27 @@ def _click(browser, element):
     )
     time.sleep(0.3)
     element.click()
+
+
+# Where an open menu sits against its toggle: right under it, or right over
+# it where Popper flips it for want of room below, and beside it. AdminKit's
+# opening animation of .dropdown-menu once beat Popper's placement, and the
+# menus opened at a corner of the window or over their own button.
+MENU_AGAINST_TOGGLE = """
+const [t, m] = [arguments[0], arguments[1]].map(e => e.getBoundingClientRect());
+return {
+    below: m.top >= t.bottom - 2 && m.top <= t.bottom + 12,
+    above: m.bottom <= t.top + 2 && m.bottom >= t.top - 12,
+    beside: m.left < t.right && m.right > t.left,
+};
+"""
+
+
+def _assert_opens_by_its_toggle(browser, toggle, menu):
+    # Where the opening animation (a quarter of a second) leaves it.
+    time.sleep(0.5)
+    at = browser.execute_script(MENU_AGAINST_TOGGLE, toggle, menu)
+    assert (at["below"] or at["above"]) and at["beside"], at
 
 
 def _sign_in(browser, host):
@@ -246,9 +280,11 @@ def test_my_datasets_draws_plain_tables_and_its_dialogs(browser):
         "return typeof window.jQuery !== 'undefined' && !!jQuery.fn.DataTable"
     )
     row = browser.find_element(By.CSS_SELECTOR, "#synchronizedDatasetsTable tbody tr")
-    _click(browser, row.find_element(By.CSS_SELECTOR, ".dropdown-toggle"))
+    toggle = row.find_element(By.CSS_SELECTOR, ".dropdown-toggle")
+    _click(browser, toggle)
     menu = row.find_element(By.CSS_SELECTOR, "[data-download-menu]")
     WebDriverWait(browser, 10).until(lambda d: menu.is_displayed())
+    _assert_opens_by_its_toggle(browser, toggle, menu)
     assert [
         b.get_attribute("value") for b in menu.find_elements(By.TAG_NAME, "input")
     ] == [
