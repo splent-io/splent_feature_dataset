@@ -3,7 +3,7 @@
  * What the feature draws on pages of any shell: the top datasets section
  * of the home page (hooks/home_datasets.html, drawn by the home.section
  * slot), the DOI pill (dataset/_doi_pill.html), the QR dialog
- * (dataset/_qr_modal.html), the format menus of the download buttons
+ * (assets/js/layout.js builds it), the format menus of the download buttons
  * (dataset/_format_menu.html) and the skeleton placeholders of the loading
  * states (dataset/_dataset_skeleton_card.html), and the pages of the app
  * shell: the upload

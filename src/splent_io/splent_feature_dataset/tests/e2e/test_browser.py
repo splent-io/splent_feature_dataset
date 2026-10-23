@@ -48,16 +48,40 @@ def test_home_download_menu_opens_on_a_click(browser):
     assert "/datasets/download/" in form.get_attribute("action")
 
 
+def _assert_the_qr_dialog_opens(browser, button):
+    # No page carries the dialog: the first QR button pressed builds it.
+    assert not browser.find_elements(By.ID, "datasetQrModal")
+
+    _click(browser, button)
+
+    dialog = WebDriverWait(browser, 10).until(
+        EC.visibility_of_element_located((By.ID, "datasetQrModal"))
+    )
+    assert browser.execute_script("return arguments[0].open", dialog)
+    image = dialog.find_element(By.ID, "datasetQrModalImage")
+    dataset_id = button.get_attribute("data-dataset-id")
+    assert f"/datasets/{dataset_id}/qr?format=png" in image.get_attribute("src")
+    assert dialog.find_element(By.ID, "datasetQrModalUrl").text
+    dialog.find_element(By.CSS_SELECTOR, ".dataset-qr-dialog-close").click()
+    WebDriverWait(browser, 10).until(lambda _: not dialog.is_displayed())
+
+
 def test_home_doi_pill_opens_the_qr_dialog(browser):
     host = get_host_for_selenium_testing()
     browser.get(f"{host}/")
-    dialog = browser.find_element(By.ID, "datasetQrModal")
-    assert not dialog.is_displayed()
+    button = browser.find_element(
+        By.CSS_SELECTOR, f"{HOME_SECTION} .dataset-qr-trigger"
+    )
 
-    browser.find_element(By.CSS_SELECTOR, f"{HOME_SECTION} .dataset-qr-trigger").click()
+    _assert_the_qr_dialog_opens(browser, button)
 
-    assert browser.execute_script("return arguments[0].open", dialog)
-    assert dialog.is_displayed()
+
+def test_doi_page_pill_opens_the_qr_dialog(browser):
+    host = get_host_for_selenium_testing()
+    browser.get(f"{host}/doi/10.1234/dataset1/")
+    button = browser.find_element(By.CSS_SELECTOR, ".dataset-doi .dataset-qr-trigger")
+
+    _assert_the_qr_dialog_opens(browser, button)
 
 
 def test_doi_page_opens_the_bibtex_dialog(browser):

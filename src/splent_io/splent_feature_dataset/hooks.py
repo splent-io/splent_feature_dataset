@@ -7,8 +7,11 @@ slots:
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
   there is no dataset),
-- the QR dialog of the DOI pills and assets/js/layout.js, which opens it,
-  copies a DOI and drives the format menus (layout.scripts),
+- assets/js/layout.js, which builds and opens the QR dialog of the DOI
+  pills the first time one is pressed, copies a DOI and drives the format
+  menus (layout.scripts). The dialog is on no page until then, so the
+  pages without a QR button, the admin panel's among them, hold none of
+  its markup or its heading,
 - assets/css/dataset.css, for the app shell, which does not render the
   asset registry (layout.head.css). The public shell loads it from the
   registry (see __init__.py). It holds the looks of the DOI pill, the QR

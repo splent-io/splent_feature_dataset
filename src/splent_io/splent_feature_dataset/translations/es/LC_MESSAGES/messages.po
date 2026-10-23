@@ -54,19 +54,19 @@ msgstr "Copiar DOI"
 msgid "Show QR"
 msgstr "Mostrar QR"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:15
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:11
 msgid "Dataset QR"
 msgstr "QR del dataset"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:17
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:12
 msgid "Close"
 msgstr "Cerrar"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:23
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:13
 msgid "QR code of the dataset DOI"
 msgstr "Código QR del DOI del dataset"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_qr_modal.html:26
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:14
 msgid "Download as"
 msgstr "Descargar como"
 

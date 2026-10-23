@@ -561,7 +561,6 @@ def test_the_home_section_says_in_words_what_its_icons_mean(
         "thumbs-down",
         "thumbs-up",
         "user",
-        "x",
     ],
 )
 def test_every_icon_has_a_drawing(test_client, name):
@@ -636,26 +635,7 @@ def test_the_doi_pill_needs_no_inline_script(test_client, make_user, make_datase
     assert qr.mimetype == "image/png"
 
 
-def test_the_qr_dialog_is_hidden_until_opened_in_any_shell(
-    test_client, make_user, make_dataset
-):
-    # A Bootstrap modal shows as plain markup under the footer of a shell
-    # without Bootstrap. A <dialog> stays hidden until it is opened.
-    from flask import render_template
-
-    _setup(test_client, make_user, make_dataset)
-
-    for page in ("/", DOI_PAGE):
-        body = test_client.get(page).data.decode()
-        assert '<dialog class="dataset-qr-dialog" id="datasetQrModal"' in body
-        assert 'class="modal fade" id="datasetQrModal"' not in body
-    with test_client.application.test_request_context("/"):
-        dialog = render_template("dataset/_qr_modal.html")
-    # assets/js/layout.js opens it, with nothing of Bootstrap.
-    assert "<script" not in dialog
-    assert "bootstrap" not in dialog
-    script = test_client.get("/dataset/js/layout.js").get_data(as_text=True)
-    assert "dialog.showModal()" in script
+# The QR dialog the pill's QR button opens: test_qr_dialog.py.
 
 
 def test_the_copy_handler_works_without_bootstrap(test_client, make_user, make_dataset):
@@ -754,7 +734,6 @@ def test_header_offers_download_all(test_client, make_user, make_dataset):
 
     assert 'id="download-all-button"' in body
     assert "/datasets/download/all" in body
-    assert 'id="datasetQrModal"' in body  # the modal the DOI pills open
 
 
 def _format_menus(body):

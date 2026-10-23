@@ -2,16 +2,17 @@
   Partial: DOI pill (Zenodo-style split) + copy & QR buttons.
   Inputs:
     - dataset: DataSet. Uses get_uvlhub_doi(), get_uvlhub_doi_path(), id.
-    - qr (optional, default True): show the QR shortcut (opens the global QR dialog).
+    - qr (optional, default True): show the QR shortcut (opens the QR dialog).
     - copy (optional, default True): show the copy-to-clipboard button.
     - full_width (optional, default False): stretch the pill to fill its container.
     - wrapper_class (optional): extra classes on the outer flex container.
 
   The pill draws itself (inline SVG icons, looks in assets/css/dataset.css),
   so it shows the same in any shell. Its buttons work with what this
-  feature's layout.scripts hook adds to every page: the copy handler, which
-  reads data-copy-target, and the QR dialog. The QR button is a link to the
-  PNG, so without that script it still shows the code.
+  feature's layout.scripts hook adds to every page: assets/js/layout.js,
+  whose copy handler reads data-copy-target and which builds the QR dialog
+  when the QR button is first pressed. The QR button is a link to the PNG,
+  so without that script it still shows the code.
 #}
 {% from "dataset/_icons.html" import icon %}
 {% set _qr = qr if qr is defined else True %}
