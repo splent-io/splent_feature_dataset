@@ -4,6 +4,10 @@ from flask import current_app, url_for
 from flask_babel import lazy_gettext as _l
 from splent_framework.assets.asset_registry import register_asset
 from splent_framework.blueprints.base_blueprint import create_blueprint
+from splent_framework.nav.menu_registry import (
+    register_menu_item,
+    register_menu_section,
+)
 from splent_framework.services.service_locator import register_service
 
 from splent_io.splent_feature_dataset.services import (
@@ -22,6 +26,7 @@ dataset_bp = create_blueprint(__name__)
 
 def init_feature(app):
     _register_api_scopes()
+    register_menus()
     # The looks of the home section, the DOI pill and the QR dialog, for the
     # public shell. The app shell gets the same file through layout.head.css
     # (hooks.py).
@@ -35,6 +40,36 @@ def init_feature(app):
     register_service(app, "DOIMappingService", DOIMappingService)
     register_service(app, "DSViewRecordService", DSViewRecordService)
     register_service(app, "DSDownloadRecordService", DSDownloadRecordService)
+
+
+def register_menus():
+    """The Datasets section of the application shell's sidebar.
+
+    A section of its own for the signed-in accounts, after the main one:
+    the upload, current on the import page as well, and My datasets,
+    current on the edit form a dataset of the list opens. The registry
+    leaves out an entry whose endpoint the product does not serve, so a
+    product that cannot upload shows My datasets alone.
+    """
+    register_menu_section("datasets", _l("Datasets"), 110)
+    register_menu_item(
+        "dataset_upload",
+        _l("Upload dataset"),
+        endpoint="dataset.create_dataset",
+        icon="upload",
+        section="datasets",
+        order=10,
+        match=("dataset.create_dataset", "dataset.import_dataset"),
+    )
+    register_menu_item(
+        "dataset_list",
+        _l("My datasets"),
+        endpoint="dataset.list_dataset",
+        icon="folder",
+        section="datasets",
+        order=20,
+        match=("dataset.list_dataset", "dataset.edit_metadata"),
+    )
 
 
 def _register_api_scopes():

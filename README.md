@@ -32,6 +32,22 @@ DATASET_CATALOG_URL = "https://models.example.org"
 DATASET_QR_LOGO = "media/logos/logo.png"
 ```
 
+## Menus
+
+dataset registers a section of its own, `datasets` ("Datasets", order 110,
+for signed-in accounts, after the framework's `main`), and two entries in
+it in the framework's menu registry.
+
+| Key | Order | Icon | Opens | Current on |
+|-----|-------|------|-------|------------|
+| `dataset_upload` | 10 | `upload` | `/datasets/upload` | The upload and the import from a URL |
+| `dataset_list` | 20 | `folder` | `/datasets/list` | My datasets and the edit form |
+
+An entry whose page the product does not serve is left out. A product
+hides or reorders either by key in its `[tool.splent.layout.menu]`. The
+feature fills no sidebar slot: a shell that draws its menus from slots
+shows no Datasets section until it draws the registry.
+
 ## Stored descriptions and links
 
 A dataset's description is HTML, written in the upload form's editor or

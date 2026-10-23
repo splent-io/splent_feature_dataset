@@ -3,7 +3,6 @@
 What this feature adds to the pages other features draw, through their
 slots:
 
-- the "Datasets" section of the signed-in sidebar,
 - the "Download all" button of the header,
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
@@ -23,10 +22,6 @@ from flask import render_template, url_for
 from markupsafe import Markup
 
 from splent_framework.hooks.template_hooks import register_template_hook
-
-
-def sidebar_datasets():
-    return render_template("hooks/sidebar_datasets.html")
 
 
 def navbar_download_all():
@@ -53,7 +48,6 @@ def dataset_stylesheet():
     return Markup(f'<link rel="stylesheet" href="{href}">')
 
 
-register_template_hook("layout.authenticated_sidebar", sidebar_datasets, order=50)
 register_template_hook("layout.navbar.items", navbar_download_all)
 # home.section is the slot every home page opens for content features, in
 # their registered order. Order 10 puts the datasets ahead of the usual

@@ -16,11 +16,23 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:65
+#: src/splent_io/splent_feature_dataset/__init__.py:54
+msgid "Datasets"
+msgstr "Datasets"
+
+#: src/splent_io/splent_feature_dataset/__init__.py:57
+msgid "Upload dataset"
+msgstr "Subir dataset"
+
+#: src/splent_io/splent_feature_dataset/__init__.py:66
+msgid "My datasets"
+msgstr "Mis datasets"
+
+#: src/splent_io/splent_feature_dataset/__init__.py:99
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:67
+#: src/splent_io/splent_feature_dataset/__init__.py:101
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
 

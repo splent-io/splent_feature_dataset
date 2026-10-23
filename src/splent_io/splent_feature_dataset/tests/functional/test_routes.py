@@ -454,7 +454,6 @@ def test_profile_summary_counts_the_users_datasets(
 # The DOI landing page extends base_template.html, so it draws every slot of
 # the product's layout. The home page may live in another shell.
 DOI_PAGE = "/doi/10.1234/test1/"
-MY_DATASETS_LINK = '<span class="menu-title">My datasets</span>'
 
 
 def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
@@ -748,17 +747,3 @@ def test_header_offers_download_all(test_client, make_user, make_dataset):
     assert 'id="download-all-button"' in body
     assert "/datasets/download/all" in body
     assert 'id="datasetQrModal"' in body  # the modal the DOI pills open
-
-
-def test_sidebar_has_the_datasets_section_when_signed_in(
-    test_client, make_user, make_dataset, login
-):
-    _setup(test_client, make_user, make_dataset)
-
-    assert MY_DATASETS_LINK not in test_client.get(DOI_PAGE).data.decode()
-    login()
-    body = test_client.get(DOI_PAGE).data.decode()
-
-    assert ">Datasets<" in body
-    assert MY_DATASETS_LINK in body
-    assert 'href="/datasets/list"' in body
