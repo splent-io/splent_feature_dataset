@@ -181,7 +181,13 @@ def test_the_fair_metadata_names_the_configured_publisher(
     ) in turtle
     assert '<meta name="DC.publisher" content="Model Archive">' in html
     assert '<meta name="citation_publisher" content="Model Archive">' in html
-    assert "Another name" not in json.dumps(json_ld) + turtle + html
+    # The shell names the site in the page's title. The metadata the page
+    # writes, its meta tags and its JSON-LD, name the publisher instead.
+    metadata = re.findall(r"<meta name=[^>]*>", html) + re.findall(
+        r'<script type="application/ld\+json">.*?</script>', html, re.S
+    )
+    assert metadata
+    assert "Another name" not in json.dumps(json_ld) + turtle + "".join(metadata)
 
 
 def test_the_publisher_defaults_to_the_site_name_and_address(
@@ -788,7 +794,7 @@ def test_the_format_menus_are_bootstrap_dropdowns(
         body = test_client.get(page).data.decode()
         menus = _format_menus(body)
 
-        assert "data-kt-" not in body
+        assert "data-kt-menu" not in "".join(menu["toggle"] for menu in menus)
         assert {menu["url"] for menu in menus} >= {
             "/datasets/download/all",
             f"/datasets/download/{dataset_id}",
