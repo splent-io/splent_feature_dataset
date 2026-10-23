@@ -451,8 +451,9 @@ def test_profile_summary_counts_the_users_datasets(
 # ── Layout and home ──────────────────────────────────────────────────────────
 
 
-# The DOI landing page extends base_template.html, so it draws every slot of
-# the product's layout. The home page may live in another shell.
+# The DOI landing page extends shell('app'), the product's base_template.html,
+# so it draws every slot of the product's layout. The home page may live in
+# another shell.
 DOI_PAGE = "/doi/10.1234/test1/"
 
 

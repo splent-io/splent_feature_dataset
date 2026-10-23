@@ -32,6 +32,14 @@ DATASET_CATALOG_URL = "https://models.example.org"
 DATASET_QR_LOGO = "media/logos/logo.png"
 ```
 
+## Pages
+
+The upload and edit form, My datasets, the dataset page and the profile
+summary extend `shell('app')`, so a product that points the application
+shell at another layout (`SPLENT_SHELL_APP`) moves them with it. They name
+themselves through the variable `title` (the profile summary through the
+`title` block), which the shell shows as the page's title.
+
 ## Menus
 
 dataset registers a section of its own, `datasets` ("Datasets", order 110,
