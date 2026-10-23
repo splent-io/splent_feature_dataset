@@ -145,10 +145,11 @@ async function handleNextStep(stepperObj) {
 function refreshUploadStep() {
     const state = uploadState();
 
+    // A file may be a .zip of many models, so the nav counts files.
     const summary = document.getElementById('step_2_summary');
     if (summary) {
         summary.textContent = state.staged > 0
-            ? `${state.staged} UVL file${state.staged > 1 ? 's' : ''} uploaded`
+            ? `${state.staged} file${state.staged > 1 ? 's' : ''} uploaded`
             : 'No UVL files uploaded yet';
     }
 
