@@ -27,6 +27,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from splent_framework.blueprints.base_blueprint import is_build_only
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
@@ -387,18 +388,34 @@ _ASSET_MIMETYPES = {
 
 @dataset_bp.route("/dataset/dist/<path:filename>", methods=["GET"])
 def dist_asset(filename):
-    """Serve the dataset's compiled front-end assets.
+    """Serve the dataset's bundle and the TinyMCE runtime the editor loads.
 
-    splent's BaseBlueprint asset route only matches a single path segment and
-    reads files in text mode, so it cannot serve the nested TinyMCE runtime
-    (models/, themes/, skins/, icons/, plugins/) the description editor loads
-    from base_url '/dataset/dist'. This route serves that tree with a path
-    converter and binary-safe streaming, taking precedence via its longer prefix.
+    The description editor loads its runtime (models/, themes/, skins/,
+    icons/, plugins/) from base_url '/dataset/dist', and that runtime is the
+    vendored package rather than a copy in dist/. This route answers the
+    prefix ahead of the blueprint's asset route: dist/ first, then
+    vendor/npm/tinymce, binary-safe and with a path converter.
+
+    dist/ is the one of the copy the app imported, or, when that copy has no
+    build, the one of the working copy at the workspace root, as the
+    blueprint's asset route borrows any missing asset in development. A
+    pinned feature is a clone of its tag, and git leaves the bundle out
+    (.gitignore), so without this the upload form of a product that pins
+    dataset gets a 404 for dataset.bundle.js while hubfile's bundle, served
+    by the asset route, loads. Source maps and build files answer 404, as
+    they do there.
     """
+    if is_build_only(filename):
+        abort(404)
     dist = os.path.join(_DATASET_ASSETS_DIR, "dist")
     if not os.path.isfile(os.path.join(dist, filename)):
+        borrowed, folder = dataset_bp._resolve_asset_path("dist", filename)
         # TinyMCE's runtime is served from the vendored package, not copied.
-        dist = os.path.join(_DATASET_ASSETS_DIR, "vendor", "npm", "tinymce")
+        dist = (
+            folder
+            if borrowed
+            else os.path.join(_DATASET_ASSETS_DIR, "vendor", "npm", "tinymce")
+        )
     response = send_from_directory(dist, filename)
     mimetype = _ASSET_MIMETYPES.get(os.path.splitext(filename)[1])
     if mimetype:

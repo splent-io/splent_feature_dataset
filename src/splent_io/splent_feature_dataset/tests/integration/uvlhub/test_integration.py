@@ -1150,6 +1150,44 @@ def test_api_upload_publish_lookup_happy_path(test_client):
 # probe the route with a temporary nested tree instead of the real TinyMCE files.
 
 
+def test_dist_asset_borrows_a_missing_bundle_from_the_working_copy(
+    test_client, tmp_path, monkeypatch
+):
+    # A pinned feature is a clone of its tag, which has no bundle (git ignores
+    # it), and the dev product serves the working copy's, as the blueprint's
+    # asset route does for hubfile's.
+    from splent_io.splent_feature_dataset import dataset_bp
+
+    pinned = tmp_path / "pinned" / "splent_io" / "splent_feature_dataset"
+    (pinned / "assets" / "dist").mkdir(parents=True)
+    working = tmp_path / "workspace" / "splent_feature_dataset" / "src" / "splent_io"
+    dist = working / "splent_feature_dataset" / "assets" / "dist"
+    dist.mkdir(parents=True)
+    (dist / "dataset.bundle.js").write_text("// the working copy's")
+    monkeypatch.setattr(
+        dataset_routes_edit, "_DATASET_ASSETS_DIR", str(pinned / "assets")
+    )
+    monkeypatch.setattr(dataset_bp, "feature_code_path", str(pinned))
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path / "workspace"))
+
+    response = test_client.get("/dataset/dist/dataset.bundle.js")
+
+    assert response.status_code == 200
+    assert response.get_data(as_text=True) == "// the working copy's"
+    assert "javascript" in response.headers["Content-Type"]
+
+
+def test_dist_asset_keeps_the_source_maps_back(test_client, tmp_path, monkeypatch):
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "dataset.bundle.js.map").write_text("{}")
+    monkeypatch.setattr(dataset_routes_edit, "_DATASET_ASSETS_DIR", str(tmp_path))
+
+    response = test_client.get("/dataset/dist/dataset.bundle.js.map")
+
+    assert response.status_code == 404
+
+
 def test_dist_asset_serves_nested_js(test_client, tmp_path, monkeypatch):
     # BaseBlueprint's single-segment asset route 404s on nested paths; dist_asset
     # must serve them so the TinyMCE editor loads from base_url /dataset/dist.
