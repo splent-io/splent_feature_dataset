@@ -2,8 +2,9 @@
  *
  * What the feature draws on pages of any shell: the top datasets section
  * of the home page (hooks/home_datasets.html, drawn by the home.section
- * slot), the DOI pill (dataset/_doi_pill.html) and the QR dialog
- * (dataset/_qr_modal.html). The public shell loads this file from the
+ * slot), the DOI pill (dataset/_doi_pill.html), the QR dialog
+ * (dataset/_qr_modal.html) and the format menus of the download buttons
+ * (dataset/_format_menu.html). The public shell loads this file from the
  * asset registry and the app shell through layout.head.css.
  *
  * The home section does use classes of the shells for its frame: the
@@ -380,6 +381,19 @@
 .dataset-doi-action:hover {
     border-color: var(--dataset-primary);
     color: var(--dataset-primary);
+}
+
+/* ── Format menus (dataset/_format_menu.html) ─────────────────────────────
+   The Bootstrap dropdown of the header's "Download all", the dataset page
+   and My datasets. ───────────────────────────────────────────────────── */
+
+.dataset-format-menu {
+    min-width: 12rem;
+}
+
+.dataset-format-menu .form-check {
+    display: block;
+    cursor: pointer;
 }
 
 /* ── QR dialog ────────────────────────────────────────────────────────── */

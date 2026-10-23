@@ -1,0 +1,41 @@
+{#
+  The format menu of a download button: a Bootstrap dropdown that stays open
+  while its boxes are ticked (data-bs-auto-close="outside"), and the
+  Download button that asks base_url for the ticked formats. The header's
+  "Download all", the dataset page and My datasets draw it.
+
+  Usage:
+      {% from "dataset/_format_menu.html" import format_menu %}
+      <div class="dropdown">
+          <button class="btn btn-light dropdown-toggle" type="button"
+                  data-bs-toggle="dropdown" data-bs-auto-close="outside"
+                  aria-expanded="false">Download</button>
+          {{ format_menu(url_for('dataset.download_dataset', dataset_id=dataset.id)) }}
+      </div>
+
+  A call block adds what goes under the button:
+      {% call format_menu(url) %}<a class="dropdown-item" href="…">BibTeX</a>{% endcall %}
+
+  assets/js/layout.js reads [data-download-menu] and its
+  .download-format-checkbox boxes, and keeps the button disabled while no
+  box is ticked. Each box sits inside its label, so the menus of a page
+  need no ids to tell their boxes apart.
+#}
+{% macro format_menu(base_url) -%}
+<div class="dropdown-menu dropdown-menu-end p-3 dataset-format-menu" data-download-menu>
+    <h6 class="dropdown-header px-0 pt-0">{{ _('Formats') }}</h6>
+    {% for fmt, label in [('uvl', 'UVL'), ('glencoe', 'Glencoe'), ('dimacs', 'DIMACS'), ('splot', 'SPLOT')] %}
+    <label class="form-check mb-1">
+        <input class="form-check-input download-format-checkbox" type="checkbox" value="{{ fmt }}" checked>
+        <span class="form-check-label">{{ label }}</span>
+    </label>
+    {% endfor %}
+    <hr class="dropdown-divider">
+    <button type="button" class="btn btn-primary btn-sm w-100"
+            data-download-formats-action
+            data-download-base-url="{{ base_url }}">{{ _('Download') }}</button>
+    {%- if caller %}
+    {{ caller() }}
+    {%- endif %}
+</div>
+{%- endmacro %}

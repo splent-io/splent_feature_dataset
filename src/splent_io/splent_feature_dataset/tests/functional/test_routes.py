@@ -548,6 +548,7 @@ def test_the_home_section_says_in_words_what_its_icons_mean(
         "chevron-down",
         "copy",
         "download",
+        "download-cloud",
         "eye",
         "search",
         "thumbs-down",
@@ -747,3 +748,82 @@ def test_header_offers_download_all(test_client, make_user, make_dataset):
     assert 'id="download-all-button"' in body
     assert "/datasets/download/all" in body
     assert 'id="datasetQrModal"' in body  # the modal the DOI pills open
+
+
+def _format_menus(body):
+    """The format menus of a page: the toggle that opens each, its boxes and
+    the URL its Download button asks."""
+    menus = []
+    for match in re.finditer(
+        r'(<(?:button|a)\b[^>]*data-bs-toggle="dropdown"[^>]*>)(?:(?!data-bs-toggle).)*?'
+        r'<div class="dropdown-menu[^"]*dataset-format-menu"[^>]*>(.*?)</div>',
+        body,
+        re.S,
+    ):
+        toggle, menu = match.groups()
+        menus.append(
+            {
+                "toggle": toggle,
+                "formats": re.findall(
+                    r'class="form-check-input download-format-checkbox" '
+                    r'type="checkbox" value="(\w+)" checked',
+                    menu,
+                ),
+                "url": re.search(r'data-download-base-url="([^"]+)"', menu).group(1),
+            }
+        )
+    return menus
+
+
+def test_the_format_menus_are_bootstrap_dropdowns(
+    test_client, make_user, make_dataset, login
+):
+    # A data-kt-menu needs the previous shell's menu script, and without it
+    # the boxes and the button lay open under every download button.
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+    login()
+
+    for page in (DOI_PAGE, "/datasets/list"):
+        body = test_client.get(page).data.decode()
+        menus = _format_menus(body)
+
+        assert "data-kt-" not in body
+        assert {menu["url"] for menu in menus} >= {
+            "/datasets/download/all",
+            f"/datasets/download/{dataset_id}",
+        }, page
+        for menu in menus:
+            # It stays open while the boxes are ticked.
+            assert 'data-bs-auto-close="outside"' in menu["toggle"]
+            assert 'aria-expanded="false"' in menu["toggle"]
+            assert menu["formats"] == ["uvl", "glencoe", "dimacs", "splot"]
+
+
+def test_the_header_download_all_is_a_dropdown(test_client, make_user, make_dataset):
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get(DOI_PAGE).data.decode()
+    toggle = re.search(r'<a\b[^>]*id="download-all-button"[^>]*>', body).group(0)
+
+    assert 'data-bs-toggle="dropdown"' in toggle
+    assert 'aria-label="Download all"' in toggle
+    assert 'data-bs-auto-close="outside"' in toggle
+
+
+def test_the_list_menus_escape_the_scrolling_table(
+    test_client, make_user, make_dataset, login
+):
+    # The table scrolls sideways on a narrow screen (table-responsive), which
+    # would clip a menu positioned inside it.
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user)
+        make_dataset(user, doi=None, title="Local one")
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+    menus = [m for m in _format_menus(body) if m["url"] != "/datasets/download/all"]
+
+    assert len(menus) == 2
+    for menu in menus:
+        assert """data-bs-popper-config='{"strategy":"fixed"}'""" in menu["toggle"]

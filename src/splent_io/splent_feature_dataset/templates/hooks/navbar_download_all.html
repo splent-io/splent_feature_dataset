@@ -1,44 +1,19 @@
-<!--begin::Download all-->
-<div class="app-navbar-item me-2">
-    <button class="btn btn-light-secondary d-flex align-items-center gap-2 px-4 py-2 fw-bold"
-        id="download-all-button"
-        data-kt-menu-trigger="{default:'click', lg: 'hover'}"
-        data-kt-menu-attach="parent"
-        data-kt-menu-placement="bottom-end">
-        <i class="ki-duotone ki-cloud-download fs-2">
-            <span class="path1"></span>
-            <span class="path2"></span>
-        </i>
-        <span class="d-none d-md-inline">Download all</span>
-    </button>
-
-    <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-title-gray-700 menu-icon-gray-500 fw-semibold py-4 px-4 fs-base w-200px" data-kt-menu="true" data-download-menu>
-        <div class="menu-item px-0 py-1">
-            <label class="form-check form-check-custom form-check-solid align-items-center m-0">
-                <input class="form-check-input me-3 download-format-checkbox" type="checkbox" value="uvl" checked />
-                <span class="menu-title">UVL</span>
-            </label>
-        </div>
-        <div class="menu-item px-0 py-1">
-            <label class="form-check form-check-custom form-check-solid align-items-center m-0">
-                <input class="form-check-input me-3 download-format-checkbox" type="checkbox" value="glencoe" checked />
-                <span class="menu-title">Glencoe</span>
-            </label>
-        </div>
-        <div class="menu-item px-0 py-1">
-            <label class="form-check form-check-custom form-check-solid align-items-center m-0">
-                <input class="form-check-input me-3 download-format-checkbox" type="checkbox" value="dimacs" checked />
-                <span class="menu-title">DIMACS</span>
-            </label>
-        </div>
-        <div class="menu-item px-0 py-1">
-            <label class="form-check form-check-custom form-check-solid align-items-center m-0">
-                <input class="form-check-input me-3 download-format-checkbox" type="checkbox" value="splot" checked />
-                <span class="menu-title">SPLOT</span>
-            </label>
-        </div>
-        <div class="separator my-3"></div>
-        <button type="button" class="btn btn-light-primary btn-sm w-100" data-download-formats-action data-download-base-url="{{ url_for('dataset.download_all_dataset') }}">Download</button>
-    </div>
+{# The "Download all" button of the header (layout.navbar.items), with the
+   formats to ask for in a Bootstrap dropdown. The shell wraps the slot in
+   its own navbar item, so this draws a link like the header's others. #}
+{% from "dataset/_icons.html" import icon %}
+{% from "dataset/_format_menu.html" import format_menu %}
+<div class="dropdown">
+    <a class="nav-link dropdown-toggle d-flex align-items-center gap-1"
+       href="#"
+       role="button"
+       id="download-all-button"
+       data-bs-toggle="dropdown"
+       data-bs-auto-close="outside"
+       aria-expanded="false"
+       aria-label="{{ _('Download all') }}">
+        {{ icon('download-cloud', size=18) }}
+        <span class="d-none d-md-inline">{{ _('Download all') }}</span>
+    </a>
+    {{ format_menu(url_for('dataset.download_all_dataset')) }}
 </div>
-<!--end::Download all-->
