@@ -14,7 +14,7 @@ from splent_io.splent_feature_apikeys.scopes import (
     registered_scopes,
     scope_label,
 )
-from splent_io.splent_feature_dataset import _register_api_scopes
+from splent_io.splent_feature_dataset import _register_api_scopes, sign_in_links
 from splent_io.splent_feature_dataset.hooks import home_datasets
 
 UPLOAD_URL = "/api/v1/datasets/upload"
@@ -184,6 +184,32 @@ def test_the_sign_in_answer_names_the_site_and_the_way_in(
 
     assert data["message"] == "You need to sign in before uploading to Model Archive."
     assert data["login_url"].endswith("/login")
+
+
+def test_the_sign_in_answer_carries_the_shared_links(test_client, offer_every_scope):
+    data = test_client.post(UPLOAD_URL).get_json()
+
+    with test_client.application.test_request_context():
+        links = sign_in_links()
+    assert set(data) == {"authenticated", "message", *links}
+    assert {key: data[key] for key in links} == links
+
+
+@pytest.mark.parametrize(
+    "blueprint, key", [("signup", "signup_url"), ("orcid", "orcid_url")]
+)
+def test_a_product_with_sign_up_or_orcid_links_it(
+    test_client, offer_every_scope, blueprint, key
+):
+    """Asked of the feature the product loads, not of the endpoint the link
+    is built from, so a renamed endpoint fails here instead of dropping the
+    link."""
+    if blueprint not in test_client.application.blueprints:
+        pytest.skip(f"the product has no {blueprint}")
+
+    data = test_client.post(UPLOAD_URL).get_json()
+
+    assert data[key].startswith("http")
 
 
 def test_a_header_the_product_does_not_name_is_no_token(test_client, offer_every_scope):

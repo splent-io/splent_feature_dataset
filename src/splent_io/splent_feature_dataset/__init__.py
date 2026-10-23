@@ -1,6 +1,6 @@
 import logging
 
-from flask import current_app
+from flask import current_app, url_for
 from flask_babel import lazy_gettext as _l
 from splent_framework.assets.asset_registry import register_asset
 from splent_framework.blueprints.base_blueprint import create_blueprint
@@ -68,7 +68,13 @@ def _register_api_scopes():
 
 
 def _exempt_api_from_csrf(app):
-    """The REST API authenticates with a token, never with the session cookie.
+    """The REST API authenticates with a token, so it is outside CSRF.
+
+    The upload also takes the session (routes_api.py). That holds only while
+    the session cookie is SameSite=Lax, the framework's default: a browser
+    then sends it with no POST from another site, so no other site can post
+    as the user. A product that relaxes the cookie has to give the upload a
+    CSRF defence of its own first.
 
     CSRF protection is registered after the features, so the exemption is
     made on the first request instead, by a handler that runs before CSRF's
@@ -96,6 +102,28 @@ def endpoint_exists(endpoint: str) -> bool:
     its endpoint exists, so the pages work with whatever is installed.
     """
     return endpoint in current_app.view_functions
+
+
+# The pages besides the login where a caller that is not signed in can get
+# in, each one only when the product serves it.
+SIGN_IN_PAGES = (
+    ("signup_url", "signup.show_signup_form"),
+    ("orcid_url", "orcid.login"),
+)
+
+
+def sign_in_links() -> dict[str, str]:
+    """Where a caller that is not signed in can get in, as absolute URLs:
+    login_url, plus signup_url and orcid_url when the product serves them.
+
+    The upload's 401 carries them (routes_api.py). A feature that sends the
+    same caller to sign in reuses this, so every answer names the same pages.
+    """
+    links = {"login_url": url_for("auth.login", _external=True)}
+    for key, endpoint in SIGN_IN_PAGES:
+        if endpoint_exists(endpoint):
+            links[key] = url_for(endpoint, _external=True)
+    return links
 
 
 def inject_context_vars(app):

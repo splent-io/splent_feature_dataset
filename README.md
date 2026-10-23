@@ -90,10 +90,16 @@ argument, and those of `dataset.view.*` get the dataset.
 there and does without otherwise. orcid and signup add their sign-in and
 sign-up pages to what the API upload answers a caller that is not signed
 in, and profile gives the "Add myself" button of the form its author.
+`sign_in_links()` builds those links, and a feature that sends the same
+caller to sign in reuses it, so every answer names the same pages.
 
 The upload also takes the session of a signed-in user, which is how
-flamapyIDE saves a model. The CORS that lets the IDE post from its own
-site belongs to featuremodel, the UVL layer, from dataset 0.1.2 on.
+flamapyIDE saves a model. Like the rest of the API it is outside CSRF,
+which holds while the session cookie is SameSite=Lax: a browser then
+sends it with no POST from another site. The CORS that lets the IDE post
+from its own site belongs to featuremodel, the UVL layer, from dataset
+0.1.2 on. Pin dataset 0.1.2 or later together with featuremodel 0.1.1 or
+later: with featuremodel 0.1.0 nothing opens the upload to the IDE.
 
 ## Develop
 

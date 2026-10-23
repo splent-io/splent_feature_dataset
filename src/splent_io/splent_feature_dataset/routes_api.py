@@ -5,7 +5,7 @@ write_dataset scope, which this feature registers (see __init__.py). The
 token travels in Authorization: Bearer, or raw in any header the product
 names in APIKEYS_HEADER_ALIASES (X-API-Key, say); apikeys reads both. The
 upload also accepts a session, the way flamapyIDE posts a model.
-Token-authenticated, so outside CSRF.
+Outside CSRF (see _exempt_api_from_csrf in __init__.py for the session).
 """
 
 import logging
@@ -25,7 +25,7 @@ from splent_io.splent_feature_apikeys.decorators import (
     resolve_token,
 )
 from splent_io.splent_feature_auth.models import User
-from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset import dataset_bp, sign_in_links
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import DataSet
 from splent_io.splent_feature_dataset.services import (
@@ -54,14 +54,8 @@ def _sign_in_required_payload() -> tuple[dict, int]:
     payload = {
         "authenticated": False,
         "message": f"You need to sign in before uploading to {site_publisher().name}.",
-        "login_url": url_for("auth.login", _external=True),
+        **sign_in_links(),
     }
-    for key, endpoint in (
-        ("signup_url", "signup.show_signup_form"),
-        ("orcid_url", "orcid.login"),
-    ):
-        if endpoint in current_app.view_functions:
-            payload[key] = url_for(endpoint, _external=True)
     return payload, 401
 
 
