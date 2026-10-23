@@ -4,8 +4,10 @@
  * of the home page (hooks/home_datasets.html, drawn by the home.section
  * slot), the DOI pill (dataset/_doi_pill.html), the QR dialog
  * (dataset/_qr_modal.html) and the format menus of the download buttons
- * (dataset/_format_menu.html). The public shell loads this file from the
- * asset registry and the app shell through layout.head.css.
+ * (dataset/_format_menu.html), and the pages of the app shell: the upload
+ * and edit form, My datasets and the dataset page. The public shell loads
+ * this file from the asset registry and the app shell through
+ * layout.head.css.
  *
  * The home section does use classes of the shells for its frame: the
  * container, section and section-title every home section has, which the
@@ -21,6 +23,7 @@
 .dataset-doi,
 .dataset-qr-dialog,
 .dataset-form,
+.dataset-view,
 .dataset-table {
     --dataset-text: var(--brand-text, var(--bs-body-color, #1f2933));
     --dataset-muted: var(--brand-muted, var(--bs-secondary-color, #64748b));
@@ -629,3 +632,57 @@
     min-width: 11rem;
 }
 
+/* ── Dataset page (dataset/view_dataset.html) ─────────────────────────────
+   The headings of the metadata column, the description that folds after
+   three lines, and the BibTeX dialogs. ─────────────────────────────────── */
+
+.dataset-meta-label {
+    margin-bottom: 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--dataset-muted);
+}
+
+.dataset-meta-author {
+    min-width: 0;
+}
+
+.dataset-description[data-description-collapsed="true"] .dataset-description-body {
+    position: relative;
+    max-height: 4.2em;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+}
+
+.dataset-description[data-description-collapsed="false"] .dataset-description-body {
+    max-height: none;
+}
+
+.dataset-bibtex-mark {
+    font-family: Georgia, serif;
+    letter-spacing: 0.05em;
+}
+
+.dataset-code-block {
+    max-height: 400px;
+    overflow-y: auto;
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.85rem;
+}
+
+/* An option of the BibTeX dialog turns solid blue under the pointer, and
+   its heading, text and icon, which keep their own colours, turn white. */
+.dataset-export-option:hover,
+.dataset-export-option:focus,
+.dataset-export-option:active {
+    color: #fff;
+}
+
+.dataset-export-option:hover :is(h6, p, .dataset-icon),
+.dataset-export-option:focus :is(h6, p, .dataset-icon),
+.dataset-export-option:active :is(h6, p, .dataset-icon) {
+    color: #fff !important;
+}

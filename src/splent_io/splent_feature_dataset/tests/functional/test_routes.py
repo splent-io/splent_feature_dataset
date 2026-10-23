@@ -896,3 +896,25 @@ def test_my_datasets_icon_buttons_say_what_they_do(
         assert '<svg class="dataset-icon' in button or "dataset-zenodo-mark" in button
     assert "ki-duotone" not in "".join(buttons)
 
+
+def test_the_dataset_page_draws_its_actions_with_feather_icons(
+    test_client, make_user, make_dataset, login
+):
+    _setup(
+        test_client,
+        make_user,
+        make_dataset,
+        publication_doi="https://doi.org/10.1000/paper",
+    )
+    login()
+
+    body = test_client.get(DOI_PAGE).data.decode()
+    buttons = re.findall(r"<a\b[^>]*dataset-icon-btn[^>]*>.*?</a>", body, re.S)
+
+    labels = [re.search(r'aria-label="([^"]+)"', b).group(1) for b in buttons]
+    assert labels == ["View on Zenodo", "Associated publication", "Edit metadata"]
+    for button in buttons:
+        assert '<svg class="dataset-icon' in button
+    for dialog in ("bibtexExportModal", "bibtexViewModal"):
+        start = body.index(f'id="{dialog}"')
+        assert 'class="btn-close"' in body[start : start + 600]
