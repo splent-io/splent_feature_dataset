@@ -5,7 +5,7 @@ from typing import List, Optional
 import pytz
 from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
-from sqlalchemy import desc
+from sqlalchemy import desc, or_
 
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.models import (
@@ -116,6 +116,13 @@ class DSViewRecordRepository(BaseRepository):
         )
 
 
+def _has_identifier():
+    """Whether a dataset has its identifier (DataSet.is_synchronized): a DOI,
+    or one of the hub's own (local_publication's), as SQL. "Synchronized"
+    in the names below, from when the only identifier was Zenodo's DOI."""
+    return or_(DSMetaData.dataset_doi.isnot(None), DataSet.pid.isnot(None))
+
+
 class DataSetRepository(BaseRepository):
     def __init__(self):
         super().__init__(DataSet)
@@ -126,9 +133,7 @@ class DataSetRepository(BaseRepository):
             .filter(self.model.id == dataset_id)
             .first()
         )
-        if dataset and dataset.ds_meta_data.dataset_doi:
-            return True
-        return False
+        return bool(dataset and dataset.is_synchronized())
 
     def get_by_concept_doi(self, concept_doi: str) -> Optional[DataSet]:
         """Any dataset carrying this concept DOI, oldest version first.
@@ -171,7 +176,7 @@ class DataSetRepository(BaseRepository):
 
     def get_synchronized_datasets_by_user(self, current_user_id: int) -> List[DataSet]:
         query = self.model.query.join(DSMetaData).filter(
-            DataSet.user_id == current_user_id, DSMetaData.dataset_doi.isnot(None)
+            DataSet.user_id == current_user_id, _has_identifier()
         )
         return (
             self._exclude_superseded(query).order_by(self.model.created_at.desc()).all()
@@ -185,7 +190,7 @@ class DataSetRepository(BaseRepository):
             .filter(
                 DataSet.user_id == current_user_id,
                 DataSet.id == dataset_id,
-                DSMetaData.dataset_doi.isnot(None),
+                _has_identifier(),
             )
             .first()
         )
@@ -201,7 +206,7 @@ class DataSetRepository(BaseRepository):
     def get_unsynchronized_datasets(self) -> List[DataSet]:
         return (
             self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.is_(None))
+            .filter(~_has_identifier())
             .order_by(self.model.created_at.desc())
             .all()
         )
@@ -210,7 +215,7 @@ class DataSetRepository(BaseRepository):
         self, current_user_id: int
     ) -> List[DataSet]:
         query = self.model.query.join(DSMetaData).filter(
-            DataSet.user_id == current_user_id, DSMetaData.dataset_doi.is_(None)
+            DataSet.user_id == current_user_id, ~_has_identifier()
         )
         return (
             self._exclude_superseded(query).order_by(self.model.created_at.desc()).all()
@@ -224,17 +229,13 @@ class DataSetRepository(BaseRepository):
             .filter(
                 DataSet.user_id == current_user_id,
                 DataSet.id == dataset_id,
-                DSMetaData.dataset_doi.is_(None),
+                ~_has_identifier(),
             )
             .first()
         )
 
     def count_unsynchronized_datasets(self):
-        return (
-            self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.is_(None))
-            .count()
-        )
+        return self.model.query.join(DSMetaData).filter(~_has_identifier()).count()
 
     """
         Top X datasets...
