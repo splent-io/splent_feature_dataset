@@ -634,9 +634,13 @@ def deposit_for(dataset) -> Deposit:
     """
     meta = dataset.ds_meta_data
     anonymous = _anonymous(dataset)
-    creators = tuple(
-        Creator(a.name, a.affiliation or "", a.orcid or "")
-        for a in public_authors(dataset)
+    creators = (
+        ()
+        if anonymous
+        else tuple(
+            Creator(a.name, a.affiliation or "", a.orcid or "")
+            for a in public_authors(dataset)
+        )
     )
     article = article_identifier(meta)
     return Deposit(
