@@ -12,8 +12,8 @@
  * layout.head.css.
  *
  * The home section does use classes of the shells for its frame: the
- * container, section and section-title every home section has, which the
- * public shell styles, and card, badge and btn, which both shells style.
+ * container and section every home section has, which the public shell
+ * styles, and card, badge and btn, which both shells style.
  * Its bg-secondary, bg-light and text-muted only change it in the app
  * shell. This file draws everything else, and nothing here needs a script
  * of a shell. The colours come from the public shell's brand tokens, then

@@ -6,7 +6,8 @@ slots:
 - the "Download all" button of the header,
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
-  there is no dataset),
+  there is no dataset). The page's title introduces it, so it draws no
+  heading of its own,
 - assets/js/layout.js, which builds and opens the QR dialog of the DOI
   pills the first time one is pressed, copies a DOI and drives the format
   menus (layout.scripts). The dialog is on no page until then, so the
@@ -16,9 +17,9 @@ slots:
   asset registry (layout.head.css). The public shell loads it from the
   registry (see __init__.py). It holds the looks of the DOI pill, the QR
   dialog and most of the home section. The section still takes its frame
-  from classes of the shells, the container, section and section-title
-  every home section has, which the public shell styles, and card, badge
-  and btn, which both shells style.
+  from classes of the shells, the container and section every home section
+  has, which the public shell styles, and card, badge and btn, which both
+  shells style.
 """
 
 from flask import render_template, url_for
@@ -33,7 +34,7 @@ def navbar_download_all():
 
 def home_datasets():
     """The home section of the top datasets, or "" while there is none, so
-    the slot collapses instead of showing an empty heading."""
+    the slot collapses instead of showing an empty section."""
     from splent_io.splent_feature_dataset.services import DataSetService
 
     datasets = DataSetService().get_top_5_datasets_by_feature_model_count()

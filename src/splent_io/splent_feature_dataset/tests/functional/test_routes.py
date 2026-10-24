@@ -468,7 +468,7 @@ def test_home_lists_the_top_datasets(test_client, make_user, make_dataset):
 
     body = test_client.get("/").data.decode()
 
-    assert '<section class="container section datasets-home">' in body
+    assert '<section class="container section datasets-home"' in body
     assert "Test dataset" in body
 
 
@@ -479,15 +479,29 @@ def _home_section(test_client):
         return str(home_datasets())
 
 
-def test_the_home_section_is_a_titled_section(test_client, make_user, make_dataset):
+def test_the_home_section_is_a_named_section(test_client, make_user, make_dataset):
     _setup(test_client, make_user, make_dataset)
 
     html = _home_section(test_client).strip()
 
-    assert html.startswith('<section class="container section datasets-home">')
+    assert html.startswith(
+        '<section class="container section datasets-home" aria-label="Top datasets">'
+    )
     assert html.endswith("</section>")
-    assert '<h2 class="section-title">Top datasets</h2>' in html
     assert "Test dataset" in html
+
+
+def test_the_home_says_top_datasets_once(test_client, make_user, make_dataset):
+    """The page's title introduces the section, as on uvlhub.io: with its own
+    heading the home said "Top datasets" twice (D23), under the shell's title,
+    and its cards started lower than the column beside them."""
+    _setup(test_client, make_user, make_dataset)
+
+    html = _home_section(test_client)
+
+    assert "<h2" not in html and "section-title" not in html
+    body = test_client.get("/").data.decode()
+    assert len(re.findall(r"<h[1-6][^>]*>\s*Top datasets", body)) <= 1
 
 
 def test_the_home_section_is_empty_without_datasets(test_client):
