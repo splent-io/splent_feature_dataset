@@ -23,7 +23,7 @@ import os
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
 
-from flask import current_app, has_request_context, request
+from flask import current_app, has_app_context, has_request_context, request
 
 from splent_io.splent_feature_dataset.models import public_authors
 
@@ -104,7 +104,8 @@ def _one_or_all(values: list):
 def dataset_license() -> License:
     """The license every dataset is published under, DATASET_LICENSE (one of
     LICENSES; the schema refuses another), CC-BY-4.0 by default."""
-    spdx = str(current_app.config.get("DATASET_LICENSE") or DEFAULT_LICENSE)
+    config = current_app.config if has_app_context() else {}
+    spdx = str(config.get("DATASET_LICENSE") or DEFAULT_LICENSE)
     return LICENSES.get(spdx, LICENSES[DEFAULT_LICENSE])
 
 
