@@ -450,3 +450,31 @@ def test_a_version_others_were_made_from_is_not_deleted(
         with pytest.raises(DatasetMetadataValidationError):
             DataSetService().delete_dataset(origin)
         assert DataSet.query.get(origin.id) is not None
+
+
+def test_a_withdrawn_dataset_gets_no_new_version_and_no_sync(
+    test_client, make_user, make_dataset, login
+):
+    from io import BytesIO
+    from unittest.mock import MagicMock
+
+    from werkzeug.datastructures import FileStorage
+
+    from splent_io.splent_feature_dataset.services import (
+        DatasetMetadataValidationError,
+        DataSetService,
+    )
+
+    dataset_id = _withdrawn(test_client, make_user, make_dataset)
+    zenodo = MagicMock()
+    with test_client.application.app_context():
+        dataset = DataSetService().get_by_id(dataset_id)
+        upload = FileStorage(stream=BytesIO(b"features"), filename="m.uvl")
+        with pytest.raises(DatasetMetadataValidationError, match="withdrawn"):
+            DataSetService().create_new_version(
+                dataset, upload, dataset.user, zenodo_service=zenodo
+            )
+    zenodo.create_new_version_draft.assert_not_called()
+
+    login()
+    assert test_client.post(f"/datasets/retry-sync/{dataset_id}").status_code == 400

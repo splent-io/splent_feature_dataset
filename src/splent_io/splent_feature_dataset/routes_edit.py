@@ -516,6 +516,9 @@ def retry_sync_dataset(dataset_id):
     if not dataset.ds_meta_data.dataset_doi:
         return jsonify({"error": "Dataset is not synchronized with Zenodo yet"}), 400
 
+    if dataset.status == "withdrawn":
+        return jsonify({"error": "Dataset is withdrawn"}), 400
+
     if dataset.ds_meta_data.metadata_synced:
         return jsonify({"error": "Dataset metadata is already in sync"}), 400
 

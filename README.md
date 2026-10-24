@@ -81,20 +81,99 @@ The home section's download menus send the formats ticked in them. A menu
 sent with none ticked is answered with a 400 and a message, while a link to
 `/datasets/download/<id>` without `formats` still downloads every format.
 
+## The life of a dataset
+
+A dataset carries its state (`status`) and who it names (`visibility`),
+and `lifecycle.py` is the one place that moves them, refusing the moves it
+does not list. Whether a dataset is published is read from its state, no
+longer from its DOI.
+
+| Status | Means |
+|--------|-------|
+| `draft` | Being prepared. The upload and the edit form leave every dataset here |
+| `submitted`, `approved` | Sent to curation, and accepted there. Nothing enters them until curation exists |
+| `publishing` | Its publisher is minting the record: no second publication starts |
+| `published` | Public, with a DOI |
+| `sync_pending` | Published, with metadata changes the publisher has not taken yet |
+| `failed` | A publication that did not finish. Publishing again tries once more |
+| `withdrawn` | Taken down: its DOI answers with a tombstone |
+
+`visibility` is `public`, `anonymous` (it names nobody) or
+`restricted_pending_review` (held back for curation). The record at the
+publisher is `publisher_record_id`, Zenodo's deposition id today, and
+`published_at` and `updated_at` date the rest. A row another feature
+inserts without a state (a seeder, a test that gives a dataset a DOI to
+publish it) takes the one its metadata implies, the rule the migration
+`dataset0002_lifecycle` applied to the rows already stored.
+
 ## Who may read, publish and delete a dataset
 
-A published dataset, one with a DOI, is everyone's to read. A draft is its
-owner's, and an administrator's: anyone else asking for it, its download
-(`/datasets/download/<id>`) or its answers in the REST API is told it does
-not exist (404), and the API lists the published datasets and the caller's
-own drafts. `DataSet.can_be_read_by` holds the rule.
+`DatasetAccessPolicy` (`access.py`) is the one rule, which the pages, the
+download (`/datasets/download/<id>`), the QR, the BibTeX and the REST API
+of this feature ask, and so do hubfile, flamapy, factlabel, rating,
+explore and statistics, through the service locator
+(`DatasetAccessPolicy`). It is also the resolver of the framework's file
+access for the files owned by `splent_feature_dataset`.
 
-Publishing mints a DOI nobody can take back, so it happens only on purpose:
-`/datasets/sync/<id>` takes a POST, which carries the form's CSRF token, and
-a published dataset never goes back to draft nor changes its anonymity. A
-published dataset is never deleted either; a draft is, whatever its age,
-with its metadata and its files. An anonymous dataset names its authors in
-no output, `DataSet.public_authors()` being the one source of them.
+- A published dataset that is public or anonymous is everyone's to read.
+- A draft, a publication under way or failed, or a dataset held for review
+  is its owner's and an administrator's.
+- A withdrawn dataset is an administrator's alone.
+- Only its owner changes a dataset, and not while it is being published or
+  once it is withdrawn.
+
+Anyone else asking for a dataset, its files or what is derived from them
+is told it does not exist (404), and one who may read it but not change it
+gets a 403. `public_clause()` and `readable_clause(user)` are the same rule
+as SQL, for the listings, the counters and the exports.
+`/api/v1/me/datasets` lists the token owner's datasets that are not public
+yet, with their `status` and `visibility`.
+
+Publishing mints a DOI nobody can take back, so it happens only on purpose.
+The upload and the edit form save a draft, whatever type they are sent;
+before publication the type only says whether the dataset names its
+authors. Publishing is a step of its own: My datasets' dialog, whose POST
+to `/datasets/sync/<id>` carries the form's CSRF token and the dialog's
+confirmation (`confirm`), or the API's `/api/v1/datasets/<id>/publish`.
+A published dataset never goes back to draft nor changes its anonymity.
+
+An anonymous dataset names its authors in no output: its authorship is
+kept apart, in `ds_meta_data.private_authors`, which only its owner sees on
+the edit form, and `DataSet.public_authors()` is the one source of the
+authors every output names. "Name the authors", a step of its own on the
+edit form of an anonymous draft, makes it a named one once its dialog is
+confirmed; an edit that asks for it without `confirm_named` is refused.
+The record an anonymous dataset is deposited with names nobody and carries
+no account id, whatever the caller asks for.
+
+## Withdrawing a published dataset
+
+A published dataset is never deleted: its DOI is permanent at the
+publisher. It is withdrawn, and its DOI then answers with a tombstone, 410,
+or 451 when the reason is a legal one (`copyright`, `personal_data`), with
+how to cite it, why and when it went, and a link to the record at its
+publisher; a client that asks for JSON-LD, Turtle, DataCite or JSON gets
+the same as JSON. Its QR, BibTeX and file pages answer the same status, its
+files are no longer served, and `dataset-withdrawn` lets the search index
+drop it. An administrator withdraws from the dataset page; an operator
+from the command line.
+
+```bash
+splent feature:dataset withdraw 42 --reason "Requested by its authors"
+splent feature:dataset withdraw 42 --code copyright --reason "..." --yes
+splent feature:dataset purge 42
+```
+
+`purge` takes only a withdrawn dataset: its files, and what was derived
+from them, go, and so do its description and tags, while its tombstone
+stays. A draft is deleted, whatever its age, with its metadata, authors
+and files, but not a version other versions were made from. The folders of
+a deleted draft and of a purged dataset go to the trash
+(`<PROTECTED_UPLOADS_DIR>/hubfile/trash/`) once the transaction commits, so
+a deletion that fails keeps them. Every lookup by DOI checks that the
+dataset is there: metadata a deletion left behind answers 404, and the
+migration `dataset0004_orphan_metadata` removes what it left without a
+DOI.
 
 ## An account that goes
 
@@ -102,9 +181,9 @@ dataset listens to auth's `user-deleting` and lets go of the account in the
 same transaction as its deletion. Its published datasets refuse the
 deletion, since a DOI is permanent, and the accounts screen offers
 deactivating. Its drafts go with their metadata, authors and files (the
-folders once the deletion is committed). Its visits and downloads stay
-counted without it, it is no longer named as the API publisher of a
-dataset, and the transfer offers it made or received go.
+folders to the trash once the deletion is committed). Its visits and
+downloads stay counted without it, it is no longer named as the API
+publisher of a dataset, and the transfer offers it made or received go.
 
 ## Where the files live
 
@@ -115,8 +194,11 @@ A dataset's files live in its own folder, whose layout this feature owns in
 <PROTECTED_UPLOADS_DIR>/hubfile/user_<owner>/dataset_<id>/<format>/<path>
 ```
 
-Deleting a dataset removes the folder, a download zips it and a transfer
-moves it to the new owner, with or without hubfile installed. The root
+Deleting a draft or purging a withdrawn dataset moves the folder to the
+trash, a download zips it and a transfer moves it to the new owner, with or
+without hubfile installed. Which files are UVL models is `uvl.is_uvl`'s
+answer, whatever the case of their extension, here and in the features on
+top; a new version that ends up with no file is never sent to Zenodo. The root
 keeps the name `hubfile` it had when hubfile owned the layout, so the files
 already stored are found where they are. hubfile writes the files and hands
 the same helpers on from `splent_feature_hubfile.storage`.

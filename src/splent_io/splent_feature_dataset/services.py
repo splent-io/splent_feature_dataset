@@ -834,6 +834,11 @@ class DataSetService(BaseService):
             raise DatasetMetadataUpdateError(
                 "Only published datasets are versioned. Replace the file directly for drafts."
             )
+        if dataset.status == DatasetStatus.WITHDRAWN.value:
+            raise DatasetStateError(
+                "A withdrawn dataset gets no new version: its DOI answers with "
+                "a tombstone."
+            )
         self._reject_if_superseded(dataset)
         if not (file_storage and is_uvl(file_storage.filename)):
             raise DatasetMetadataValidationError("A .uvl file is required.")
