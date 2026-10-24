@@ -82,7 +82,11 @@
                     {% if dataset.ds_meta_data.dataset_anonymous %}
                         <span class="badge text-bg-secondary">Anonymous</span>
                     {% endif %}
-                    {% if not dataset.is_synchronized() %}
+                    {% if dataset.status == 'submitted' %}
+                        <span class="badge text-bg-warning">Waiting for review</span>
+                    {% elif dataset.status == 'approved' %}
+                        <span class="badge text-bg-success">Approved</span>
+                    {% elif not dataset.is_synchronized() %}
                         <span class="badge text-bg-info">Unsynchronized</span>
                     {% elif not dataset.is_metadata_synchronized() %}
                         <span class="badge text-bg-danger">Pending sync</span>
@@ -210,13 +214,15 @@
                         {{ icon('book-open', size=16) }}
                     </a>
                     {% endif %}
-                    {% if current_user.is_authenticated and dataset.user_id == current_user.id and endpoint_exists('dataset.edit_metadata') %}
+                    {% if current_user.is_authenticated and dataset.user_id == current_user.id and endpoint_exists('dataset.edit_metadata') and dataset.status not in ('submitted', 'approved') %}
                     <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
                        class="btn btn-sm btn-light dataset-icon-btn"
                        data-bs-toggle="tooltip" title="Edit metadata" aria-label="Edit metadata">
                         {{ icon('edit-2', size=16) }}
                     </a>
                     {% endif %}
+                    {#- What other features offer here: curation's request for a withdrawal, for the owner. -#}
+                    {% for hook in get_template_hooks("dataset.view.actions") %}{{ hook(dataset) | safe }}{% endfor %}
                     {#- The administrators' withdrawal (DL-2), on a published dataset. -#}
                     {% if can_withdraw | default(false) %}
                     <button type="button" class="btn btn-sm btn-outline-danger"

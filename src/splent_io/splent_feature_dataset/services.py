@@ -60,6 +60,7 @@ from splent_io.splent_feature_dataset.signals import (
     dataset_withdrawn,
     dataset_deleted,
     dataset_downloaded,
+    dataset_submission_cancelled,
     dataset_viewed,
 )
 from splent_io.splent_feature_dataset.publication import (
@@ -814,6 +815,7 @@ class DataSetService(BaseService):
         zenodo_service=None,
         wait=None,
         asynchronous=False,
+        submit_when_paused=True,
     ):
         """Publish a new version of a published dataset with a replaced file.
 
@@ -823,9 +825,14 @@ class DataSetService(BaseService):
         replaced in place instead. The publication is PublishDataset's, as
         every publication is, and is waited for as ``wait`` and
         ``asynchronous`` say (PublishDataset.request); answers the new
-        version, published, or still publishing when the wait ran out.
-        ``zenodo_service`` is ignored: the provider is the lineage's.
+        version, published, still publishing when the wait ran out, or
+        submitted when the hub's policy sends it to review. A publication
+        the policy holds (policy.PublicationHeld) is refused before the new
+        version exists; ``submit_when_paused`` as for
+        PublishDataset.request. ``zenodo_service`` is ignored: the provider
+        is the lineage's.
         """
+        from splent_io.splent_feature_dataset.policy import decide
         from splent_io.splent_feature_dataset.publishing import (
             FAILED,
             PublishDataset,
@@ -846,8 +853,10 @@ class DataSetService(BaseService):
         if not (file_storage and file_storage.filename):
             raise DatasetMetadataValidationError("A file is required.")
         publishing = PublishDataset()
-        # Refused before the clone exists: a provider that is not installed
-        # or not set up.
+        # Refused before the clone exists: a publication the policy holds
+        # (its owner is the new version's), and a provider that is not
+        # installed or not set up.
+        decide(dataset, submit_when_paused=submit_when_paused)
         publishing.provider_for(dataset)
 
         # The clone is committed before the provider is touched (the file
@@ -868,7 +877,10 @@ class DataSetService(BaseService):
                     "nothing was published."
                 )
             outcome = publishing.request(
-                new_dataset, wait=wait, asynchronous=asynchronous
+                new_dataset,
+                wait=wait,
+                asynchronous=asynchronous,
+                submit_when_paused=submit_when_paused,
             )
         except Exception:
             self._discard_unpublished_version(new_dataset)
@@ -1475,25 +1487,132 @@ class DataSetService(BaseService):
         end, with how. ``zenodo_service`` is ignored.
 
         Whether the record names its authors is read from the dataset, never
-        from the request (DS-3).
+        from the request (DS-3). The hub's policy is asked as for any
+        publication (policy.py): one it holds raises its PublicationHeld,
+        and one it sends to review raises UnderReview once it is submitted.
         """
-        from splent_io.splent_feature_dataset.publishing import PublishDataset
+        from splent_io.splent_feature_dataset.policy import UnderReview
+        from splent_io.splent_feature_dataset.publishing import (
+            SUBMITTED,
+            PublishDataset,
+        )
 
         outcome = PublishDataset().publish(dataset, provider)
+        if outcome.state == SUBMITTED:
+            raise UnderReview()
         if not outcome.published:
             raise PublicationFailed(outcome.error)
         return outcome.dataset.get_pid()
 
     def request_publication(
-        self, dataset: DataSet, provider=None, wait=None, asynchronous=False
+        self,
+        dataset: DataSet,
+        provider=None,
+        wait=None,
+        asynchronous=False,
+        submit_when_paused=True,
     ):
         """Publish ``dataset`` in the background and wait for it as ``wait``
-        and ``asynchronous`` say (PublishDataset.request): the routes' way."""
+        and ``asynchronous`` say (PublishDataset.request): the routes' way.
+        The hub's policy may hold it, or send it to review."""
         from splent_io.splent_feature_dataset.publishing import PublishDataset
 
         return PublishDataset().request(
-            dataset, provider, wait=wait, asynchronous=asynchronous
+            dataset,
+            provider,
+            wait=wait,
+            asynchronous=asynchronous,
+            submit_when_paused=submit_when_paused,
         )
+
+    # ── Review (PB-8) ────────────────────────────────────────────────────
+    #
+    # What the reviewer (curation, policy.PublicationReviewer) calls to
+    # decide on a dataset the hub's policy sent to review, and what its
+    # owner calls to take it back.
+
+    def approve_submission(self, dataset: DataSet, actor: Optional[User] = None):
+        """A reviewer approved ``dataset``, submitted: it is published as it
+        stands, through the provider its owner chose, in the background.
+
+        Answers the publication's Outcome (publishing.Outcome). A
+        publication that cannot start now (publication is paused, the
+        provider is not set up or cannot be reached) leaves it approved,
+        with why in the log, and the reconciliation starts it later
+        (publication-reconcile).
+        """
+        from splent_io.splent_feature_dataset.policy import PublicationHeld
+        from splent_io.splent_feature_dataset.publishing import (
+            APPROVED,
+            Outcome,
+            PublishDataset,
+        )
+
+        try:
+            DatasetLifecycle().approve(dataset)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            raise
+        logger.info(
+            "[REVIEW] Dataset %s approved by %s",
+            dataset.id,
+            getattr(actor, "id", "an operator"),
+        )
+        try:
+            return PublishDataset().request(
+                dataset, dataset.provider, asynchronous=True
+            )
+        except (PublicationHeld, ProviderError, DatasetMetadataValidationError) as exc:
+            self.repository.session.rollback()
+            logger.warning(
+                "[REVIEW] Dataset %s is approved, and its publication waits: %s",
+                dataset.id,
+                exc,
+            )
+            return Outcome(dataset, APPROVED)
+
+    def reject_submission(self, dataset: DataSet, actor: Optional[User] = None):
+        """A reviewer rejected ``dataset``, submitted: a draft again, which
+        its owner changes and sends again. Why goes to its owner from the
+        reviewer, which keeps it."""
+        self._back_to_draft(dataset)
+        logger.info(
+            "[REVIEW] Dataset %s rejected by %s",
+            dataset.id,
+            getattr(actor, "id", "an operator"),
+        )
+        return dataset
+
+    def cancel_submission(self, dataset: DataSet) -> DataSet:
+        """Its owner takes ``dataset`` back from review, to change it: a
+        draft again, and the reviewer lets go of it
+        (dataset-submission-cancelled)."""
+        if dataset.get_status() is not DatasetStatus.SUBMITTED:
+            raise DatasetStateError(
+                "Only a dataset waiting for review is taken back; this one is "
+                f"{dataset.get_status().value.replace('_', ' ')}."
+            )
+        self._back_to_draft(dataset)
+        try:
+            dataset_submission_cancelled.send(
+                current_app._get_current_object(), dataset=dataset
+            )
+        except Exception as exc:  # noqa: BLE001 - the draft is committed
+            logger.warning(
+                "A listener failed after %s was taken back from review: %s",
+                dataset.id,
+                exc,
+            )
+        return dataset
+
+    def _back_to_draft(self, dataset: DataSet) -> None:
+        try:
+            DatasetLifecycle().back_to_draft(dataset)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            raise
 
     @staticmethod
     def _requested_visibility(dataset_type: str) -> DatasetVisibility:

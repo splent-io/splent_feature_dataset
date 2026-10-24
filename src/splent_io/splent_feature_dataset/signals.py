@@ -25,6 +25,13 @@ dataset_deleted = define_signal("dataset-deleted", "splent_feature_dataset")
 # A published dataset taken down (DL-2): its DOI answers with a tombstone,
 # and whoever mirrors it (the search index) lets go of it.
 dataset_withdrawn = define_signal("dataset-withdrawn", "splent_feature_dataset")
+# Review (PB-8, policy.py), for the reviewer (curation): a dataset the
+# hub's policy sent to review instead of publishing it, and one its owner
+# took back to a draft before a reviewer decided.
+dataset_submitted = define_signal("dataset-submitted", "splent_feature_dataset")
+dataset_submission_cancelled = define_signal(
+    "dataset-submission-cancelled", "splent_feature_dataset"
+)
 
 
 # ── An account that goes ─────────────────────────────────────────────────────

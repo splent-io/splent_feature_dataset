@@ -17,8 +17,10 @@ publication-reconcile is what a product runs periodically, from cron or a
 scheduler (every quarter of an hour is plenty): it completes the
 publications whose record was minted without the hub learning it, lets go
 of the drafts of those that stopped before, keeps the concept DOIs not yet
-known, sends the metadata changes that waited, and lists what it could not
-settle. It exits 1 when something is left, so a scheduler can say so.
+known, sends the metadata changes that waited, starts the publications a
+reviewer approved that could not start then (publication was paused, say,
+until the end of a cutover), and lists what it could not settle. It exits 1
+when something is left, so a scheduler can say so.
 """
 
 import click
@@ -110,6 +112,7 @@ RECONCILED = (
     ("released", "its draft at the provider let go of, to be tried again"),
     ("concept", "its concept DOI kept"),
     ("synced", "its metadata changes sent"),
+    ("started", "approved by a reviewer, its publication started"),
 )
 
 

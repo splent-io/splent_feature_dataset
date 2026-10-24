@@ -29,6 +29,14 @@ DEFAULT_PUBLISH_MAX_IN_FLIGHT = 3
 #: What a deposit carries: the dataset's files alone.
 DEFAULT_DEPOSIT_CONTENT = "sources"
 
+#: Who publishes, and whether somebody looks first (policy.py).
+DEFAULT_PUBLISH_POLICY = "open"
+
+#: Seconds a client is told to wait while publication is paused.
+DEFAULT_PUBLISH_PAUSED_RETRY_AFTER = 3600
+
+TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
+
 
 def _whole(raw, default: int) -> int:
     """A whole number from zero up, or the default when it is not one."""
@@ -82,5 +90,18 @@ def inject_config(app):
             # What a deposit carries: sources, or sources_and_derived.
             "DATASET_DEPOSIT_CONTENT": os.getenv("DATASET_DEPOSIT_CONTENT", "")
             or DEFAULT_DEPOSIT_CONTENT,
+            # Who publishes: open, verified (a confirmed address) or
+            # curated (a reviewer approves the accounts it does not trust).
+            "DATASET_PUBLISH_POLICY": os.getenv("DATASET_PUBLISH_POLICY", "")
+            or DEFAULT_PUBLISH_POLICY,
+            # Every publication held, whatever the policy: the cutover.
+            "DATASET_PUBLISH_PAUSED": (
+                os.getenv("DATASET_PUBLISH_PAUSED", "").strip().lower() in TRUE_WORDS
+            ),
+            # Seconds a client is told to wait while it is (Retry-After).
+            "DATASET_PUBLISH_PAUSED_RETRY_AFTER": _whole(
+                os.getenv("DATASET_PUBLISH_PAUSED_RETRY_AFTER"),
+                DEFAULT_PUBLISH_PAUSED_RETRY_AFTER,
+            ),
         }
     )

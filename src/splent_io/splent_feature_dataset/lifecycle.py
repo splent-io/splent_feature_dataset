@@ -12,9 +12,14 @@ below does not list.
       │  ▲                ▲   │             │               │
       ▼  │                │   ▼             └──► withdrawn ◄┘
     submitted ─► approved ┘  failed ──► publishing (a retry)
+      ▲                        │
+      └────────────────────────┘ (a retry sent to review)
 
 submitted and approved are the states of a hub that reviews what it
-publishes (D4); nothing enters them until curation exists.
+publishes (PB-8, D4: policy.py). A publication its policy sends to review
+is submitted; a reviewer approves it, or rejects it back to a draft, and
+its owner may take it back to a draft too. An approved dataset is then
+published like any other, and nothing else enters approved.
 
 The lifecycle changes the dataset and leaves the commit to its caller, so a
 publication commits each step where the provider's answer requires it. The
@@ -44,7 +49,7 @@ TRANSITIONS = {
     S.SUBMITTED: {S.APPROVED, S.DRAFT},
     S.APPROVED: {S.PUBLISHING, S.DRAFT},
     S.PUBLISHING: {S.PUBLISHED, S.FAILED},
-    S.FAILED: {S.PUBLISHING},
+    S.FAILED: {S.PUBLISHING, S.SUBMITTED},
     S.PUBLISHED: {S.SYNC_PENDING, S.WITHDRAWN},
     S.SYNC_PENDING: {S.PUBLISHED, S.WITHDRAWN},
     S.WITHDRAWN: set(),
@@ -60,6 +65,12 @@ PUBLISHABLE = frozenset({S.DRAFT, S.APPROVED, S.FAILED})
 # The states of a dataset that is public, its metadata at its provider or
 # on the way there.
 PUBLIC = frozenset({S.PUBLISHED, S.SYNC_PENDING})
+
+# The states from which a publication is sent to review.
+SUBMITTABLE = frozenset({S.DRAFT, S.FAILED})
+
+# The states of a dataset a reviewer has before it (PB-8): what it reads.
+UNDER_REVIEW = frozenset({S.SUBMITTED, S.APPROVED})
 
 
 def _now():
@@ -185,6 +196,38 @@ class DatasetLifecycle:
             self.transition(dataset, S.FAILED)
             if error is not None:
                 dataset.publication_error = {**error, "at": _now().isoformat()}
+
+    # ── Review (PB-8) ────────────────────────────────────────────────────
+
+    def submit(self, dataset: DataSet) -> None:
+        """Send ``dataset`` to review instead of publishing it: the policy
+        of the hub says a reviewer looks first (policy.py)."""
+        if dataset.get_status() not in SUBMITTABLE:
+            raise DatasetStateError(
+                "This dataset cannot be sent for review: it is "
+                f"{dataset.get_status().value.replace('_', ' ')}."
+            )
+        self.transition(dataset, S.SUBMITTED)
+        dataset.publication_error = None
+
+    def approve(self, dataset: DataSet) -> None:
+        """A reviewer approved ``dataset``: it is published as it stands."""
+        if dataset.get_status() is not S.SUBMITTED:
+            raise DatasetStateError(
+                "Only a dataset sent for review is approved; this one is "
+                f"{dataset.get_status().value.replace('_', ' ')}."
+            )
+        self.transition(dataset, S.APPROVED)
+
+    def back_to_draft(self, dataset: DataSet) -> None:
+        """A reviewer rejected ``dataset``, or its owner took it back: a
+        draft again, which its owner changes and sends again."""
+        if dataset.get_status() not in UNDER_REVIEW:
+            raise DatasetStateError(
+                "Only a dataset under review goes back to a draft; this one is "
+                f"{dataset.get_status().value.replace('_', ' ')}."
+            )
+        self.transition(dataset, S.DRAFT)
 
     # ── The metadata of a published dataset ──────────────────────────────
 

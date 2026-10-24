@@ -2,9 +2,10 @@
 the keys uvlhub sets (DATASET_PUBLISHER_NAME, DATASET_CATALOG_URL,
 DATASET_QR_LOGO), the ones 01 §5.5 keeps (DATASET_LICENSE,
 DATASET_HOME_ORDER) and those of the publication (H6: the provider, the
-wait of D5, the publications under way at once, the deposit's content). The
-import by URL went to the uvl feature with its DATASET_IMPORT_* keys, and
-DL-2 took the deletion window away."""
+wait of D5, the publications under way at once, the deposit's content; PB-8:
+who publishes, and the pause of a cutover). The import by URL went to the
+uvl feature with its DATASET_IMPORT_* keys, and DL-2 took the deletion
+window away."""
 
 import tomllib
 from pathlib import Path
@@ -40,6 +41,9 @@ def test_every_key_has_a_schema_that_reads(declared):
         "DATASET_PUBLISH_WAIT",
         "DATASET_PUBLISH_MAX_IN_FLIGHT",
         "DATASET_DEPOSIT_CONTENT",
+        "DATASET_PUBLISH_POLICY",
+        "DATASET_PUBLISH_PAUSED",
+        "DATASET_PUBLISH_PAUSED_RETRY_AFTER",
     }
     for param in declared.params.values():
         param.convert(param.default)
@@ -81,6 +85,9 @@ def test_uvlhubs_values_pass(declared):
         ("DATASET_PUBLICATION_PROVIDER", "Zenodo"),
         ("DATASET_PUBLISH_MAX_IN_FLIGHT", "-2"),
         ("DATASET_DEPOSIT_CONTENT", "everything"),
+        ("DATASET_PUBLISH_POLICY", "trusted"),
+        ("DATASET_PUBLISH_PAUSED", "maybe"),
+        ("DATASET_PUBLISH_PAUSED_RETRY_AFTER", "0"),
     ],
 )
 def test_a_value_the_schema_refuses(declared, key, value):
@@ -95,3 +102,22 @@ def test_the_home_order_selects_a_node_of_the_model(declared):
     assert order.type == "enum"
     assert set(order.choices) == {"newest", "items", "rating"}
     assert order.default == "newest"
+
+
+def test_the_policy_selects_a_node_of_the_model_and_is_open_unless_said(declared):
+    """PB-8: publish_curated => curation in the model, and a product that
+    says nothing publishes as before."""
+    publish = declared.get("DATASET_PUBLISH_POLICY")
+
+    assert (publish.type, publish.bind, publish.uvl) == ("enum", "derivation", True)
+    assert set(publish.choices) == {"open", "verified", "curated"}
+    assert publish.default == "open"
+
+
+def test_the_pause_is_the_deployments_and_off_unless_said(declared):
+    paused = declared.get("DATASET_PUBLISH_PAUSED")
+    retry = declared.get("DATASET_PUBLISH_PAUSED_RETRY_AFTER")
+
+    assert (paused.type, paused.bind, paused.default) == ("bool", "deploy", False)
+    assert (retry.type, retry.bind, retry.default) == ("int", "deploy", 3600)
+    assert paused.convert("true") is True

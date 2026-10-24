@@ -48,7 +48,7 @@ models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetri
 commands   = ["publication-reconcile", "purge", "withdraw"]
 hooks      = ["home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
-signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
+signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
 docker     = []
 
@@ -59,15 +59,15 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 
 [tool.splent.contract.requires]
 features = ["apikeys", "auth>=1.23.0"]
-features_optional = ["hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+features_optional = ["curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
 templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey"]
-hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
+hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
 # ── Configuration ─────────────────────────────────────────────────────────────
@@ -122,6 +122,20 @@ DATASET_PUBLISH_MAX_IN_FLIGHT = 3
 # Glencoe, DIMACS and SPLOT), waiting for what is still being made at most
 # DATASET_PUBLISH_WAIT seconds.
 DATASET_DEPOSIT_CONTENT = "sources"
+# Who publishes (PB-8, D4). "open": any owner, as before; the web asks an
+# account carried over from an older site to confirm its address first.
+# "verified": an owner whose address is confirmed, on the web and in API v1.
+# "curated": as verified, and an owner the reviewer does not trust sends the
+# dataset to review instead, published once a reviewer approves it; it needs
+# a reviewer (splent_feature_curation), or the product does not start.
+DATASET_PUBLISH_POLICY = "open"
+# Every publication held, whatever the policy: the cutover of a hub to a new
+# version. The web sends what it is asked to publish to review, when there
+# is a reviewer; API v1's publish and new-version answer 423
+# publication_paused, with Retry-After, and change nothing.
+DATASET_PUBLISH_PAUSED = false
+# The seconds that Retry-After says while publication is paused.
+DATASET_PUBLISH_PAUSED_RETRY_AFTER = 3600
 
 # ── Parameters ────────────────────────────────────────────────────────────
 # The type and limits of each key above, which product:validate checks a
@@ -134,11 +148,14 @@ DATASET_DEPOSIT_CONTENT = "sources"
 #
 # DATASET_HOME_ORDER has uvl = true: the SPL's model holds a node per order
 # (home_newest, home_most_items, home_most_rated), and the product's value
-# selects one, so the model can ask home_most_rated => rating.
+# selects one, so the model can ask home_most_rated => rating. So does
+# DATASET_PUBLISH_POLICY (publish_open, publish_verified, publish_curated),
+# for publish_curated => curation.
 #
 # deploy: DATASET_PUBLISH_WAIT and DATASET_PUBLISH_MAX_IN_FLIGHT depend on
 # the deployment (its worker and proxy timeouts, its executor), so each one
-# sets them in its .env.
+# sets them in its .env, and so does the pause of a cutover
+# (DATASET_PUBLISH_PAUSED and its Retry-After).
 [tool.splent.config_schema]
 DATASET_PUBLISHER_NAME = { type = "str", bind = "derivation", help = "Who publishes the datasets, in their metadata, mails and messages. Empty uses SITE_NAME." }
 DATASET_CATALOG_URL = { type = "url", bind = "derivation", help = "Address of the catalog the metadata names. Empty uses the site's own." }
@@ -149,3 +166,6 @@ DATASET_PUBLICATION_PROVIDER = { type = "str", pattern = "[a-z][a-z0-9_]{0,31}",
 DATASET_PUBLISH_WAIT = { type = "int", min = 0, max = 3600, bind = "deploy", help = "Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Under the worker's and the proxy's timeouts." }
 DATASET_PUBLISH_MAX_IN_FLIGHT = { type = "int", min = 0, max = 100, bind = "deploy", help = "Publications of one account under way at once (429 past it). 0 for no limit." }
 DATASET_DEPOSIT_CONTENT = { type = "enum", choices = ["sources", "sources_and_derived"], bind = "derivation", help = "What a deposit carries: the dataset's files, or also what is derived from them (PB-7)." }
+DATASET_PUBLISH_POLICY = { type = "enum", choices = ["open", "verified", "curated"], bind = "derivation", uvl = true, help = "Who publishes (PB-8): any owner, an owner with a confirmed address, or that and a reviewer's approval for the accounts it does not trust (curated needs curation)." }
+DATASET_PUBLISH_PAUSED = { type = "bool", bind = "deploy", help = "Hold every publication (a cutover): the web sends it to review, API v1 answers 423 publication_paused." }
+DATASET_PUBLISH_PAUSED_RETRY_AFTER = { type = "int", min = 1, max = 604800, bind = "deploy", help = "Seconds the Retry-After of a paused publication says." }

@@ -16,6 +16,11 @@ from splent_io.splent_feature_dataset.access import (
     DatasetAccessPolicy,
 )
 from splent_io.splent_feature_dataset.downloads import download_formats
+from splent_io.splent_feature_dataset.policy import (
+    PublicationReviewer,
+    check_at_boot,
+    register_publication_reviewer,
+)
 from splent_io.splent_feature_dataset.publication import (
     DepositionProvider,
     publication_choices,
@@ -31,8 +36,14 @@ from splent_io.splent_feature_dataset.services import (
 )
 
 # What a publication provider (zenodo, local_publication) implements and
-# registers itself with, from its init_feature (publication.py).
-__all__ = ["DepositionProvider", "register_deposition_provider"]
+# registers itself with, from its init_feature (publication.py), and what
+# the reviewer of a curated hub does (curation, policy.py).
+__all__ = [
+    "DepositionProvider",
+    "register_deposition_provider",
+    "PublicationReviewer",
+    "register_publication_reviewer",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +51,8 @@ dataset_bp = create_blueprint(__name__)
 
 
 def init_feature(app):
+    # A curated hub without a reviewer would publish nothing (PB-8).
+    check_at_boot(app)
     _register_api_scopes()
     register_menus()
     # The looks of the home section, the DOI pill and the QR dialog, for the

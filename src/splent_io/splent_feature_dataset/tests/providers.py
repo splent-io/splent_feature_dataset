@@ -1,5 +1,7 @@
 """A publication provider for the tests (DL-18): its records live in memory,
-it tells what it was asked, and it fails where a test says.
+it tells what it was asked, and it fails where a test says. And a
+publication reviewer (PB-8), FakeReviewer, that trusts and lets review the
+accounts a test names.
 
     def test_something(provider):
         provider.fail["publish"] = ProviderUnavailable("down")
@@ -13,6 +15,7 @@ test ends. Its identifiers are DOIs of the test prefix, 10.5072.
 
 import zipfile
 
+from splent_io.splent_feature_dataset.policy import PublicationReviewer
 from splent_io.splent_feature_dataset.publication import (
     DOI,
     DepositionProvider,
@@ -149,3 +152,24 @@ class FakeProvider(DepositionProvider):
 
     def deposition_id(self, record_id):
         return int(record_id) if str(record_id).isdigit() else None
+
+
+class FakeReviewer(PublicationReviewer):
+    """The ``reviewer`` fixture's (conftest.py): it trusts the accounts in
+    ``trusted`` and lets the ones in ``reviewers`` review, by id."""
+
+    name = "fake"
+
+    trusted: set = set()
+    reviewers: set = set()
+
+    @classmethod
+    def reset(cls):
+        cls.trusted = set()
+        cls.reviewers = set()
+
+    def is_trusted(self, user) -> bool:
+        return getattr(user, "id", None) in type(self).trusted
+
+    def may_review(self, user) -> bool:
+        return getattr(user, "id", None) in type(self).reviewers

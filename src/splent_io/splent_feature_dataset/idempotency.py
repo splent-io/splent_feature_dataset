@@ -14,9 +14,10 @@ the publication and the new version take it (routes_api.py).
   422, and nothing runs.
 - The same key while the first call still runs: 409, with Retry-After.
 - An answer that does not settle the call (a 5xx, the 202 of a publication
-  under way) is kept as pending: the same key runs the call again, and a
-  publication then finds where the first one got to (``resumed``). A 409 or
-  a 429 keeps nothing, so the call can simply be sent again.
+  under way, the 423 of one the hub's policy holds or sent to review) is
+  kept as pending: the same key runs the call again, and a publication then
+  finds where the first one got to (``resumed``). A 409 or a 429 keeps
+  nothing, so the call can simply be sent again.
 
 The key is the client's: two accounts never share one, and its value is
 never shown to anyone else.
@@ -127,7 +128,7 @@ def _settle(row: IdempotencyKey, response) -> None:
             return
         if status in (409, 429):
             session.delete(row)
-        elif status == 202 or status >= 500:
+        elif status in (202, 423) or status >= 500:
             row.status = PENDING
         else:
             row.status = DONE

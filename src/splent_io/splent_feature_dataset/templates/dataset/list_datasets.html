@@ -187,6 +187,10 @@
                             <a href="{{ url_for('dataset.get_unsynchronized_dataset', dataset_id=dataset.id) }}">{{ dataset.ds_meta_data.title }}</a>
                             {% if dataset.status == 'publishing' %}
                                 <span class="badge text-bg-primary ms-2">Publishing</span>
+                            {% elif dataset.status == 'submitted' %}
+                                <span class="badge text-bg-warning ms-2" title="A curator looks at it before it is published">Waiting for review</span>
+                            {% elif dataset.status == 'approved' %}
+                                <span class="badge text-bg-success ms-2" title="A curator approved it: it is published shortly">Approved</span>
                             {% elif dataset.status == 'failed' %}
                                 <span class="badge text-bg-danger ms-2" title="The publication did not finish: it can be tried again">Publication failed</span>
                             {% else %}
@@ -205,7 +209,9 @@
                                     {{ icon('eye', size=16) }}
                                 </a>
                                 {{ download_dropdown(dataset) }}
-                                {% if endpoint_exists('dataset.edit_metadata') %}
+                                {#- Under review it stays as it was sent (PB-8): taken back, it is a draft to change. -#}
+                                {% set under_review = dataset.status in ('submitted', 'approved') %}
+                                {% if endpoint_exists('dataset.edit_metadata') and not under_review %}
                                 <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
                                    class="btn btn-sm btn-outline-primary dataset-icon-btn"
                                    title="Edit metadata" aria-label="Edit metadata">
@@ -215,7 +221,16 @@
                                 {% if endpoint_exists('dataset.delete_dataset') %}
                                     {{ delete_button(dataset) }}
                                 {% endif %}
-                                {% if endpoint_exists('dataset.sync_dataset') and dataset.status != 'publishing' %}
+                                {% if dataset.status == 'submitted' and endpoint_exists('dataset.cancel_submission') %}
+                                <form method="POST" action="{{ url_for('dataset.cancel_submission', dataset_id=dataset.id) }}" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary"
+                                            title="Take it back from review, to change it">
+                                        Take back from review
+                                    </button>
+                                </form>
+                                {% endif %}
+                                {% if endpoint_exists('dataset.sync_dataset') and dataset.status != 'publishing' and not under_review %}
                                 <button type="button"
                                         class="btn btn-sm btn-outline-primary btn-sync d-inline-flex align-items-center gap-1"
                                         data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"
@@ -536,8 +551,9 @@ document.addEventListener("DOMContentLoaded", function () {
                 // A DOI, or the hub's own identifier (local_publication's).
                 showToast(`Dataset synchronized! ${data.doi ? "DOI" : "ID"}: ${data.doi || data.pid}`, "success");
                 reloadSoon();
-            } else if (data.status === "publishing") {
-                // Still under way when the page stopped waiting (202).
+            } else if (data.status === "publishing" || data.status === "submitted") {
+                // Still under way when the page stopped waiting, or sent
+                // for review by the hub's policy (202).
                 bootstrap.Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
                 showToast(data.message, "info");
                 reloadSoon();

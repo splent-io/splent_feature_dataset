@@ -8,11 +8,14 @@ stranger with a 403 that told them the draft existed.
 
 - A published dataset that is public or anonymous is everyone's to read.
 - Anything else (a draft, a publication under way or failed, a dataset held
-  for review) is its owner's and an administrator's.
+  for review) is its owner's and an administrator's. One that waits for
+  review (submitted, approved) is also its reviewers' (policy.py: the
+  accounts the hub's reviewer says review).
 - A withdrawn dataset is an administrator's alone: its DOI answers with a
   tombstone (DL-2), for its owner too.
 - Only the owner changes a dataset, and not while it is being published or
-  once it is withdrawn.
+  once it is withdrawn, nor while it waits for review: what a reviewer
+  approves is what is published. Its owner takes it back to a draft first.
 
 A caller that may not read a dataset is told it does not exist (404), so
 its id gives nothing away.
@@ -31,6 +34,7 @@ from splent_io.splent_feature_dataset.models import (
     DatasetStatus,
     DatasetVisibility,
 )
+from splent_io.splent_feature_dataset.policy import may_review
 
 #: The owner_feature the framework's file access knows this feature by.
 FILE_ACCESS_OWNER = "splent_feature_dataset"
@@ -41,7 +45,14 @@ PUBLIC_VISIBILITIES = (
     DatasetVisibility.ANONYMOUS.value,
 )
 # States in which nobody, its owner included, changes a dataset.
-FROZEN_STATUSES = (DatasetStatus.PUBLISHING.value, DatasetStatus.WITHDRAWN.value)
+FROZEN_STATUSES = (
+    DatasetStatus.SUBMITTED.value,
+    DatasetStatus.APPROVED.value,
+    DatasetStatus.PUBLISHING.value,
+    DatasetStatus.WITHDRAWN.value,
+)
+# States in which the hub's reviewers read a dataset too (PB-8).
+REVIEW_STATUSES = (DatasetStatus.SUBMITTED.value, DatasetStatus.APPROVED.value)
 
 # The signed-in account, when the caller names none.
 _CURRENT = object()
@@ -87,7 +98,9 @@ class DatasetAccessPolicy:
             return True
         if dataset.status == DatasetStatus.WITHDRAWN.value:
             return False
-        return dataset.user_id == user.id
+        if dataset.user_id == user.id:
+            return True
+        return dataset.status in REVIEW_STATUSES and may_review(user)
 
     def can_write(self, dataset, user=_CURRENT) -> bool:
         user = self._user(user)
@@ -148,13 +161,16 @@ class DatasetAccessPolicy:
             return true()
         if not _signed_in(user):
             return self.public_clause()
-        return or_(
+        clause = or_(
             self.public_clause(),
             and_(
                 DataSet.user_id == user.id,
                 DataSet.status != DatasetStatus.WITHDRAWN.value,
             ),
         )
+        if may_review(user):
+            clause = or_(clause, DataSet.status.in_(REVIEW_STATUSES))
+        return clause
 
     # ── The framework's file access ──────────────────────────────────────
 

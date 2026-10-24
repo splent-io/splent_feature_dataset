@@ -18,6 +18,15 @@ def _a_store_of_its_own(tmp_path, monkeypatch):
     monkeypatch.setenv("UPLOADS_DIR", str(tmp_path / "uploads"))
 
 
+@pytest.fixture(autouse=True)
+def _an_open_hub(test_app, monkeypatch):
+    """Every test publishes on a hub whose policy is open and that is not
+    paused, whatever the product says (uvlhub is curated): the tests of the
+    policy say otherwise themselves (policy.py)."""
+    monkeypatch.setitem(test_app.config, "DATASET_PUBLISH_POLICY", "open")
+    monkeypatch.setitem(test_app.config, "DATASET_PUBLISH_PAUSED", False)
+
+
 @pytest.fixture
 def make_user():
     """Create an active user (call inside an app context)."""
@@ -206,6 +215,35 @@ def provider(test_app, monkeypatch):
     monkeypatch.setitem(test_app.config, "DATASET_PUBLICATION_PROVIDER", "fake")
     FakeProvider.reset()
     return FakeProvider
+
+
+@pytest.fixture
+def reviewer(test_app, monkeypatch):
+    """The test's publication reviewer (providers.FakeReviewer), the app's
+    only one while the test runs; the app's is put back when it ends. Who
+    it trusts and who reviews are its ``trusted`` and ``reviewers``, ids of
+    accounts."""
+    from splent_io.splent_feature_dataset.policy import (
+        EXTENSION,
+        register_publication_reviewer,
+    )
+    from splent_io.splent_feature_dataset.tests.providers import FakeReviewer
+
+    monkeypatch.setitem(test_app.extensions, EXTENSION, None)
+    monkeypatch.setattr(
+        test_app, "splent_services", dict(getattr(test_app, "splent_services", {}))
+    )
+    register_publication_reviewer(test_app, FakeReviewer)
+    FakeReviewer.reset()
+    return FakeReviewer
+
+
+@pytest.fixture
+def no_reviewer(test_app, monkeypatch):
+    """A hub with no reviewer at all, whatever the product installs."""
+    from splent_io.splent_feature_dataset.policy import EXTENSION
+
+    monkeypatch.setitem(test_app.extensions, EXTENSION, None)
 
 
 @pytest.fixture

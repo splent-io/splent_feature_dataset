@@ -22,6 +22,11 @@ step, API v1's, a new version, a retry) and whichever provider makes it
 4. ``reconcile``: what an operator runs periodically, from cron or a
    scheduler (``splent feature:dataset publication-reconcile``).
 
+Before any of it, the hub's policy is asked (policy.py, PB-8): it may hold
+the publication (paused, an address to confirm), or send the dataset to
+review (submitted) instead, where a reviewer approves it and the
+publication then starts from approved, in the background.
+
 How a run ended is kept on the dataset (its status and
 publication_error), so whoever waits for it, in another thread or
 process, reads it there.
@@ -50,6 +55,7 @@ from splent_io.splent_feature_dataset.models import (
     DataSet,
     DatasetStatus,
 )
+from splent_io.splent_feature_dataset.policy import REVIEW, PublicationHeld, decide
 from splent_io.splent_feature_dataset.publication import (
     DOI,
     DepositPackage,
@@ -64,7 +70,10 @@ from splent_io.splent_feature_dataset.publication import (
     provider_label,
     provider_of,
 )
-from splent_io.splent_feature_dataset.signals import dataset_published
+from splent_io.splent_feature_dataset.signals import (
+    dataset_published,
+    dataset_submitted,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +83,10 @@ S = DatasetStatus
 PUBLISHED = "published"
 PUBLISHING = "publishing"
 FAILED = "failed"
+# Sent to review (or under review already): it waits for a reviewer.
+SUBMITTED = "submitted"
+# A reviewer approved it, and its publication has not started yet.
+APPROVED = "approved"
 
 #: A dataset publishing for longer than this has lost its run (the process
 #: stopped): the reconciliation settles it.
@@ -180,23 +193,39 @@ class PublishDataset:
     # ── Asking for a publication ─────────────────────────────────────────
 
     def request(
-        self, dataset: DataSet, provider=None, wait=None, asynchronous=False
+        self,
+        dataset: DataSet,
+        provider=None,
+        wait=None,
+        asynchronous=False,
+        submit_when_paused=True,
     ) -> Outcome:
         """Publish ``dataset`` through ``provider`` (a name, or None for the
         one it is bound to or the default), and answer how it stands after
         at most ``wait`` seconds (DATASET_PUBLISH_WAIT when None), or at
         once when ``asynchronous``.
 
-        Refused before anything changes: a dataset that cannot be
-        published (DatasetStateError), a provider that is not installed
+        Refused before anything changes: a publication the hub's policy
+        holds (policy.PublicationHeld), a dataset that cannot be published
+        (DatasetStateError), a provider that is not installed
         (PublicationUnavailable) or not set up (ProviderAuthError), and an
         account with too many publications under way
         (PublicationThrottled). A dataset under way already is not claimed
-        again: its provider is asked whether it was minted after all.
+        again: its provider is asked whether it was minted after all. One
+        the policy sends to review is submitted instead, and answers
+        SUBMITTED, as one under review already does;
+        ``submit_when_paused`` says whether a pause sends it there too
+        (policy.decide).
         """
-        if dataset.get_status() is S.PUBLISHING:
+        status = dataset.get_status()
+        if status is S.PUBLISHING:
             return self.settle(dataset)
+        if status is S.SUBMITTED:
+            return Outcome(dataset, SUBMITTED)
+        decision = decide(dataset, submit_when_paused=submit_when_paused)
         chosen = self.provider_for(dataset, provider)
+        if decision == REVIEW:
+            return self.submit(dataset, chosen)
         self._check_capacity(dataset)
         DatasetLifecycle().claim_publication(dataset, self.session, chosen.name)
         try:
@@ -218,17 +247,42 @@ class PublishDataset:
     def publish(self, dataset: DataSet, provider=None) -> Outcome:
         """Publish ``dataset`` here and now, without a background run: for a
         caller that has nothing else to do (a command, a test). Refused as
-        request refuses; how it ended is the answer, as for a background
-        run, read off the dataset (the run logged what stopped it)."""
-        if dataset.get_status() is S.PUBLISHING:
+        request refuses, and sent to review as it is, a pause refusing it;
+        how it ended is the answer, as for a background run, read off the
+        dataset (the run logged what stopped it)."""
+        status = dataset.get_status()
+        if status is S.PUBLISHING:
             return self.settle(dataset)
+        if status is S.SUBMITTED:
+            return Outcome(dataset, SUBMITTED)
+        decision = decide(dataset, submit_when_paused=False)
         chosen = self.provider_for(dataset, provider)
+        if decision == REVIEW:
+            return self.submit(dataset, chosen)
         DatasetLifecycle().claim_publication(dataset, self.session, chosen.name)
         try:
             self.run(dataset.id)
         except Exception:  # noqa: BLE001 - kept on the dataset by stopped()
             pass
         return self.outcome(dataset.id)
+
+    def submit(self, dataset: DataSet, provider) -> Outcome:
+        """Send ``dataset`` to review, to be published through ``provider``
+        once a reviewer approves it, and tell the reviewer
+        (dataset-submitted). Nothing reaches the provider until then."""
+        DatasetLifecycle().submit(dataset)
+        # The provider the request chose, which the approval publishes
+        # through: it holds no record yet, so it binds nothing.
+        dataset.provider = provider.name
+        self.session.commit()
+        logger.info(
+            "[PUBLISH] Dataset %s sent for review (%s)", dataset.id, provider.name
+        )
+        try:
+            dataset_submitted.send(current_app._get_current_object(), dataset=dataset)
+        except Exception as exc:  # noqa: BLE001 - the submission is committed
+            logger.warning("A listener failed after submitting %s: %s", dataset.id, exc)
+        return Outcome(dataset, SUBMITTED)
 
     def provider_for(self, dataset: DataSet, requested=None):
         """The provider a publication of ``dataset`` goes through.
@@ -310,6 +364,8 @@ class PublishDataset:
             return Outcome(dataset, PUBLISHED)
         if status is S.PUBLISHING:
             return Outcome(dataset, PUBLISHING)
+        if status is S.SUBMITTED:
+            return Outcome(dataset, SUBMITTED)
         return Outcome(dataset, FAILED, dataset.publication_error)
 
     def wait(self, dataset_id: int, run, seconds: float) -> Outcome:
@@ -648,14 +704,23 @@ class PublishDataset:
           draft is deleted and the dataset stays failed, to be tried again.
         - concept: a published DOI whose concept DOI was not known, now kept.
         - synced: metadata changes that waited (sync_pending), sent now.
+        - started: a dataset a reviewer approved whose publication did not
+          start (publication was paused, or the provider could not be
+          reached), started now in the background.
         - stuck: what could not be settled, and why.
 
         With ``dry_run`` the providers are only asked, and nothing changes.
         """
-        report = {key: [] for key in ("completed", "released", "concept", "synced")}
+        report = {
+            key: [] for key in ("completed", "released", "concept", "synced", "started")
+        }
         report["stuck"] = []
         for dataset in self._unsettled():
             self._reconcile_publication(dataset, report, dry_run)
+        for dataset in DataSet.query.filter(
+            DataSet.status == S.APPROVED.value
+        ).order_by(DataSet.id):
+            self._reconcile_approved(dataset, report, dry_run)
         for dataset in self._without_concept():
             self._reconcile_concept(dataset, report, dry_run)
         for dataset in DataSet.query.filter(
@@ -770,6 +835,18 @@ class PublishDataset:
                 dataset, concept, propagate=dataset.has_versions()
             )
         report["concept"].append({**self._entry(dataset), "concept_pid": concept})
+
+    def _reconcile_approved(self, dataset, report, dry_run) -> None:
+        if dry_run:
+            report["started"].append(self._entry(dataset))
+            return
+        try:
+            self.request(dataset, dataset.provider, asynchronous=True)
+        except (PublicationHeld, ProviderError, DatasetMetadataValidationError) as exc:
+            self.session.rollback()
+            report["stuck"].append(self._entry(dataset, str(exc)))
+            return
+        report["started"].append(self._entry(dataset))
 
     def _reconcile_metadata(self, dataset, report, dry_run) -> None:
         provider = provider_of(dataset)

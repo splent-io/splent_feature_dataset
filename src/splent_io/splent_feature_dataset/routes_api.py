@@ -15,6 +15,16 @@ only to a request that says ``Prefer: respond-async``. What they answer
 when the wait runs out is a 503, never a 4xx: a client reads a 4xx as
 "nothing was minted, send it again". The upload and both of them take an
 optional Idempotency-Key (idempotency.py).
+
+Both ask the hub's policy first (policy.py, PB-8). What it holds is a 423,
+with a ``code`` that says why and a ``message`` for a person, and nothing
+was minted: ``publication_paused`` while publication is paused
+(DATASET_PUBLISH_PAUSED, the cutover), with Retry-After, and nothing
+changed; ``email_unconfirmed`` for an owner whose address the policy wants
+confirmed; ``publication_under_review`` for a dataset sent to review, which
+is published once a curator approves it, and whose status_url says when;
+``publication_review_unavailable`` for a hub that reviews and has nobody
+to. A hub whose policy is open answers as it always did (CO-1).
 """
 
 import logging
@@ -39,6 +49,7 @@ from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.idempotency import answer_once
 from splent_io.splent_feature_dataset.models import DataSet, DatasetStatus
+from splent_io.splent_feature_dataset.policy import PublicationHeld, UnderReview
 from splent_io.splent_feature_dataset.publication import (
     ProviderError,
     PublicationFailed,
@@ -46,6 +57,7 @@ from splent_io.splent_feature_dataset.publication import (
 from splent_io.splent_feature_dataset.publishing import (
     PUBLISHED,
     PUBLISHING,
+    SUBMITTED,
     PublicationThrottled,
 )
 from splent_io.splent_feature_dataset.services import (
@@ -271,6 +283,8 @@ def _publication_refused(exc):
     false when nothing was minted and null when the provider may have
     minted and could not say: a client must not send that one again, the
     hub finds out (reconciliation)."""
+    if isinstance(exc, PublicationHeld):
+        return _publication_held(exc)
     if isinstance(exc, PublicationThrottled):
         return _answer(
             {"error": str(exc), "code": "publication_throttled"},
@@ -283,6 +297,23 @@ def _publication_refused(exc):
             body["minted"] = exc.error.get("minted", False)
         return _answer(body, exc.http_status, retry_after=exc.retry_after)
     return _answer({"error": str(exc)}, 400)
+
+
+def _publication_held(exc: PublicationHeld, dataset: DataSet | None = None):
+    """What a publication the hub's policy holds answers: 423, nothing
+    minted (policy.py). ``error`` is the code, as frozen_urls fixes it for
+    the pause (``publication_paused``), and ``message`` says it for a
+    person. A dataset sent to review names where to follow it."""
+    body = {"error": exc.code, "code": exc.code, "message": exc.message}
+    if dataset is not None:
+        body.update(
+            {
+                "dataset_id": dataset.id,
+                "status": dataset.status,
+                "status_url": _status_url(dataset.id),
+            }
+        )
+    return _answer(body, 423, retry_after=exc.retry_after)
 
 
 def _publication_under_way(dataset: DataSet, asynchronous: bool, before: bool):
@@ -643,6 +674,15 @@ def api_publish_dataset(dataset_id):
         description: >
           The provider refused the dataset's metadata (nothing was minted), or
           the Idempotency-Key was sent with another request.
+      423:
+        description: >
+          The hub's policy holds the publication, and nothing was minted.
+          code says why: publication_paused while publication is paused
+          (with Retry-After; nothing changed, send it again later),
+          email_unconfirmed for an owner whose address is to be confirmed,
+          publication_under_review for a dataset sent to review, published
+          once a curator approves it (status_url says when), and
+          publication_review_unavailable for a hub with nobody to review.
       429:
         description: >
           Too many publications of this account under way at once
@@ -678,12 +718,17 @@ def _publish(dataset: DataSet, resumed: bool):
     before = dataset.get_status() is DatasetStatus.PUBLISHING
     asynchronous = _asynchronous()
     try:
+        # A pause answers 423 and sends nothing to review: a client cannot
+        # follow a review it did not ask for.
         outcome = dataset_service.request_publication(
             dataset,
             provider=_requested_provider(),
             wait=_wait(),
             asynchronous=asynchronous,
+            submit_when_paused=False,
         )
+    except PublicationHeld as exc:
+        return _publication_held(exc, dataset)
     except (ProviderError, PublicationThrottled) as exc:
         return _publication_refused(exc)
     except DatasetMetadataValidationError as exc:
@@ -700,6 +745,8 @@ def _publish(dataset: DataSet, resumed: bool):
         )
     if outcome.state == PUBLISHING:
         return _publication_under_way(outcome.dataset, asynchronous, before)
+    if outcome.state == SUBMITTED:
+        return _publication_held(UnderReview(), outcome.dataset)
     return _publication_refused(PublicationFailed(outcome.error))
 
 
@@ -783,6 +830,11 @@ def api_new_dataset_version(dataset_id):
         description: UVL payload exceeds the 1 MB limit
       422:
         description: The provider refused the metadata, or the Idempotency-Key was sent with another request
+      423:
+        description: >
+          As for publish: the hub's policy holds it, and nothing was minted.
+          A new version sent to review (publication_under_review) names its
+          dataset_id; one held otherwise was not made
       429:
         description: Too many publications of this account under way at once
       502:
@@ -827,6 +879,8 @@ def _new_version(dataset: DataSet, resumed: bool):
             return _answer(_version_payload(successor), 200)
         if successor.get_status() is DatasetStatus.PUBLISHING:
             return _publication_under_way(successor, False, True)
+        if successor.get_status() is DatasetStatus.SUBMITTED:
+            return _publication_held(UnderReview(), successor)
 
     uploaded_file = request.files.get("file")
     if uploaded_file is None:
@@ -855,8 +909,14 @@ def _new_version(dataset: DataSet, resumed: bool):
             g.api_user,
             wait=_wait(),
             asynchronous=asynchronous,
+            submit_when_paused=False,
         )
-    except (ProviderError, PublicationFailed, PublicationThrottled) as exc:
+    except (
+        ProviderError,
+        PublicationFailed,
+        PublicationThrottled,
+        PublicationHeld,
+    ) as exc:
         return _publication_refused(exc)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"error": str(exc)}), 400
@@ -871,6 +931,8 @@ def _new_version(dataset: DataSet, resumed: bool):
     # Indexing: explore listens to dataset-published, sent on publication.
     if new_dataset.is_published():
         return _answer(_version_payload(new_dataset), 200)
+    if new_dataset.get_status() is DatasetStatus.SUBMITTED:
+        return _publication_held(UnderReview(), new_dataset)
     return _publication_under_way(new_dataset, asynchronous, False)
 
 

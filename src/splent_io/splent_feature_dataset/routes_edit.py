@@ -10,7 +10,10 @@ flamapyIDE's way in, is the uvl feature's (/dataset/import).
 
 A publication waits at most DATASET_PUBLISH_WAIT seconds for its record
 (publishing.py); past that the page answers 202, and the list shows the
-dataset as publishing until it is.
+dataset as publishing until it is. The hub's policy is asked first
+(policy.py): one that sends it to review answers 202 too, with status
+submitted, and one that holds it 423, or auth's 403 for an address to
+confirm.
 """
 
 import logging
@@ -42,6 +45,7 @@ from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraf
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
+from splent_io.splent_feature_dataset.policy import AddressUnconfirmed, PublicationHeld
 from splent_io.splent_feature_dataset.publication import (
     ProviderError,
     PublicationFailed,
@@ -49,6 +53,7 @@ from splent_io.splent_feature_dataset.publication import (
 from splent_io.splent_feature_dataset.publishing import (
     PUBLISHED,
     PUBLISHING,
+    SUBMITTED,
     PublicationThrottled,
 )
 from splent_io.splent_feature_dataset.services import (
@@ -74,7 +79,15 @@ def _announce_update(dataset):
 
 def _refused(exc):
     """The JSON answer of a publication that did not happen (PB-4): the
-    status its error says, and the message a person reads."""
+    status its error says, and the message a person reads. One the hub's
+    policy holds is a 423 (policy.PublicationHeld), but for an address to
+    confirm, which auth answers with where to confirm it, as the page
+    expects."""
+    if isinstance(exc, AddressUnconfirmed):
+        return confirm_email_first(json=True)
+    if isinstance(exc, PublicationHeld):
+        body = {"error": exc.message, "message": exc.message, "code": exc.code}
+        return jsonify(body), 423
     if isinstance(exc, PublicationThrottled):
         return jsonify({"error": str(exc), "message": str(exc)}), 429
     if isinstance(exc, (ProviderError, PublicationFailed)):
@@ -282,7 +295,12 @@ def new_dataset_version(dataset_id):
         new_dataset = dataset_service.create_new_version(
             dataset, request.files.get("file"), current_user
         )
-    except (ProviderError, PublicationFailed, PublicationThrottled) as exc:
+    except (
+        ProviderError,
+        PublicationFailed,
+        PublicationThrottled,
+        PublicationHeld,
+    ) as exc:
         return _refused(exc)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
@@ -297,6 +315,13 @@ def new_dataset_version(dataset_id):
         "pid": new_dataset.get_pid(),
         "version": new_dataset.dataset_version,
     }
+    if new_dataset.status == SUBMITTED:
+        answer["status"] = SUBMITTED
+        answer["message"] = (
+            "The new version was sent for review: it is published once a "
+            "curator approves it."
+        )
+        return jsonify(answer), 202
     if not new_dataset.is_published():
         answer["message"] = (
             "The new version is being published: it shows as published once it is."
@@ -426,7 +451,7 @@ def sync_dataset(dataset_id):
         outcome = dataset_service.request_publication(
             dataset, provider=payload.get("provider") or None
         )
-    except (ProviderError, PublicationThrottled) as exc:
+    except (ProviderError, PublicationThrottled, PublicationHeld) as exc:
         return _refused(exc)
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
@@ -454,7 +479,35 @@ def sync_dataset(dataset_id):
                 "status": "publishing",
             }
         ), 202
+    if outcome.state == SUBMITTED:
+        # The hub's policy sends it to review (PB-8): nothing is minted
+        # until a curator approves it.
+        return jsonify(
+            {
+                "message": (
+                    "The dataset was sent for review: it is published once a "
+                    "curator approves it."
+                ),
+                "status": SUBMITTED,
+            }
+        ), 202
     return _refused(PublicationFailed(outcome.error))
+
+
+@dataset_bp.route("/datasets/<int:dataset_id>/cancel-submission", methods=["POST"])
+@login_required
+@is_dataset_owner
+def cancel_submission(dataset_id):
+    """Take a dataset back from review, to change it (PB-8): a draft again,
+    sent again with the publish step. Only while nobody has decided on it."""
+    dataset = dataset_service.get_or_404(dataset_id)
+    try:
+        dataset_service.cancel_submission(dataset)
+    except DatasetMetadataValidationError as exc:
+        flash(str(exc), "danger")
+    else:
+        flash("The dataset is a draft again: change it, and send it again.", "success")
+    return redirect(url_for("dataset.list_dataset"))
 
 
 @dataset_bp.route("/datasets/<int:dataset_id>/withdraw", methods=["POST"])
