@@ -44,12 +44,16 @@ archetype = "full"
 routes     = ["/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary"]
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
-commands   = []
+commands   = ["purge", "withdraw"]
 hooks      = ["home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
-services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService"]
-signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-updated", "dataset-viewed"]
+services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
+signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
 docker     = []
+
+[tool.splent.contract.provides.commands_help]
+purge = { usage = "DATASET_ID [OPTIONS]", help = "Take away the files of a withdrawn dataset, keeping its tombstone." }
+withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published dataset: its DOI answers with a tombstone." }
 
 [tool.splent.contract.requires]
 features = ["apikeys", "auth"]
@@ -58,8 +62,8 @@ env_vars = ["DATASET_CATALOG_URL", "DATASET_IMPORT_ALLOWED_HOSTS", "DATASET_IMPO
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
-services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService"]
-templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
+services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
+templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
 hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
