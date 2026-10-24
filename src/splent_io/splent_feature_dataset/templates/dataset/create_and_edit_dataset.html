@@ -84,9 +84,13 @@
                     ('draft', 'Draft', 'edit-2')
                 ] %}
                 <div class="mb-3">
+                    {#- A published dataset keeps its type: it cannot go back to
+                        draft, and its anonymity cannot change (the server
+                        refuses both), so the other options are not offered. -#}
                     <input type="radio" class="btn-check" name="dataset_type" value="{{ type_val }}" id="{{ type_val }}"
                         {% if current_type == type_val %}checked
-                        {% elif loop.first and current_type not in ['zenodo', 'zenodo_anonymous', 'draft'] %}checked{% endif %} />
+                        {% elif loop.first and current_type not in ['zenodo', 'zenodo_anonymous', 'draft'] %}checked{% endif %}
+                        {% if dataset and dataset.ds_meta_data.dataset_doi and type_val != current_type %}disabled{% endif %} />
                     <label class="btn btn-outline-primary dataset-type-option w-100 d-flex align-items-center gap-3 p-3 text-start" for="{{ type_val }}">
                         {{ icon(type_icon, size=28) }}
                         <span class="dataset-type-label fw-bold">{{ type_label }}</span>

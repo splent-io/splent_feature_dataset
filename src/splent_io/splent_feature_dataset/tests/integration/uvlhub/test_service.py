@@ -339,7 +339,9 @@ def test_update_metadata_from_request_synced_dataset_without_deposition_id_raise
     service.repository.session.rollback.assert_called_once()
 
 
-def test_update_metadata_from_request_synced_dataset_to_draft_clears_zenodo_fields():
+def test_update_metadata_from_request_refuses_to_turn_a_published_dataset_into_a_draft():
+    # It used to clear the DOI and the deposition of a record that stays at
+    # Zenodo for good (DS-4).
     service = DataSetService()
     service.repository.session = MagicMock()
     dataset = _mock_dataset_for_edit()
@@ -355,14 +357,16 @@ def test_update_metadata_from_request_synced_dataset_to_draft_clears_zenodo_fiel
         ]
     )
 
-    service.update_metadata_from_request(
-        dataset, form_data, zenodo_service=zenodo_service
-    )
+    with pytest.raises(DatasetMetadataValidationError, match="cannot go back to draft"):
+        service.update_metadata_from_request(
+            dataset, form_data, zenodo_service=zenodo_service
+        )
 
-    assert dataset.ds_meta_data.dataset_doi is None
-    assert dataset.ds_meta_data.deposition_id is None
+    assert dataset.ds_meta_data.dataset_doi == "10.1234/demo"
+    assert dataset.ds_meta_data.deposition_id == 99
     zenodo_service.update_deposition.assert_not_called()
-    service.repository.session.commit.assert_called_once()
+    service.repository.session.commit.assert_not_called()
+    service.repository.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_unsynced_dataset_to_zenodo_publishes_and_sets_doi():

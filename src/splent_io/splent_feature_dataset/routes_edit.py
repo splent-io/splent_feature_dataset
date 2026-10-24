@@ -448,10 +448,15 @@ def retry_sync_dataset(dataset_id):
     return jsonify({"message": "Metadata successfully synced to Zenodo"}), 200
 
 
-@dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST", "GET"])
+@dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST"])
 @login_required
 @is_dataset_owner
 def sync_dataset(dataset_id):
+    """Publish a draft to Zenodo, which mints a DOI nobody can take back.
+
+    POST only, so it carries the form's CSRF token: as a GET, a link or an
+    image on any page published the visitor's draft (DS-4).
+    """
     dataset = dataset_service.get_or_404(dataset_id)
 
     if dataset.ds_meta_data.dataset_doi:
@@ -465,13 +470,7 @@ def sync_dataset(dataset_id):
         logger.exception(f"[SYNC ERROR] {exc}")
         return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
     # Indexing: explore listens to dataset-published, sent on publication.
-
-    if request.method == "GET":
-        # Browser redirect
-        return redirect(url_for("dataset.list_dataset"))
-    else:
-        # JSON response (useful for future AJAX callers)
-        return jsonify({"message": "Dataset synchronized", "doi": doi}), 200
+    return jsonify({"message": "Dataset synchronized", "doi": doi}), 200
 
 
 @dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])

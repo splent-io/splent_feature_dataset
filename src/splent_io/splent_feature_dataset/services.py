@@ -1630,7 +1630,12 @@ class DataSetService(BaseService):
         is_synced = bool(dataset.ds_meta_data.dataset_doi)
 
         if not wants_sync:
-            dataset.ds_meta_data.dataset_doi = None
+            if is_synced:
+                # Never published to draft: that wiped the DOI of a record
+                # that stays at its publisher for good (DS-4).
+                raise DatasetMetadataValidationError(
+                    "A published dataset cannot go back to draft."
+                )
             dataset.ds_meta_data.deposition_id = None
             dataset.ds_meta_data.metadata_synced = True
             return
@@ -1654,9 +1659,20 @@ class DataSetService(BaseService):
         was_synchronized = bool(dataset.ds_meta_data.dataset_doi)
         sync_deferred = False
         try:
+            current_type = self._current_dataset_type(dataset)
             dataset_type = self._get_requested_dataset_type(
-                form_data, default=self._current_dataset_type(dataset)
+                form_data, default=current_type
             )
+            if was_synchronized and dataset_type != current_type:
+                # A published dataset has a DOI that cannot be taken back,
+                # and its record credits its authors, or nobody, for good.
+                # Going back to draft cleared the DOI, and switching the
+                # anonymity rewrote the record's creators (DS-4).
+                raise DatasetMetadataValidationError(
+                    "A published dataset stays published, with the authorship "
+                    "it was published with: it cannot go back to draft, and "
+                    "its anonymity cannot change."
+                )
             self._apply_metadata_from_form(dataset, form_data)
             self._replace_authors_from_form(dataset, form_data)
             try:
