@@ -19,6 +19,8 @@ from urllib.parse import quote, urlsplit
 
 from flask import current_app, has_request_context, request
 
+from splent_io.splent_feature_dataset.models import public_authors
+
 CC_BY_40 = "https://creativecommons.org/licenses/by/4.0/"
 CC_BY_40_NAME = "Creative Commons Attribution 4.0 International"
 UVL_SPEC = "https://universal-variability-language.github.io/"
@@ -121,7 +123,7 @@ def _orcid_url(raw):
 
 def _authors_jsonld(dataset):
     out = []
-    for a in dataset.ds_meta_data.authors:
+    for a in public_authors(dataset):
         person = {"@type": "Person", "name": a.name}
         if a.affiliation:
             person["affiliation"] = {"@type": "Organization", "name": a.affiliation}
@@ -272,7 +274,7 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
     for name, content in base:
         if content:
             pairs.append((name, content))
-    for author in meta.authors:
+    for author in public_authors(dataset):
         pairs.append(("DC.creator", author.name))
         pairs.append(("DCTERMS.creator", author.name))
         orcid = _orcid_url(author.orcid)
@@ -286,7 +288,7 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
     pairs.append(("citation_title", meta.title))
     if date:
         pairs.append(("citation_publication_date", date.replace("-", "/")))
-    for author in meta.authors:
+    for author in public_authors(dataset):
         pairs.append(("citation_author", author.name))
     pairs.append(("citation_publisher", publisher.name))
     pairs.append(("citation_language", "en"))
@@ -297,7 +299,7 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
     meta = dataset.ds_meta_data
     publisher = publisher or site_publisher()
     creators = []
-    for a in meta.authors:
+    for a in public_authors(dataset):
         c = {"name": a.name, "nameType": "Personal"}
         if a.affiliation:
             c["affiliation"] = [{"name": a.affiliation}]
@@ -311,6 +313,10 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
                 }
             ]
         creators.append(c)
+    if not creators and meta.dataset_anonymous:
+        # DataCite asks for a creator, and an anonymous record names nobody:
+        # the same "Anonymous" the deposit at the publisher carries.
+        creators = [{"name": "Anonymous"}]
     attrs = {
         "doi": meta.dataset_doi,
         "url": _doi_url(meta.dataset_doi),
@@ -429,7 +435,7 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
     for kw in _keywords(dataset):
         lines.append(f'    schema:keywords "{esc(kw)}" ;')
         lines.append(f'    dcterms:subject "{esc(kw)}" ;')
-    for a in meta.authors:
+    for a in public_authors(dataset):
         orcid = _orcid_url(a.orcid)
         if orcid:
             lines.append(f"    schema:creator <{orcid}> ;")
@@ -487,7 +493,7 @@ def build_link_header(dataset, host_url):
     parts.append(f'<{CC_BY_40}>; rel="license"')
     parts.append('<https://schema.org/Dataset>; rel="type"')
     parts.append('<http://purl.org/dc/dcmitype/Dataset>; rel="type"')
-    for author in meta.authors:
+    for author in public_authors(dataset):
         orcid = _orcid_url(author.orcid)
         if orcid:
             parts.append(f'<{orcid}>; rel="author"')

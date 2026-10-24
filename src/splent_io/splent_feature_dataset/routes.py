@@ -28,7 +28,7 @@ from werkzeug.security import safe_join
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
-from splent_io.splent_feature_dataset.models import DataSet
+from splent_io.splent_feature_dataset.models import DataSet, public_authors
 
 logger = logging.getLogger(__name__)
 
@@ -154,13 +154,12 @@ def _generate_bibtex(dataset: DataSet) -> str:
     title = (meta.title or "").strip()
     doi = (meta.dataset_doi or "").strip()
 
+    # An anonymous dataset names no authors, in the citation as anywhere else.
     authors = []
-    # Anonymous datasets hide their authors everywhere else, so the citation does too.
-    if meta.authors and not meta.dataset_anonymous:
-        for author in meta.authors:
-            name = (author.name or "").strip()
-            if name:
-                authors.append(name)
+    for author in public_authors(dataset):
+        name = (author.name or "").strip()
+        if name:
+            authors.append(name)
 
     author_str = " and ".join(authors) if authors else ""
 

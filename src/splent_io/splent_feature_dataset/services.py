@@ -2086,7 +2086,10 @@ class LocalDatasetService:
                 PublicationType(publication_type_id) if publication_type_id else None
             )
 
-            # Create DSMetaData
+            # Create DSMetaData. An anonymous upload is anonymous from the
+            # start: the page, the FAIR metadata and the API read it from
+            # here, and they named its authors while only the edit form set
+            # the flag (DS-3).
             ds_meta = self.dsmetadata_service.create(
                 title=title,
                 description=description,
@@ -2094,6 +2097,7 @@ class LocalDatasetService:
                 publication_doi=publication_doi,
                 tags=",".join(tags) if tags else "",
                 metadata_synced=True,
+                dataset_anonymous=form.get("dataset_type") == "zenodo_anonymous",
             )
             self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
 

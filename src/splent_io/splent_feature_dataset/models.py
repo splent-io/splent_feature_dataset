@@ -55,6 +55,19 @@ PUBLICATION_TYPE_LABELS = {
 }
 
 
+def public_authors(dataset) -> list:
+    """The authors of ``dataset`` that may be shown: none when it is anonymous.
+
+    Every output that names authors reads them here, so an anonymous dataset
+    is anonymous everywhere at once (DS-3), and not only on the pages that
+    remembered to check.
+    """
+    meta = getattr(dataset, "ds_meta_data", None)
+    if meta is None or getattr(meta, "dataset_anonymous", False):
+        return []
+    return list(meta.authors or [])
+
+
 class Author(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False)
@@ -264,6 +277,11 @@ class DataSet(db.Model):
             return False
         return self.user_id == user.id or getattr(user, "role", None) == "admin"
 
+    def public_authors(self) -> list:
+        """The authors every public output names: the page, the FAIR
+        metadata, the citation, the API. None for an anonymous dataset."""
+        return public_authors(self)
+
     def get_cleaned_publication_type(self) -> str | None:
         if not self.ds_meta_data.publication_type:
             return None
@@ -321,7 +339,7 @@ class DataSet(db.Model):
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "created_at_timestamp": int(self.created_at.timestamp()),
             "description": self.ds_meta_data.description,
-            "authors": [author.to_dict() for author in self.ds_meta_data.authors],
+            "authors": [author.to_dict() for author in self.public_authors()],
             "publication_type": self.get_cleaned_publication_type(),
             "publication_doi": self.ds_meta_data.publication_doi,
             "dataset_doi": self.ds_meta_data.dataset_doi,
@@ -346,7 +364,7 @@ class DataSet(db.Model):
         metadata = {
             "title": self.ds_meta_data.title,
             "description": self.ds_meta_data.description,
-            "creators": [author.to_dict() for author in self.ds_meta_data.authors],
+            "creators": [author.to_dict() for author in self.public_authors()],
             "upload_type": "publication",
             "tags": self.ds_meta_data.tags.split(",") if self.ds_meta_data.tags else [],
         }

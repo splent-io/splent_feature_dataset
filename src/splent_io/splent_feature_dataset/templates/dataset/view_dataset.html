@@ -101,11 +101,12 @@
                 {# File tree (hubfile), community rating (rating)… #}
                 {% for hook in get_template_hooks("dataset.view.meta") %}{{ hook(dataset) | safe }}{% endfor %}
 
-                {% if not dataset.ds_meta_data.dataset_anonymous and dataset.ds_meta_data.authors %}
+                {% set authors = dataset.public_authors() %}
+                {% if authors %}
                 <div class="mb-4">
                     <h3 class="dataset-meta-label">Authors</h3>
                     <div class="d-flex flex-column gap-2">
-                        {% for author in dataset.ds_meta_data.authors %}
+                        {% for author in authors %}
                         <div class="d-flex align-items-start gap-2 small">
                             {{ icon('user', size=14, class_='text-muted mt-1') }}
                             <div class="dataset-meta-author">
