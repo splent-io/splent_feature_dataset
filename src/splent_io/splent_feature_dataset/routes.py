@@ -22,13 +22,18 @@ from flask_login import current_user
 from PIL import Image, ImageDraw
 from qrcode.image.styledpil import StyledPilImage
 from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
+from splent_framework.decorators.decorators import has_role
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-from splent_io.splent_feature_dataset.models import DataSet, public_authors
+from splent_io.splent_feature_dataset.models import (
+    WITHDRAWAL_REASON_LABELS,
+    DataSet,
+    public_authors,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -384,12 +389,21 @@ def download_all_dataset():
 
 def _render_dataset(dataset: DataSet, fair_meta=None):
     """The dataset page. Its file workbench comes from the features that own
-    the files (hubfile, featuremodel…) through the dataset.view.* hooks."""
+    the files (hubfile, featuremodel…) through the dataset.view.* hooks.
+
+    An administrator gets the withdrawal of a published dataset (DL-2)."""
+    can_withdraw = dataset.is_published() and has_role(
+        "admin", endpoint="dataset.withdraw_dataset"
+    )
     return render_template(
         "dataset/view_dataset.html",
         dataset=dataset,
         hubfiles=dataset.files(),
         fair_meta=fair_meta,
+        can_withdraw=can_withdraw,
+        withdrawal_reasons=[
+            (reason.value, label) for reason, label in WITHDRAWAL_REASON_LABELS.items()
+        ],
     )
 
 
@@ -520,6 +534,15 @@ def _citation(dataset: DataSet) -> str:
     return " ".join(parts)
 
 
+_MACHINE_FORMATS = (
+    "text/turtle",
+    "application/x-turtle",
+    "application/rdf+xml",
+    "application/ld+json",
+    "application/vnd.datacite.datacite+json",
+)
+
+
 def _tombstone(dataset: DataSet):
     """What the DOI of a withdrawn dataset answers: 410, or 451 when the law
     took it down, with its citation, why and when it went, and a link to the
@@ -540,10 +563,12 @@ def _tombstone(dataset: DataSet):
         ),
         "record_url": dataset.get_zenodo_url(),
     }
+    # The machine clients of the landing (JSON-LD, Turtle, DataCite) get
+    # the tombstone as JSON: nothing of the dataset's metadata to harvest.
     best = request.accept_mimetypes.best_match(
-        ["text/html", "application/json"], default="text/html"
+        ["text/html", "application/json", *_MACHINE_FORMATS], default="text/html"
     )
-    if best == "application/json":
+    if best != "text/html":
         resp = make_response({"error": "withdrawn", **tombstone}, status)
     else:
         resp = make_response(

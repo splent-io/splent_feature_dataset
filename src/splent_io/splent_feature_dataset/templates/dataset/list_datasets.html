@@ -19,7 +19,7 @@
 {% else %}
 {#- A disabled button sends no events, so the tooltip goes on a wrapper. -#}
 <span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip"
-      title="A published dataset cannot be deleted: its DOI has to keep leading to it">
+      title="A published dataset cannot be deleted: its DOI has to keep leading to it. An administrator can withdraw it">
     <button type="button" class="btn btn-sm btn-outline-danger dataset-icon-btn" disabled aria-label="Delete dataset">
         {{ icon('trash-2', size=16) }}
     </button>
@@ -89,7 +89,9 @@
                             {% if dataset.is_anonymous() %}
                                 <span class="badge text-bg-warning ms-2">Anonymous</span>
                             {% endif %}
-                            {% if not dataset.is_metadata_synchronized() %}
+                            {% if dataset.is_withdrawn() %}
+                                <span class="badge text-bg-secondary ms-2" title="{{ dataset.withdrawal_label() }}">Withdrawn</span>
+                            {% elif not dataset.is_metadata_synchronized() %}
                                 <span class="badge text-bg-danger ms-2">Pending Zenodo sync</span>
                             {% endif %}
                             {# The counts come from the rating feature, when installed. #}
@@ -111,7 +113,8 @@
                                 <a href="{{ dataset.get_uvlhub_doi() }}" class="btn btn-sm btn-outline-info dataset-icon-btn" title="View" aria-label="View">
                                     {{ icon('eye', size=16) }}
                                 </a>
-                                {% if endpoint_exists('dataset.edit_metadata') %}
+                                {#- A withdrawn dataset is its tombstone: nothing to edit or download. -#}
+                                {% if endpoint_exists('dataset.edit_metadata') and not dataset.is_withdrawn() %}
                                 <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
                                    class="btn btn-sm btn-outline-primary dataset-icon-btn"
                                    title="Edit metadata" aria-label="Edit metadata">
@@ -121,7 +124,7 @@
                                 {% if endpoint_exists('dataset.delete_dataset') %}
                                     {{ delete_button(dataset) }}
                                 {% endif %}
-                                {% if endpoint_exists('dataset.retry_sync_dataset') and not dataset.is_metadata_synchronized() %}
+                                {% if endpoint_exists('dataset.retry_sync_dataset') and not dataset.is_metadata_synchronized() and not dataset.is_withdrawn() %}
                                 <button type="button"
                                         class="btn btn-sm btn-outline-warning dataset-icon-btn btn-retry-sync"
                                         data-retry-url="{{ url_for('dataset.retry_sync_dataset', dataset_id=dataset.id) }}"
@@ -132,6 +135,7 @@
                                     <span class="dataset-zenodo-mark" aria-hidden="true">Z</span>
                                 </button>
                                 {% endif %}
+                                {% if not dataset.is_withdrawn() %}
                                 {% call download_dropdown(dataset) %}
                                     {% if dataset.ds_meta_data.dataset_doi %}
                                     <a href="{{ url_for('dataset.export_bibtex', dataset_id=dataset.id) }}"
@@ -139,6 +143,7 @@
                                        title="Export as BibTeX">BibTeX</a>
                                     {% endif %}
                                 {% endcall %}
+                                {% endif %}
                             </div>
                         </td>
                     </tr>
@@ -180,7 +185,16 @@
                     <tr>
                         <td>
                             <a href="{{ url_for('dataset.get_unsynchronized_dataset', dataset_id=dataset.id) }}">{{ dataset.ds_meta_data.title }}</a>
-                            <span class="badge text-bg-info ms-2">Unsynchronized</span>
+                            {% if dataset.status == 'publishing' %}
+                                <span class="badge text-bg-primary ms-2">Publishing</span>
+                            {% elif dataset.status == 'failed' %}
+                                <span class="badge text-bg-danger ms-2" title="The publication did not finish: it can be tried again">Publication failed</span>
+                            {% else %}
+                                <span class="badge text-bg-info ms-2">Unsynchronized</span>
+                            {% endif %}
+                            {% if dataset.is_anonymous() %}
+                                <span class="badge text-bg-warning ms-2">Anonymous</span>
+                            {% endif %}
                         </td>
                         <td>{{ dataset.get_publication() }}</td>
                         <td class="text-nowrap">{{ dataset.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
@@ -201,7 +215,7 @@
                                 {% if endpoint_exists('dataset.delete_dataset') %}
                                     {{ delete_button(dataset) }}
                                 {% endif %}
-                                {% if endpoint_exists('dataset.sync_dataset') %}
+                                {% if endpoint_exists('dataset.sync_dataset') and dataset.status != 'publishing' %}
                                 <button type="button"
                                         class="btn btn-sm btn-outline-primary btn-sync d-inline-flex align-items-center gap-1"
                                         data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"

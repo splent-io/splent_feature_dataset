@@ -45,6 +45,7 @@ from splent_io.splent_feature_dataset.models import (
     DSMetaData,
     DSViewRecord,
     PublicationType,
+    WithdrawalReason,
 )
 from splent_io.splent_feature_dataset.repositories import (
     AuthorRepository,
@@ -57,6 +58,7 @@ from splent_io.splent_feature_dataset.repositories import (
 )
 from splent_io.splent_feature_dataset.uvl import is_uvl
 from splent_io.splent_feature_dataset.signals import (
+    dataset_withdrawn,
     dataset_deleted,
     dataset_downloaded,
     dataset_published,
@@ -1816,18 +1818,26 @@ class DataSetService(BaseService):
         return zip_path
 
     def delete_dataset(self, dataset: DataSet) -> None:
-        """Delete a dataset and all its related files."""
+        """Delete a draft, with its metadata and its files.
+
+        Only what is_deletable allows: nothing that was ever published (it
+        is withdrawn instead) and no version others were made from (DL-2).
+        The files go to the trash once the deletion is committed, so a
+        deletion that fails keeps them.
+        """
         dataset_id = dataset.id
         user_id = dataset.user_id
+        if not dataset.is_deletable():
+            raise DatasetStateError(
+                f"Dataset {dataset_id} cannot be deleted: it was published, it "
+                "is being published, or other versions were made from it."
+            )
 
         try:
             # The storage root is the same one the files were written to.
-            full_path = dataset_storage_dir(user_id, dataset_id)
-            if os.path.exists(full_path):
-                shutil.rmtree(full_path, ignore_errors=True)
-                current_app.logger.info(
-                    f"Deleted dataset directory for dataset {dataset_id}: {full_path}"
-                )
+            storage.discard_after_commit(
+                db.session(), dataset_storage_dir(user_id, dataset_id)
+            )
 
             # Delete view and download records for all hubfiles in this dataset
             hubfile_service = _optional("HubfileService")
@@ -1878,6 +1888,85 @@ class DataSetService(BaseService):
             db.session.rollback()
             current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
             raise DatasetMetadataUpdateError(f"Could not delete dataset: {str(exc)}")
+
+    def withdraw(
+        self,
+        dataset: DataSet,
+        reason: str,
+        code: WithdrawalReason = WithdrawalReason.OTHER,
+        actor: Optional[User] = None,
+    ) -> DataSet:
+        """Withdraw a published dataset (DL-2).
+
+        Its DOI is permanent at the publisher, so it is never deleted: it
+        stops being served, its DOI answers with a tombstone that keeps its
+        citation and says why (``reason``, shown as written), and a 451 when
+        ``code`` is a legal one (copyright, personal data). The files stay
+        where they are until purge takes them, and the search index lets
+        go of it (dataset-withdrawn).
+        """
+        if not (reason or "").strip():
+            raise DatasetMetadataValidationError(
+                "Say why the dataset is withdrawn: the tombstone shows it."
+            )
+        try:
+            DatasetLifecycle().withdraw(dataset, code, note=reason, actor=actor)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            raise
+        logger.info(
+            "[WITHDRAW] Dataset %s (DOI %s) withdrawn by %s: %s",
+            dataset.id,
+            dataset.ds_meta_data.dataset_doi,
+            getattr(actor, "id", "an operator"),
+            dataset.withdrawal_reason,
+        )
+        try:
+            dataset_withdrawn.send(current_app._get_current_object(), dataset=dataset)
+        except Exception as exc:  # noqa: BLE001 - the withdrawal is committed
+            logger.warning(
+                "A listener failed after withdrawing %s: %s", dataset.id, exc
+            )
+        return dataset
+
+    def purge(self, dataset: DataSet) -> None:
+        """Take a withdrawn dataset's files away, and keep its tombstone.
+
+        Only a withdrawn dataset is purged (DL-2): its files, and the rows
+        of what was derived from them (feature models, hubfiles, labels),
+        go, the folder to the trash once the purge is committed, and so do
+        its description and tags. The dataset, its title, its authors and
+        its DOI stay, so the DOI keeps answering with the tombstone.
+        """
+        if not dataset.is_withdrawn():
+            raise DatasetStateError(
+                f"Dataset {dataset.id} is not withdrawn: only a withdrawn "
+                "dataset is purged."
+            )
+        session = self.repository.session
+        try:
+            hubfile_service = _optional("HubfileService")
+            if hubfile_service is not None:
+                hubfile_service.delete_records_of([hf.id for hf in dataset.files()])
+            # The features stacked on top hang these off the dataset as
+            # backrefs with delete-orphan cascades (see DataSet).
+            for backref in ("feature_models", "hubfiles"):
+                collection = getattr(dataset, backref, None)
+                if collection is not None:
+                    collection.clear()
+            dataset.feature_model_count = 0
+            dataset.ds_meta_data.description = ""
+            dataset.ds_meta_data.tags = ""
+            dataset.updated_at = datetime.now(pytz.utc)
+            storage.discard_after_commit(
+                session(), dataset_storage_dir(dataset.user_id, dataset.id)
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        logger.info("[PURGE] Dataset %s purged", dataset.id)
 
     def upload_to_zenodo(
         self, dataset, ds_meta=None, dataset_type=None, current_user=None

@@ -9,11 +9,8 @@ or lets go of it, in the same transaction as the account (see
 forget_the_account below).
 """
 
-import shutil
+from sqlalchemy import or_
 
-from sqlalchemy import event, or_
-
-from splent_framework.db import db
 from splent_framework.signals.signal_utils import connect_signal, define_signal
 
 dataset_viewed = define_signal("dataset-viewed", "splent_feature_dataset")
@@ -25,6 +22,9 @@ dataset_downloaded = define_signal("dataset-downloaded", "splent_feature_dataset
 dataset_published = define_signal("dataset-published", "splent_feature_dataset")
 dataset_updated = define_signal("dataset-updated", "splent_feature_dataset")
 dataset_deleted = define_signal("dataset-deleted", "splent_feature_dataset")
+# A published dataset taken down (DL-2): its DOI answers with a tombstone,
+# and whoever mirrors it (the search index) lets go of it.
+dataset_withdrawn = define_signal("dataset-withdrawn", "splent_feature_dataset")
 
 
 # ── An account that goes ─────────────────────────────────────────────────────
@@ -34,9 +34,6 @@ dataset_deleted = define_signal("dataset-deleted", "splent_feature_dataset")
 # user-deleting, so the database refused to delete any account that had ever
 # opened a dataset page while signed in, and the accounts screen answered
 # with AccountInUseError.
-
-# Folders to remove once the deletion is committed, per database session.
-_STORAGE_TO_REMOVE = "splent_feature_dataset.storage_to_remove"
 
 
 @connect_signal("user-deleting", "splent_feature_dataset")
@@ -49,7 +46,8 @@ def forget_the_account(sender, user, session, **kwargs):
       deletion is rolled back, and the accounts screen says which table holds
       it: deactivating is the way out.
     - Its drafts go, with their metadata, authors and files; the folders go
-      once the deletion is committed, so a refused deletion keeps them.
+      to the trash once the deletion is committed, so a refused deletion
+      keeps them.
     - Its visits and downloads stay counted, as a visitor's without account.
     - It is no longer named as the API publisher of a dataset.
     - The transfer offers it made or received go.
@@ -65,6 +63,7 @@ def forget_the_account(sender, user, session, **kwargs):
         _optional,
         dataset_storage_dir,
     )
+    from splent_io.splent_feature_dataset.storage import discard_after_commit
 
     drafts = [
         dataset
@@ -82,9 +81,8 @@ def forget_the_account(sender, user, session, **kwargs):
         for model in (DSViewRecord, DSDownloadRecord):
             for record in session.query(model).filter(model.dataset_id.in_(draft_ids)):
                 session.delete(record)
-        folders = session.info.setdefault(_STORAGE_TO_REMOVE, [])
         for draft in drafts:
-            folders.append(dataset_storage_dir(draft.user_id, draft.id))
+            discard_after_commit(session, dataset_storage_dir(draft.user_id, draft.id))
             meta = draft.ds_meta_data
             session.delete(draft)
             if meta is not None:
@@ -105,21 +103,3 @@ def forget_the_account(sender, user, session, **kwargs):
     )
     for offer in offers:
         session.delete(offer)
-
-
-def _remove_the_storage(session):
-    for folder in session.info.pop(_STORAGE_TO_REMOVE, ()):
-        shutil.rmtree(folder, ignore_errors=True)
-
-
-def _keep_the_storage(session):
-    session.info.pop(_STORAGE_TO_REMOVE, None)
-
-
-# On the shared session, once however many apps are created.
-for _name, _listener in (
-    ("after_commit", _remove_the_storage),
-    ("after_rollback", _keep_the_storage),
-):
-    if not event.contains(db.session, _name, _listener):
-        event.listen(db.session, _name, _listener)

@@ -98,6 +98,7 @@ class WithdrawalReason(str, Enum):
     # The two the law decides: the tombstone answers 451 for them.
     COPYRIGHT = "copyright"
     PERSONAL_DATA = "personal_data"
+    OTHER = "other"
 
 
 LEGAL_WITHDRAWAL_REASONS = frozenset(
@@ -112,6 +113,7 @@ WITHDRAWAL_REASON_LABELS = {
     WithdrawalReason.MALWARE: "Withdrawn because it carried harmful content",
     WithdrawalReason.COPYRIGHT: "Withdrawn on a copyright claim",
     WithdrawalReason.PERSONAL_DATA: "Withdrawn because it held personal data",
+    WithdrawalReason.OTHER: "Withdrawn",
 }
 
 
@@ -359,10 +361,14 @@ class DataSet(db.Model):
         useless as an answer to "where do I find the newest record", and an
         unpublished row inside a published lineage only ever happens when
         something went wrong, so it must never shadow a real Zenodo record.
+        Nor does a withdrawn one, whose DOI answers with a tombstone.
         """
         versions = self.all_versions()
         published = [
-            version for version in versions if version.ds_meta_data.dataset_doi
+            version
+            for version in versions
+            if version.ds_meta_data.dataset_doi
+            and version.status != DatasetStatus.WITHDRAWN.value
         ]
         return (published or versions)[-1]
 

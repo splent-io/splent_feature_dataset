@@ -1,0 +1,208 @@
+"""DS-2: the authorization matrix, every route through the one policy.
+
+A published dataset, a draft and a withdrawn dataset, each with a file on
+disk, asked for by a visitor, another account, their owner and an
+administrator, at every route that serves them or what comes from them:
+the dataset's own pages and download, the REST API, and the files, formats
+and labels of hubfile, flamapy and factlabel. DatasetAccessPolicy
+(access.py) says who may read and who may change each; the answer to
+anyone else is a 404, never a 403 that would say the dataset exists, and a
+page that needs an account sends a visitor to sign in.
+"""
+
+import importlib
+import os
+from unittest.mock import patch
+
+import pytest
+
+from splent_io.splent_feature_dataset.services import dataset_storage_dir
+
+STATES = ("published", "draft", "withdrawn")
+CALLERS = ("visitor", "stranger", "owner", "admin")
+EMAILS = {
+    "stranger": "grace@example.com",
+    "owner": "ada@example.com",
+    "admin": "root@example.com",
+}
+
+
+def _feature(name: str):
+    """A module of a feature stacked on top, loaded by name."""
+    return importlib.import_module(f"splent_io.splent_feature_{name}")
+
+
+def _readable(state, caller):
+    return {
+        "published": True,
+        "draft": caller in ("owner", "admin"),
+        "withdrawn": caller == "admin",
+    }[state]
+
+
+def _writable(state, caller):
+    return caller == "owner" and state != "withdrawn"
+
+
+@pytest.fixture
+def world(test_client, make_user, make_dataset, tmp_path, monkeypatch):
+    """The three datasets, one file each, and the four callers' tokens."""
+    from splent_framework.db import db
+    from splent_io.splent_feature_apikeys.services import ApiTokenService
+
+    from splent_io.splent_feature_dataset.services import DataSetService
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    HubfileService = _feature("hubfile.services").HubfileService
+    with test_client.application.app_context():
+        users = {caller: make_user(email) for caller, email in EMAILS.items()}
+        users["admin"].role = "admin"
+        db.session.commit()
+        owner = users["owner"]
+        datasets = {
+            "published": make_dataset(owner, doi="10.1234/pub", title="Published"),
+            "draft": make_dataset(owner, doi=None, title="Draft"),
+            "withdrawn": make_dataset(owner, doi="10.1234/gone", title="Gone"),
+        }
+        files = {}
+        with patch("splent_io.splent_feature_hubfile.tasks.run_task"):
+            for state, dataset in datasets.items():
+                folder = os.path.join(dataset_storage_dir(owner.id, dataset.id), "uvl")
+                os.makedirs(folder)
+                path = os.path.join(folder, "m.uvl")
+                with open(path, "w") as f:
+                    f.write("features\n    Root")
+                files[state] = HubfileService().create_from_file(dataset.id, path).id
+            db.session.commit()
+        DataSetService().withdraw(datasets["withdrawn"], "Taken down")
+        tokens = {
+            caller: ApiTokenService().mint(user, "test", ["read_dataset"], 30)[1]
+            for caller, user in users.items()
+        }
+        return {
+            "datasets": {state: d.id for state, d in datasets.items()},
+            "files": files,
+            "tokens": tokens,
+            "derived": str(tmp_path / "m.cnf"),
+        }
+
+
+def _web_routes(d, f):
+    """(path, what a caller allowed to read gets, needs an account, writes)."""
+    return [
+        (f"/datasets/download/{d}", None, False, False),
+        (f"/datasets/{d}/qr", "doi", False, False),
+        (f"/datasets/export-bibtex/{d}", "doi-or-400", False, False),
+        (f"/datasets/unsynchronized/{d}/", "no-doi", True, False),
+        (f"/dataset/edit/{d}", None, True, True),
+        (f"/hubfiles/download/{f}", None, False, False),
+        (f"/hubfiles/raw/{f}/m.uvl", None, False, False),
+        (f"/hubfiles/{f}/workbench-content", None, False, False),
+        (f"/hubfile/to_latex/{f}", None, False, False),
+        (f"/flamapy/to_cnf/{f}", None, False, False),
+        (f"/factlabel/view/{f}", None, False, False),
+    ]
+
+
+def _expected(state, caller, wants, needs_account, writes):
+    if needs_account and caller == "visitor":
+        return 302
+    if not _readable(state, caller):
+        return 404
+    if writes and not _writable(state, caller):
+        return 403
+    has_doi = state != "draft"
+    if wants == "doi":
+        return 200 if has_doi else 404
+    if wants == "doi-or-400":
+        return 200 if has_doi else 400
+    if wants == "no-doi":
+        return 404 if has_doi else 200
+    return 200
+
+
+@pytest.mark.parametrize("caller", CALLERS)
+@pytest.mark.parametrize("state", STATES)
+def test_every_web_route_answers_as_the_policy_says(
+    test_client, world, login, state, caller
+):
+    if caller != "visitor":
+        login(EMAILS[caller])
+    with open(world["derived"], "w") as f:
+        f.write("p cnf 1 0")
+    flamapy = _feature("flamapy.services").FlamapyService
+    factlabel = _feature("factlabel.services").FactlabelService
+    with (
+        patch.object(flamapy, "transformed_file_path", return_value=world["derived"]),
+        patch.object(factlabel, "parse_factlabel", return_value={"name": "m.uvl"}),
+        patch.object(factlabel, "record_view"),
+    ):
+        wrong = {
+            path: (response, expected)
+            for path, wants, needs_account, writes in _web_routes(
+                world["datasets"][state], world["files"][state]
+            )
+            if (response := test_client.get(path).status_code)
+            != (expected := _expected(state, caller, wants, needs_account, writes))
+        }
+
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("caller", ("stranger", "owner", "admin"))
+@pytest.mark.parametrize("state", STATES)
+def test_every_api_route_answers_as_the_policy_says(test_client, world, state, caller):
+    d, f = world["datasets"][state], world["files"][state]
+    headers = {"Authorization": f"Bearer {world['tokens'][caller]}"}
+    expected = 200 if _readable(state, caller) else 404
+    paths = [
+        f"/api/v1/datasets/{d}",
+        f"/api/v1/datasets/{d}/summary",
+        f"/api/v1/datasets/{d}/files",
+        f"/api/v1/datasets/{d}/versions",
+        f"/api/v1/files/{f}",
+        f"/api/v1/files/{f}/raw",
+    ]
+
+    wrong = {
+        path: code
+        for path in paths
+        if (code := test_client.get(path, headers=headers).status_code) != expected
+    }
+
+    assert wrong == {}
+
+
+@pytest.mark.parametrize("caller", CALLERS)
+def test_the_doi_of_each_state_answers_as_its_state_says(
+    test_client, world, login, caller
+):
+    if caller != "visitor":
+        login(EMAILS[caller])
+
+    assert test_client.get("/doi/10.1234/pub/").status_code == 200
+    # A tombstone for everybody, the administrator too.
+    assert test_client.get("/doi/10.1234/gone/").status_code == 410
+
+
+@pytest.mark.parametrize("caller", ("stranger", "owner", "admin"))
+def test_the_api_lists_what_each_caller_may_read(test_client, world, caller):
+    headers = {"Authorization": f"Bearer {world['tokens'][caller]}"}
+
+    listed = test_client.get("/api/v1/datasets", headers=headers).get_json()
+    own = test_client.get("/api/v1/me/datasets", headers=headers).get_json()
+
+    titles = {d["title"] for d in listed["datasets"]}
+    expected = {
+        "stranger": {"Published"},
+        "owner": {"Published", "Draft"},
+        "admin": {"Published", "Draft", "Gone"},
+    }[caller]
+    assert titles == expected
+    # One's own drafts, apart: the owner's draft, and nobody else's.
+    assert [d["title"] for d in own["datasets"]] == (
+        ["Draft"] if caller == "owner" else []
+    )
+    if caller == "owner":
+        assert own["datasets"][0]["status"] == "draft"

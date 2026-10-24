@@ -31,6 +31,7 @@ from flask import (
 )
 from flask_login import current_user
 from splent_framework.blueprints.base_blueprint import is_build_only
+from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
@@ -43,7 +44,7 @@ from splent_io.splent_feature_dataset.config import (
 )
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
-from splent_io.splent_feature_dataset.models import PublicationType
+from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
 from splent_io.splent_feature_dataset.services import (
     CONFIRM_NAMED_FIELD,
     DatasetMetadataUpdateError,
@@ -573,6 +574,37 @@ def sync_dataset(dataset_id):
         return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
     # Indexing: explore listens to dataset-published, sent on publication.
     return jsonify({"message": "Dataset synchronized", "doi": doi}), 200
+
+
+@dataset_bp.route("/datasets/<int:dataset_id>/withdraw", methods=["POST"])
+@role_required("admin")
+def withdraw_dataset(dataset_id):
+    """Withdraw a published dataset: the administrators' action (DL-2).
+
+    Its DOI answers with a tombstone from then on, 410, or 451 when the
+    reason is a legal one; the form on the dataset page sends the reason,
+    shown on the tombstone as written, and its kind.
+    """
+    dataset = dataset_service.get_or_404(dataset_id)
+    try:
+        code = WithdrawalReason(request.form.get("code") or WithdrawalReason.OTHER)
+    except ValueError:
+        abort(400, description="Unknown withdrawal reason.")
+    try:
+        dataset_service.withdraw(
+            dataset, request.form.get("reason", ""), code=code, actor=current_user
+        )
+    except DatasetMetadataValidationError as exc:
+        flash(str(exc), "danger")
+        if dataset.is_synchronized():
+            return redirect(
+                url_for("dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi)
+            )
+        return redirect(url_for("dataset.list_dataset"))
+    flash("The dataset was withdrawn: its DOI shows its tombstone now.", "success")
+    return redirect(
+        url_for("dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi)
+    )
 
 
 @dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])
