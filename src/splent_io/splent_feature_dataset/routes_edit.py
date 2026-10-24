@@ -35,7 +35,10 @@ from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
-from splent_io.splent_feature_auth.decorators import login_required
+from splent_io.splent_feature_auth.decorators import (
+    confirm_email_first,
+    login_required,
+)
 from splent_io.splent_feature_dataset import dataset_bp
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.config import (
@@ -389,6 +392,21 @@ def edit_metadata(dataset_id):
     )
 
 
+def _must_confirm_the_address_first():
+    """None when the signed-in account may publish; otherwise auth's answer
+    that sends it to confirm its address first, as JSON, since the pages
+    that publish ask with fetch.
+
+    An account carried over from uvlhub.io signs in with an address nobody
+    confirmed, and what it publishes would go out under whoever typed that
+    address (auth 1.23, User.may_act_sensitively). A token's routes are not
+    asked: the API checks the token, not the address (CO-1).
+    """
+    if current_user.may_act_sensitively():
+        return None
+    return confirm_email_first(json=True)
+
+
 def _confirmed(value) -> bool:
     return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -433,6 +451,9 @@ def replace_hubfile(dataset_id, hubfile_id):
 @login_required
 def new_dataset_version(dataset_id):
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
+    refusal = _must_confirm_the_address_first()
+    if refusal is not None:
+        return refusal
     try:
         new_dataset = dataset_service.create_new_version(
             dataset,
@@ -512,6 +533,9 @@ def dist_asset(filename):
 @is_dataset_owner
 def retry_sync_dataset(dataset_id):
     dataset = dataset_service.get_or_404(dataset_id)
+    refusal = _must_confirm_the_address_first()
+    if refusal is not None:
+        return refusal
 
     if not dataset.ds_meta_data.dataset_doi:
         return jsonify({"error": "Dataset is not synchronized with Zenodo yet"}), 400
@@ -545,9 +569,13 @@ def sync_dataset(dataset_id):
     so it carries the form's CSRF token (as a GET, a link or an image on any
     page published the visitor's draft), and with the confirmation the
     dialog sends, so nothing publishes by posting here unasked. The record
-    names the authors, or nobody, as the draft does.
+    names the authors, or nobody, as the draft does. An account carried
+    over from uvlhub.io confirms its address first.
     """
     dataset = dataset_service.get_or_404(dataset_id)
+    refusal = _must_confirm_the_address_first()
+    if refusal is not None:
+        return refusal
 
     if dataset.ds_meta_data.dataset_doi:
         return jsonify({"error": "Dataset already synchronized"}), 400

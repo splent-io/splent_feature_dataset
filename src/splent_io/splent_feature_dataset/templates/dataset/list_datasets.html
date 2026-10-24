@@ -387,6 +387,14 @@ document.addEventListener("DOMContentLoaded", function () {
         bootstrap.Toast.getOrCreateInstance(toast, { delay: 6000 }).show();
     }
 
+    // An account that has to confirm its address before it publishes is
+    // sent where it does (auth's answer carries the place).
+    function confirmAddressFirst(data) {
+        if (!data.confirm_url) return false;
+        window.location.href = data.confirm_url;
+        return true;
+    }
+
     // The page lists what changed once the toast has been seen.
     function reloadSoon() {
         setTimeout(() => window.location.reload(), 1500);
@@ -471,6 +479,7 @@ document.addEventListener("DOMContentLoaded", function () {
         setBusy(retrySyncBtn, "Syncing...");
         try {
             const data = await postJson(retryUrl);
+            if (confirmAddressFirst(data)) return;
             if (data.message) {
                 bootstrap.Modal.getInstance(document.getElementById("retrySyncConfirmModal"))?.hide();
                 showToast(data.message, "success");
@@ -503,6 +512,7 @@ document.addEventListener("DOMContentLoaded", function () {
         try {
             // Pressing "Sync now" in the dialog is what confirms it (DS-4).
             const data = await postJson(syncUrl, { confirm: "1" });
+            if (confirmAddressFirst(data)) return;
             if (data.doi) {
                 bootstrap.Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
                 showToast(`Dataset synchronized! DOI: ${data.doi}`, "success");

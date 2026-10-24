@@ -136,6 +136,12 @@ authors. Publishing is a step of its own: My datasets' dialog, whose POST
 to `/datasets/sync/<id>` carries the form's CSRF token and the dialog's
 confirmation (`confirm`), or the API's `/api/v1/datasets/<id>/publish`.
 A published dataset never goes back to draft nor changes its anonymity.
+An account carried over from an older site (auth 1.23's `legacy_v2`
+accounts, which sign in unconfirmed) confirms its address before the web
+publishes, versions or re-syncs anything of it: those routes answer with
+auth's `confirm_email_first`, a 403 with `code: "email_unconfirmed"` and
+where to confirm, which My datasets follows. A token's routes are not
+asked, so the tokens such an account holds keep working.
 
 An anonymous dataset names its authors in no output: its authorship is
 kept apart, in `ds_meta_data.private_authors`, which only its owner sees on
