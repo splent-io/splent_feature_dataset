@@ -17,6 +17,7 @@ from splent_io.splent_feature_dataset.services import (
 )
 from splent_io.splent_feature_dataset import routes_api as dataset_routes_api
 from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
+from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
 
 pytestmark = pytest.mark.unit
 
@@ -222,17 +223,19 @@ def test_zip_all_datasets_by_formats_only_includes_selected_format(
 def test_import_remote_uvl_to_temp_downloads_file(tmp_path):
     user = MagicMock()
     user.temp_folder.return_value = str(tmp_path / "temp")
+    public = [(None, None, None, "", ("185.199.108.133", 443))]
 
-    remote_response = MagicMock()
-    remote_response.read.return_value = b"features\n    Root"
-    urlopen_context = MagicMock()
-    urlopen_context.__enter__.return_value = remote_response
-
-    with patch.object(
-        dataset_routes_edit.urllib_request, "urlopen", return_value=urlopen_context
+    with (
+        create_app().app_context(),
+        patch.object(dataset_routes_edit.socket, "getaddrinfo", return_value=public),
+        patch.object(
+            dataset_routes_edit,
+            "_fetch_remote_uvl",
+            return_value=b"features\n    Root",
+        ),
     ):
         imported_file = dataset_routes_edit._import_remote_uvl_to_temp(
-            "https://www.uvlhub.io/doi/10.5281/zenodo.1/files/raw/editor_model.uvl",
+            "https://raw.githubusercontent.com/acme/models/main/editor_model.uvl",
             user,
         )
 

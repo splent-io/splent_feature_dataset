@@ -54,7 +54,7 @@ docker     = []
 [tool.splent.contract.requires]
 features = ["apikeys", "auth"]
 features_optional = ["orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_IMPORT_ALLOWED_HOSTS", "DATASET_IMPORT_MAX_BYTES", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = []
 
 [tool.splent.contract.extensible]
@@ -91,3 +91,9 @@ DATASET_CATALOG_URL = ""
 # An image in the product's static folder drawn in the middle of the PNG and
 # JPG QR codes, for example "media/logos/logo.png". Empty draws none.
 DATASET_QR_LOGO = ""
+# The hosts a model may be imported from by URL (/dataset/import?import=),
+# the flamapy IDE's way in. Any other host is refused, and so is one that
+# resolves to a private, loopback or link-local address.
+DATASET_IMPORT_ALLOWED_HOSTS = ["ide.flamapy.org", "raw.githubusercontent.com"]
+# The most bytes a model imported by URL may have.
+DATASET_IMPORT_MAX_BYTES = 10485760

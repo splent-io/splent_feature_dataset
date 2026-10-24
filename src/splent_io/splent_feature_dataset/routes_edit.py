@@ -7,9 +7,12 @@ zenodo: features stacked on top of this one, reached through the service
 locator (see services._optional), never imported.
 """
 
+import ipaddress
 import logging
 import os
 import shutil
+import socket
+import time
 import uuid
 from urllib import error as urllib_error
 from urllib import parse as urllib_parse
@@ -33,6 +36,10 @@ from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset.config import (
+    DEFAULT_IMPORT_MAX_BYTES,
+    import_hosts,
+)
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType
@@ -67,6 +74,83 @@ def _announce_published(dataset):
     dataset_published.send(current_app._get_current_object(), dataset=dataset)
 
 
+# ── Importing a model by URL (the flamapy IDE's way in) ─────────────────────
+#
+# The server fetched whatever URL the query named, any host, any address,
+# redirects followed and no size limit, so a signed-in visitor (or a page
+# that sent one there) could make the hub read its own network (UV-1). The
+# fetch now goes only to DATASET_IMPORT_ALLOWED_HOSTS, never to a private,
+# loopback or link-local address, follows no redirect and stops at
+# DATASET_IMPORT_MAX_BYTES. Moving the import to a POST with CSRF, behind the
+# framework's safe fetch, is the rewrite of F5 (uvl feature, FW-2).
+
+IMPORT_TIMEOUT_SECONDS = 15
+
+
+class _NoRedirect(urllib_request.HTTPRedirectHandler):
+    """Refuse every redirect: its target would skip the checks below."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise DatasetMetadataValidationError(
+            "The import URL redirects elsewhere, and redirects are not followed."
+        )
+
+
+def _check_import_url(parsed_url) -> None:
+    """Refuse a URL the import may not fetch: another scheme, a host off the
+    allowlist, or a host that resolves to an address that is not public."""
+    if parsed_url.scheme not in {"http", "https"}:
+        raise DatasetMetadataValidationError("Import URL must use HTTP or HTTPS.")
+    host = (parsed_url.hostname or "").lower().rstrip(".")
+    allowed = import_hosts(current_app.config.get("DATASET_IMPORT_ALLOWED_HOSTS"))
+    if not host or host not in allowed:
+        raise DatasetMetadataValidationError(
+            f"Models can only be imported from {', '.join(allowed) or 'no host'}."
+        )
+    port = parsed_url.port or (443 if parsed_url.scheme == "https" else 80)
+    try:
+        addresses = {
+            info[4][0]
+            for info in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+        }
+    except (socket.gaierror, UnicodeError) as exc:
+        raise DatasetMetadataValidationError(
+            "Unable to reach the remote UVL URL."
+        ) from exc
+    for address in addresses:
+        ip = ipaddress.ip_address(address.split("%", 1)[0])
+        if not ip.is_global or ip.is_multicast:
+            raise DatasetMetadataValidationError(
+                "The import URL leads to an address that is not public."
+            )
+
+
+def _fetch_remote_uvl(url: str, max_bytes: int) -> bytes:
+    """The body at ``url``, at most ``max_bytes`` of it, within the timeout."""
+    remote_request = urllib_request.Request(
+        url, headers={"User-Agent": "splent_feature_dataset UVL import"}
+    )
+    opener = urllib_request.build_opener(_NoRedirect)
+    deadline = time.monotonic() + IMPORT_TIMEOUT_SECONDS
+    chunks, size = [], 0
+    with opener.open(remote_request, timeout=IMPORT_TIMEOUT_SECONDS) as response:
+        while True:
+            if time.monotonic() > deadline:
+                raise DatasetMetadataValidationError(
+                    "The remote UVL file took too long to arrive."
+                )
+            chunk = response.read(64 * 1024)
+            if not chunk:
+                break
+            size += len(chunk)
+            if size > max_bytes:
+                raise DatasetMetadataValidationError(
+                    f"The imported UVL file is larger than {max_bytes} bytes."
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
 def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
     normalized_url = (import_url or "").strip()
     if not normalized_url:
@@ -85,17 +169,17 @@ def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
             "The imported resource must be a .uvl file."
         )
 
-    request_headers = {"User-Agent": "splent_feature_dataset UVL import"}
-    remote_request = urllib_request.Request(normalized_url, headers=request_headers)
-
+    _check_import_url(parsed_url)
+    max_bytes = int(
+        current_app.config.get("DATASET_IMPORT_MAX_BYTES") or DEFAULT_IMPORT_MAX_BYTES
+    )
     try:
-        with urllib_request.urlopen(remote_request, timeout=15) as remote_response:
-            raw_content = remote_response.read()
+        raw_content = _fetch_remote_uvl(normalized_url, max_bytes)
     except urllib_error.HTTPError as exc:
         raise DatasetMetadataValidationError(
             f"Unable to import the remote UVL file (HTTP {exc.code})."
         ) from exc
-    except urllib_error.URLError as exc:
+    except (urllib_error.URLError, OSError) as exc:
         raise DatasetMetadataValidationError(
             "Unable to reach the remote UVL URL."
         ) from exc
