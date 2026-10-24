@@ -1026,7 +1026,7 @@ def api_delete_dataset(dataset_id):
               example:
                 message: "Dataset deleted successfully"
       403:
-        description: Not the owner of the dataset, or the 30-day deletion window has passed
+        description: Not the owner of the dataset, or the dataset is published
       404:
         description: Dataset not found
     """
@@ -1043,8 +1043,7 @@ def api_delete_dataset(dataset_id):
             jsonify(
                 {
                     "error": (
-                        f"Forbidden: datasets can only be deleted within "
-                        f"{DataSet.DELETE_WINDOW_DAYS} days of creation"
+                        "Forbidden: a published dataset has a DOI and cannot be deleted"
                     )
                 }
             ),

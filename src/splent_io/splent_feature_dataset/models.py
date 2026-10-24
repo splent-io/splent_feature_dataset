@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
 from typing import List
 
@@ -124,9 +124,6 @@ class DSMetaData(db.Model):
 
 class DataSet(db.Model):
     __tablename__ = "datasets"
-
-    # A dataset can only be deleted by its owner within this many days of creation.
-    DELETE_WINDOW_DAYS = 30
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
@@ -380,17 +377,15 @@ class DataSet(db.Model):
         return self.user_id == current_user.id
 
     def is_deletable(self) -> bool:
-        """Whether this dataset is still within its deletion window.
+        """Whether this dataset may be deleted: a draft always, a published
+        dataset never, whoever is asking (ownership is checked apart).
 
-        Datasets can only be deleted within DELETE_WINDOW_DAYS of creation,
-        regardless of who is asking — ownership is checked separately.
+        Published datasets could be deleted within 30 days of their creation,
+        and that left their DOI, permanent at the publisher, leading to a
+        dataset that no longer existed (DL-2). They are withdrawn instead, with
+        a tombstone at the DOI, once the lifecycle of F5 exists.
         """
-        created_at = self.created_at
-        if created_at.tzinfo is None:
-            created_at = pytz.utc.localize(created_at)
-        return datetime.now(pytz.utc) - created_at <= timedelta(
-            days=self.DELETE_WINDOW_DAYS
-        )
+        return not self.is_synchronized()
 
     def can_be_deleted_by(self, user) -> bool:
         """Whether `user` is allowed to delete this dataset right now."""

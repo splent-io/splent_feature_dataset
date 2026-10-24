@@ -528,8 +528,8 @@ def test_delete_dataset_forbidden_for_non_owner(test_client):
     test_client.get("/logout", follow_redirects=True)
 
 
-def test_delete_dataset_blocked_after_30_day_window(test_client):
-    # Owner, but past the 30-day deletion window: must not touch the service.
+def test_delete_dataset_blocked_once_published(test_client):
+    # Owner, but the dataset is published: must not touch the service (DL-2).
     _login(test_client)
     owned = MagicMock(user_id=_test_user_id(test_client))
     owned.is_deletable.return_value = False
@@ -540,11 +540,11 @@ def test_delete_dataset_blocked_after_30_day_window(test_client):
         response = test_client.post("/dataset/delete/123", follow_redirects=True)
     mock_delete.assert_not_called()
     assert response.status_code == 200
-    assert b"30 days" in response.data
+    assert b"it is published" in response.data
     test_client.get("/logout", follow_redirects=True)
 
 
-def test_delete_dataset_success_within_window(test_client):
+def test_delete_dataset_success_for_a_draft(test_client):
     _login(test_client)
     owned = MagicMock(user_id=_test_user_id(test_client))
     owned.is_deletable.return_value = True
@@ -1022,8 +1022,8 @@ def test_api_delete_dataset_forbidden_for_another_users_dataset(test_client):
     assert "own" in response.get_json()["error"]
 
 
-def test_api_delete_dataset_blocked_after_30_day_window(test_client):
-    # Owner, but past the 30-day deletion window: must not touch the service.
+def test_api_delete_dataset_blocked_once_published(test_client):
+    # Owner, but the dataset is published: must not touch the service (DL-2).
     token = _api_token(test_client, ["write_dataset"])
     owned = MagicMock(user_id=_test_user_id(test_client))
     owned.is_deletable.return_value = False
@@ -1038,10 +1038,10 @@ def test_api_delete_dataset_blocked_after_30_day_window(test_client):
 
     mock_delete.assert_not_called()
     assert response.status_code == 403
-    assert "30 days" in response.get_json()["error"]
+    assert "published" in response.get_json()["error"]
 
 
-def test_api_delete_dataset_success_within_window(test_client):
+def test_api_delete_dataset_success_for_a_draft(test_client):
     token = _api_token(test_client, ["write_dataset"])
     owned = MagicMock(user_id=_test_user_id(test_client))
     owned.is_deletable.return_value = True

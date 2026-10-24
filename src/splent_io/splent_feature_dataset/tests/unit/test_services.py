@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 import pytz
 
-from splent_io.splent_feature_dataset.models import DataSet
+from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
 from splent_io.splent_feature_dataset.routes import _generate_bibtex
 from splent_io.splent_feature_dataset.services import (
     AUTHOR_FIELD_MAX_LENGTH,
@@ -86,15 +86,20 @@ def test_bibtex_hides_the_authors_of_an_anonymous_dataset():
     assert "author =" not in _generate_bibtex(_fake_dataset(anonymous=True))
 
 
-def test_a_dataset_can_only_be_deleted_inside_its_window():
-    recent = DataSet(created_at=datetime.now(pytz.utc) - timedelta(days=1))
-    old = DataSet(
-        created_at=datetime.now(pytz.utc)
-        - timedelta(days=DataSet.DELETE_WINDOW_DAYS + 1)
+def test_a_draft_can_be_deleted_whatever_its_age_and_a_published_dataset_never():
+    # Published datasets could be deleted within 30 days, which left their
+    # DOI leading nowhere (DL-2); drafts had the same window for no reason.
+    old_draft = DataSet(
+        created_at=datetime.now(pytz.utc) - timedelta(days=400),
+        ds_meta_data=DSMetaData(title="t", description="d", dataset_doi=None),
+    )
+    new_published = DataSet(
+        created_at=datetime.now(pytz.utc) - timedelta(days=1),
+        ds_meta_data=DSMetaData(title="t", description="d", dataset_doi="10.1/x"),
     )
 
-    assert recent.is_deletable()
-    assert not old.is_deletable()
+    assert old_draft.is_deletable()
+    assert not new_published.is_deletable()
 
 
 def test_the_public_doi_url_outside_a_request_comes_from_the_environment(monkeypatch):

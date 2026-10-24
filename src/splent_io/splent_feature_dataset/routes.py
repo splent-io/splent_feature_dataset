@@ -356,7 +356,8 @@ def dataset_qr_by_id(dataset_id):
 @dataset_bp.route("/doi/<path:doi>/qr/", methods=["GET"])
 def dataset_qr_by_doi(doi):
     ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    if not ds_meta_data:
+    # Metadata a deletion left behind answers for no dataset (DL-2).
+    if not ds_meta_data or not ds_meta_data.dataset:
         abort(404, description="Dataset not found for the given DOI.")
     fmt, download = _parse_qr_params()
     return _build_dataset_qr_response(ds_meta_data.dataset, fmt=fmt, download=download)
@@ -408,9 +409,10 @@ def subdomain_index(doi):
     if new_doi:
         return redirect(url_for("dataset.subdomain_index", doi=new_doi), code=302)
 
-    # Look up the dataset by DOI
+    # Look up the dataset by DOI. Metadata a deletion left behind, with no
+    # dataset any more, answered with a 500 (DL-2).
     ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    if not ds_meta_data:
+    if not ds_meta_data or not ds_meta_data.dataset:
         abort(404)
 
     dataset = ds_meta_data.dataset

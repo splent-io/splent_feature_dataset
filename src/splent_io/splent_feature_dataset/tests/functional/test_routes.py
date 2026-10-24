@@ -848,7 +848,9 @@ def test_my_datasets_buttons_carry_their_addresses(
 
     body = test_client.get("/datasets/list").data.decode()
 
-    assert f'data-delete-url="/dataset/delete/{published_id}"' in body
+    # A published dataset is never deleted (DL-2): its row's button is off.
+    assert f'data-delete-url="/dataset/delete/{published_id}"' not in body
+    assert "A published dataset cannot be deleted" in body
     assert f'data-delete-url="/dataset/delete/{local_id}"' in body
     assert f'data-retry-url="/datasets/retry-sync/{published_id}"' in body
     assert f'data-sync-url="/datasets/sync/{local_id}"' in body

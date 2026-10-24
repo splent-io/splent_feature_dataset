@@ -35,7 +35,7 @@ from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
-from splent_io.splent_feature_dataset.models import DataSet, PublicationType
+from splent_io.splent_feature_dataset.models import PublicationType
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
@@ -476,8 +476,12 @@ def sync_dataset(dataset_id):
 @dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])
 @login_required
 def delete_dataset(dataset_id):
-    """Delete a dataset (draft or synchronized) that belongs to the current user,
-    while it is still within its 30-day deletion window."""
+    """Delete a draft that belongs to the current user.
+
+    A published dataset is never deleted: its DOI resolves to this hub for
+    good, and the deletion left a DOI pointing at nothing (DL-2). Withdrawing
+    one, with a tombstone at its DOI, comes with the dataset lifecycle (F5).
+    """
     dataset = dataset_service.get_or_404(dataset_id)
 
     if dataset.user_id != current_user.id:
@@ -485,8 +489,8 @@ def delete_dataset(dataset_id):
 
     if not dataset.is_deletable():
         flash(
-            f"This dataset can no longer be deleted: datasets can only be removed "
-            f"within {DataSet.DELETE_WINDOW_DAYS} days of creation.",
+            "This dataset cannot be deleted: it is published, and its DOI "
+            "has to keep leading to it.",
             "danger",
         )
         return redirect(url_for("dataset.list_dataset"))

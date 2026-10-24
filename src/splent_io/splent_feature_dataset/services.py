@@ -1750,8 +1750,13 @@ class DataSetService(BaseService):
             ).delete(synchronize_session=False)
 
             # Feature models and hubfiles go with it (their features declare
-            # those backrefs with delete cascades).
+            # those backrefs with delete cascades), and so does its metadata,
+            # authors and all: left behind, it answered DOI lookups for a
+            # dataset that no longer existed (DL-2).
+            meta = dataset.ds_meta_data
             db.session.delete(dataset)
+            if meta is not None:
+                db.session.delete(meta)
             db.session.commit()
             current_app.logger.info(f"Dataset {dataset_id} deleted successfully")
 

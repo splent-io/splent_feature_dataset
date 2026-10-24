@@ -19,7 +19,7 @@
 {% else %}
 {#- A disabled button sends no events, so the tooltip goes on a wrapper. -#}
 <span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip"
-      title="Datasets can only be deleted within {{ dataset.DELETE_WINDOW_DAYS }} days of creation">
+      title="A published dataset cannot be deleted: its DOI has to keep leading to it">
     <button type="button" class="btn btn-sm btn-outline-danger dataset-icon-btn" disabled aria-label="Delete dataset">
         {{ icon('trash-2', size=16) }}
     </button>

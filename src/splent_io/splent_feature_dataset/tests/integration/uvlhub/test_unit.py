@@ -10,7 +10,7 @@ import pytest
 import pytz
 from werkzeug.datastructures import MultiDict
 
-from splent_io.splent_feature_dataset.models import DataSet
+from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataValidationError,
     DataSetService,
@@ -43,7 +43,11 @@ def test_current_dataset_type_is_anonymous_when_flagged():
     assert DataSetService._current_dataset_type(ds) == "zenodo_anonymous"
 
 
-# --- Dataset deletion window (is_deletable / can_be_deleted_by) -----------
+# --- Who may delete a dataset (is_deletable / can_be_deleted_by) ----------
+#
+# A draft can be deleted whatever its age, a published dataset never: there
+# was a 30-day window for both, which left the DOI of a deleted published
+# dataset leading nowhere (DL-2).
 
 
 def test_is_deletable_true_within_window():
@@ -52,10 +56,17 @@ def test_is_deletable_true_within_window():
     assert dataset.is_deletable() is True
 
 
-def test_is_deletable_false_after_window():
+def test_is_deletable_false_once_published():
+    dataset = DataSet()
+    dataset.created_at = datetime.now(pytz.utc) - timedelta(days=5)
+    dataset.ds_meta_data = DSMetaData(title="t", description="d", dataset_doi="10.1/x")
+    assert dataset.is_deletable() is False
+
+
+def test_is_deletable_true_for_an_old_draft():
     dataset = DataSet()
     dataset.created_at = datetime.now(pytz.utc) - timedelta(days=45)
-    assert dataset.is_deletable() is False
+    assert dataset.is_deletable() is True
 
 
 def test_is_deletable_handles_naive_datetime():
@@ -82,10 +93,11 @@ def test_can_be_deleted_by_rejects_non_owner():
     assert dataset.can_be_deleted_by(other_user) is False
 
 
-def test_can_be_deleted_by_rejects_owner_after_window():
+def test_can_be_deleted_by_rejects_owner_once_published():
     dataset = DataSet()
     dataset.user_id = 1
-    dataset.created_at = datetime.now(pytz.utc) - timedelta(days=45)
+    dataset.created_at = datetime.now(pytz.utc) - timedelta(days=5)
+    dataset.ds_meta_data = DSMetaData(title="t", description="d", dataset_doi="10.1/x")
     owner = SimpleNamespace(id=1, is_authenticated=True)
     assert dataset.can_be_deleted_by(owner) is False
 
