@@ -118,6 +118,9 @@ def test_a_withdrawn_dataset_leaves_a_tombstone_at_its_doi(
 
     with test_client.application.app_context():
         dataset = make_dataset(make_user())
+        # Deposition 42 at its provider: zenodo's page of it, on the Zenodo
+        # the hub uses, or zenodo.org's without zenodo installed.
+        record = dataset.record_url()
         service = DataSetService()
         assert hasattr(service, "withdraw"), "there is no way to withdraw a dataset"
         service.withdraw(dataset, reason="Requested by its authors")
@@ -130,7 +133,7 @@ def test_a_withdrawn_dataset_leaves_a_tombstone_at_its_doi(
     assert "Requested by its authors" in body
     assert "Ada Lovelace" in body  # the citation
     assert "https://doi.org/10.1234/test1" in body
-    assert "https://zenodo.org/record/42" in body
+    assert record.endswith("/42") and record in body
     assert 'rel="cite-as"' in response.headers["Link"]
 
 

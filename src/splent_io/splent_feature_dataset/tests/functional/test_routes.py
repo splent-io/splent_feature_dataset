@@ -28,7 +28,13 @@ def _setup(test_client, make_user, make_dataset, **kwargs):
 
 
 def test_doi_page_shows_the_dataset(test_client, make_user, make_dataset):
-    _setup(test_client, make_user, make_dataset)
+    from splent_io.splent_feature_dataset.models import DataSet
+
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+    with test_client.application.app_context():
+        # Deposition 42 at its provider: zenodo's page of it, on the Zenodo
+        # the hub uses, or zenodo.org's without zenodo installed.
+        record = DataSet.query.get(dataset_id).record_url()
 
     response = test_client.get("/doi/10.1234/test1/")
 
@@ -39,7 +45,7 @@ def test_doi_page_shows_the_dataset(test_client, make_user, make_dataset):
     assert "Journal Article" in body
     assert "10.1234/test1" in body
     assert 'id="dataset-export-bibtex"' in body
-    assert "https://zenodo.org/record/42" in body
+    assert record.endswith("/42") and record in body
     assert "Accept" in response.headers["Vary"]
     assert "cite-as" in response.headers["Link"]
     assert "view_cookie=" in response.headers["Set-Cookie"]
