@@ -16,6 +16,10 @@ from splent_io.splent_feature_dataset.access import (
     DatasetAccessPolicy,
 )
 from splent_io.splent_feature_dataset.downloads import download_formats
+from splent_io.splent_feature_dataset.publication import (
+    DepositionProvider,
+    register_deposition_provider,
+)
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -24,6 +28,10 @@ from splent_io.splent_feature_dataset.services import (
     DSMetaDataService,
     DSViewRecordService,
 )
+
+# What a publication provider (zenodo, local_publication) implements and
+# registers itself with, from its init_feature (publication.py).
+__all__ = ["DepositionProvider", "register_deposition_provider"]
 
 logger = logging.getLogger(__name__)
 

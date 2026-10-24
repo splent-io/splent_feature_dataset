@@ -59,11 +59,14 @@ function initializeNewVersion() {
     input.addEventListener('change', async () => {
         const file = input.files[0];
         if (!file) return;
-        say(message, 'Publishing a new version on Zenodo… this can take a moment.', 'muted');
+        say(message, 'Publishing a new version… this can take a moment.', 'muted');
         try {
             const { ok, result } = await post(input.dataset.versionUrl, file);
             if (ok) {
-                say(message, `Version ${result.version} published (DOI ${result.doi}). Opening it…`, 'success');
+                // Published with its DOI or the hub's own identifier, or still
+                // being published when the page stopped waiting (202).
+                const minted = result.doi ? `DOI ${result.doi}` : result.pid ? `ID ${result.pid}` : null;
+                say(message, minted ? `Version ${result.version} published (${minted}). Opening it…` : `${result.message} Opening it…`, 'success');
                 setTimeout(() => { window.location.href = `${input.dataset.editUrlPrefix}${result.dataset_id}`; }, 1300);
             } else {
                 say(message, result.message || 'Failed to publish new version', 'danger');

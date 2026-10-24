@@ -1,15 +1,24 @@
 """CLI commands contributed by splent_feature_dataset: the operator's side
-of withdrawing a published dataset (DL-2).
+of withdrawing a published dataset (DL-2), and of the publications that did
+not end (PB-3).
 
 Exposed under the ``feature:dataset`` group::
 
     splent feature:dataset withdraw 42 --reason "Requested by its authors"
     splent feature:dataset withdraw 42 --code copyright --reason "..."
     splent feature:dataset purge 42
+    splent feature:dataset publication-reconcile [--dry-run]
 
 A published dataset is never deleted: its DOI is permanent at the
 publisher. withdraw takes it down and leaves its tombstone at the DOI;
 purge then takes away the files of a withdrawn one, and refuses any other.
+
+publication-reconcile is what a product runs periodically, from cron or a
+scheduler (every quarter of an hour is plenty): it completes the
+publications whose record was minted without the hub learning it, lets go
+of the drafts of those that stopped before, keeps the concept DOIs not yet
+known, sends the metadata changes that waited, and lists what it could not
+settle. It exits 1 when something is left, so a scheduler can say so.
 """
 
 import click
@@ -96,4 +105,48 @@ def purge(dataset_id, yes):
     click.echo(click.style(f"✅ Dataset {dataset_id} purged.", fg="green"))
 
 
-cli_commands = [withdraw, purge]
+RECONCILED = (
+    ("completed", "published after all, its identifier kept now"),
+    ("released", "its draft at the provider let go of, to be tried again"),
+    ("concept", "its concept DOI kept"),
+    ("synced", "its metadata changes sent"),
+)
+
+
+@click.command("publication-reconcile")
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Ask the providers and say what would change, changing nothing.",
+)
+def publication_reconcile(dry_run):
+    """Settle the publications that did not end, and list what is left."""
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
+
+    report = PublishDataset().reconcile(dry_run=dry_run)
+    for key, what in RECONCILED:
+        for entry in report[key]:
+            click.echo(
+                f"{'would be ' if dry_run else ''}{key}: dataset {entry['dataset_id']} "
+                f"({entry['provider']}, record {entry['record_id']}): {what}"
+                + (f" ({entry['reason']})" if entry.get("reason") else "")
+            )
+    for entry in report["stuck"]:
+        click.echo(
+            click.style(
+                f"stuck: dataset {entry['dataset_id']}, {entry['status']} "
+                f"({entry['provider']}, record {entry['record_id']}): "
+                f"{entry.get('reason', '')}",
+                fg="yellow",
+            )
+        )
+    settled = sum(len(report[key]) for key, _ in RECONCILED)
+    click.echo(
+        f"{settled} settled{' (dry run)' if dry_run else ''}, "
+        f"{len(report['stuck'])} stuck."
+    )
+    if report["stuck"]:
+        raise SystemExit(1)
+
+
+cli_commands = [withdraw, purge, publication_reconcile]

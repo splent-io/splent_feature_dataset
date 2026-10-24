@@ -11,6 +11,14 @@ its data catalog: DATASET_PUBLISHER_NAME and DATASET_CATALOG_URL, read by
 site_publisher() (see config.py for their defaults), and the same license,
 DATASET_LICENSE, read by dataset_license().
 
+The record a publication provider deposits comes from here too
+(deposit_for): the same authors, keywords, license and related article as
+the DataCite record the landing serves, so the two cannot drift (PB-6).
+
+A dataset is identified by its DOI, or by the identifier its provider
+minted when it is not a DOI (local_publication's): that one has no
+doi.org address, and its landing is the one the provider names.
+
 What format a dataset's files are in is the file types' to say: the feature
 that knows a type registers its media type, and the specification its files
 conform to, with register_format (uvl registers the UVL model's). A file of a
@@ -20,12 +28,21 @@ type nobody registered is application/octet-stream and conforms to nothing.
 from __future__ import annotations
 
 import os
+import re
 from typing import NamedTuple
 from urllib.parse import quote, urlsplit
 
 from flask import current_app, has_app_context, has_request_context, request
 
 from splent_io.splent_feature_dataset.models import public_authors
+from splent_io.splent_feature_dataset.publication import (
+    DOI,
+    Creator,
+    Deposit,
+    RelatedIdentifier,
+    provider_label,
+    provider_of,
+)
 
 
 class License(NamedTuple):
@@ -168,29 +185,105 @@ def _zenodo_url(deposition_id):
     return f"https://zenodo.org/record/{deposition_id}" if deposition_id else None
 
 
+def normalized_keywords(tags) -> list[str]:
+    """The tags of a dataset as every record names them: trimmed, without
+    blanks, and each once whatever its case, in the order they were
+    written. ``tags`` is the comma separated column, or a list."""
+    if isinstance(tags, str) or tags is None:
+        tags = (tags or "").split(",")
+    keywords, seen = [], set()
+    for tag in tags:
+        keyword = " ".join(str(tag).split())
+        if keyword and keyword.casefold() not in seen:
+            seen.add(keyword.casefold())
+            keywords.append(keyword)
+    return keywords
+
+
 def _keywords(dataset):
-    tags = dataset.ds_meta_data.tags
-    if not tags:
-        return []
-    return [t.strip() for t in tags.split(",") if t.strip()]
+    return normalized_keywords(dataset.ds_meta_data.tags)
+
+
+#: A DOI, bare or inside an address such as https://doi.org/10.1234/abcd.
+DOI_PATTERN = re.compile(r"10\.\d{4,9}/[^\s\"<>]*[^\s\"<>.,;:)]")
+
+
+def article_identifier(meta) -> tuple[str, str] | None:
+    """The article a dataset supplements, read from its publication DOI
+    field, as (identifier, scheme): its DOI when one can be read in it,
+    else the field when it is an http or https address, else None. A
+    record names nothing it cannot read: a provider refuses the whole
+    record over an identifier it does not understand."""
+    raw = (getattr(meta, "publication_doi", None) or "").strip()
+    match = DOI_PATTERN.search(raw)
+    if match:
+        return match.group(0), DOI
+    if raw.lower().startswith(("http://", "https://")):
+        return raw, "url"
+    return None
+
+
+def dataset_pid(dataset) -> tuple[str | None, str | None]:
+    """(identifier, scheme) of a published dataset: its DOI, or what its
+    provider minted (DataSet.pid). (None, None) for a draft."""
+    doi = dataset.ds_meta_data.dataset_doi
+    if doi:
+        return doi, DOI
+    pid = getattr(dataset, "pid", None)
+    if pid:
+        return pid, getattr(dataset, "pid_scheme", None)
+    return None, None
+
+
+def provider_landing(dataset) -> str | None:
+    """Where the record of a dataset that has no DOI is read, as its
+    provider says (local_publication's /records/<pid>/), or None."""
+    pid, scheme = dataset_pid(dataset)
+    if not pid or scheme == DOI:
+        return None
+    provider = provider_of(dataset)
+    return provider.landing_url(pid) if provider is not None else None
+
+
+def record_url(dataset) -> str | None:
+    """The page of the dataset's record at its provider (Zenodo's record),
+    or None for a provider without one. A dataset whose provider the
+    product no longer installs, or from before the providers, with a
+    Zenodo deposition, gets zenodo.org's address, as it always had."""
+    record_id = getattr(dataset, "publisher_record_id", None)
+    provider = provider_of(dataset)
+    if provider is not None and record_id:
+        return provider.record_url(str(record_id))
+    return _zenodo_url(dataset.ds_meta_data.deposition_id)
+
+
+def _version(dataset) -> str:
+    return str(getattr(dataset, "dataset_version", None) or 1)
 
 
 def _landing_url(dataset, host_url):
     doi = dataset.ds_meta_data.dataset_doi
     if not doi:
-        return host_url.rstrip("/")
+        return provider_landing(dataset) or host_url.rstrip("/")
     return f"{host_url.rstrip('/')}/doi/{doi}/"
 
 
 def _distributions(dataset, host_url):
+    """Each file and where to get it: under the DOI, or hubfile's raw
+    address for a dataset whose identifier is not one."""
     base = host_url.rstrip("/")
     doi = dataset.ds_meta_data.dataset_doi or ""
     out = []
     for f in dataset.files():
+        name = quote(f.name, safe="")
         out.append(
             {
                 "name": f.name,
-                "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
+                "url": (
+                    f"{base}/doi/{doi}/files/raw/{name}"
+                    if doi
+                    else f"{base}/hubfiles/raw/{f.id}/{name}"
+                ),
                 "size": int(f.size) if f.size is not None else 0,
                 "media_type": file_format(f).media_type,
             }
@@ -237,7 +330,8 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
     doi = meta.dataset_doi
     doi_url = _doi_url(doi)
     landing = _landing_url(dataset, host_url)
-    zenodo = _zenodo_url(meta.deposition_id)
+    zenodo = record_url(dataset)
+    pid, scheme = dataset_pid(dataset)
 
     identifiers = []
     if doi:
@@ -249,12 +343,24 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
                 "url": doi_url,
             }
         )
+    elif pid:
+        # The hub's own identifier: it resolves at the landing, not at
+        # doi.org.
+        identifiers.append(
+            {
+                "@type": "PropertyValue",
+                "propertyID": scheme,
+                "value": pid,
+                "url": landing,
+            }
+        )
     if zenodo:
         identifiers.append(
             {
                 "@type": "PropertyValue",
-                "propertyID": "Zenodo",
-                "value": str(meta.deposition_id),
+                "propertyID": provider_label(getattr(dataset, "provider", None))
+                or "Zenodo",
+                "value": str(dataset.publisher_record_id or meta.deposition_id),
                 "url": zenodo,
             }
         )
@@ -300,7 +406,7 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
         "conditionsOfAccess": "Open Access",
         "accessMode": "textual",
         "accessModeSufficient": ["textual"],
-        "version": "1.0",
+        "version": _version(dataset),
         "encodingFormat": _one_or_all(_media_types(dataset)),
         "sameAs": same_as,
         "includedInDataCatalog": _organization(publisher, "DataCatalog"),
@@ -350,13 +456,19 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
         ("DCTERMS.created", date),
         ("DCTERMS.modified", date),
     ]
+    landing = provider_landing(dataset)
+    source = record_url(dataset)
     if doi:
         base.append(("DC.identifier", f"doi:{doi}"))
         base.append(("DCTERMS.identifier", f"doi:{doi}"))
         base.append(("DC.identifier.URI", doi_url))
-    if meta.deposition_id:
-        base.append(("DC.source", _zenodo_url(meta.deposition_id)))
-        base.append(("DCTERMS.source", _zenodo_url(meta.deposition_id)))
+    elif landing:
+        base.append(("DC.identifier", landing))
+        base.append(("DCTERMS.identifier", landing))
+        base.append(("DC.identifier.URI", landing))
+    if source:
+        base.append(("DC.source", source))
+        base.append(("DCTERMS.source", source))
     if meta.publication_doi:
         base.append(("DCTERMS.isReferencedBy", _doi_url(meta.publication_doi)))
     for specification in _specifications(dataset):
@@ -404,13 +516,13 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
                 }
             ]
         creators.append(c)
-    if not creators and meta.dataset_anonymous:
+    if not creators:
         # DataCite asks for a creator, and an anonymous record names nobody:
         # the same "Anonymous" the deposit at the publisher carries.
         creators = [{"name": "Anonymous"}]
     attrs = {
         "doi": meta.dataset_doi,
-        "url": _doi_url(meta.dataset_doi),
+        "url": _doi_url(meta.dataset_doi) or provider_landing(dataset),
         "titles": [{"title": meta.title, "lang": "en"}],
         "creators": creators,
         "publisher": publisher.name,
@@ -439,31 +551,111 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
         ],
         "language": "en",
         "formats": _media_types(dataset),
-        "version": "1.0",
+        "version": _version(dataset),
         "dates": [{"date": _date(dataset), "dateType": "Issued"}]
         if _date(dataset)
         else [],
     }
     relations = []
-    if meta.deposition_id:
+    source = record_url(dataset)
+    if source:
         relations.append(
             {
-                "relatedIdentifier": str(meta.deposition_id),
+                "relatedIdentifier": source,
                 "relatedIdentifierType": "URL",
                 "relationType": "IsIdenticalTo",
             }
         )
-    if meta.publication_doi:
+    article = article_identifier(meta)
+    if article:
         relations.append(
             {
-                "relatedIdentifier": meta.publication_doi,
-                "relatedIdentifierType": "DOI",
+                "relatedIdentifier": article[0],
+                "relatedIdentifierType": "DOI" if article[1] == DOI else "URL",
                 "relationType": "IsSupplementTo",
             }
         )
     if relations:
         attrs["relatedIdentifiers"] = relations
     return {"data": {"type": "dois", "id": meta.dataset_doi or "", "attributes": attrs}}
+
+
+def _anonymous(dataset) -> bool:
+    """Whether ``dataset`` names nobody, read from the dataset itself: its
+    visibility, or the flag of its metadata."""
+    is_anonymous = getattr(dataset, "is_anonymous", None)
+    if callable(is_anonymous) and is_anonymous() is True:
+        return True
+    return getattr(dataset.ds_meta_data, "dataset_anonymous", False) is True
+
+
+def provenance_note(dataset) -> str | None:
+    """Say, on the record itself, who published it through the API.
+
+    Author credit sent by an API client is a claim about somebody else, and
+    a published record is permanent. Without this the record carries a
+    name and possibly an ORCID with no indication of where the attribution
+    came from, so it can be neither traced nor contested. Web uploads are
+    attributed to the account that filled the form, and get no note. Only
+    the account id is published: it identifies the publisher for the hub's
+    staff without putting an email address on a public page. The hub is
+    named by SITE_NAME, and without one it is "the hub". An anonymous
+    record gets none: the account id would undo the anonymity.
+    """
+    publisher_id = getattr(dataset.ds_meta_data, "api_publisher_user_id", None)
+    if not isinstance(publisher_id, int) or _anonymous(dataset):
+        return None
+    site = (
+        str(current_app.config.get("SITE_NAME") or "").strip()
+        if has_app_context()
+        else ""
+    )
+    if not site:
+        return (
+            f"Published through the hub's API by account {publisher_id}. "
+            "The author credit on this record was supplied by that client "
+            "and is not verified by the hub."
+        )
+    return (
+        f"Published through the {site} API by {site} account {publisher_id}. "
+        "The author credit on this record was supplied by that client and "
+        f"is not verified by {site}."
+    )
+
+
+def deposit_for(dataset) -> Deposit:
+    """What a publication provider deposits for ``dataset`` (PB-6).
+
+    The DataCite record above, field by field: the public authors, or a
+    single "Anonymous" when there are none to name; the tags, normalized;
+    the license of the hub; the article the dataset supplements, when its
+    identifier can be read. A dataset is a dataset, whatever the article
+    is: the publication type describes the article, not the record.
+    """
+    meta = dataset.ds_meta_data
+    anonymous = _anonymous(dataset)
+    creators = tuple(
+        Creator(a.name, a.affiliation or "", a.orcid or "")
+        for a in public_authors(dataset)
+    )
+    article = article_identifier(meta)
+    return Deposit(
+        title=meta.title,
+        description=meta.description or "",
+        creators=creators or (Creator("Anonymous"),),
+        keywords=tuple(normalized_keywords(meta.tags)),
+        license=dataset_license().spdx,
+        resource_type="dataset",
+        related=(
+            (RelatedIdentifier(article[0], "IsSupplementTo", article[1]),)
+            if article
+            else ()
+        ),
+        version=_version(dataset),
+        anonymous=anonymous,
+        notes=None if anonymous else provenance_note(dataset),
+        dataset_id=getattr(dataset, "id", None),
+    )
 
 
 def build_turtle(dataset, host_url, publisher: Publisher | None = None):
@@ -473,7 +665,8 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
     doi_url = _doi_url(meta.dataset_doi)
     landing = _landing_url(dataset, host_url)
     subject_iri = doi_url or landing
-    zenodo = _zenodo_url(meta.deposition_id)
+    zenodo = record_url(dataset)
+    pid, _ = dataset_pid(dataset)
     date = _date(dataset)
     license = dataset_license()
 
@@ -527,8 +720,8 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
                 f"    dcterms:conformsTo <{specification}> ;",
             )
         ),
-        '    schema:version "1.0" ;',
-        f'    dcterms:identifier "{esc(meta.dataset_doi or "")}" ;',
+        f'    schema:version "{_version(dataset)}" ;',
+        f'    dcterms:identifier "{esc(pid or "")}" ;',
     ]
     if date:
         lines.append(f'    schema:datePublished "{date}"^^xsd:date ;')

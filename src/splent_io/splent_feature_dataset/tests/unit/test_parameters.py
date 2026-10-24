@@ -1,8 +1,10 @@
 """dataset's parameters, as product:validate and the framework read them:
 the keys uvlhub sets (DATASET_PUBLISHER_NAME, DATASET_CATALOG_URL,
-DATASET_QR_LOGO) and the ones 01 §5.5 keeps (DATASET_LICENSE,
-DATASET_HOME_ORDER). The import by URL went to the uvl feature with its
-DATASET_IMPORT_* keys, and DL-2 took the deletion window away."""
+DATASET_QR_LOGO), the ones 01 §5.5 keeps (DATASET_LICENSE,
+DATASET_HOME_ORDER) and those of the publication (H6: the provider, the
+wait of D5, the publications under way at once, the deposit's content). The
+import by URL went to the uvl feature with its DATASET_IMPORT_* keys, and
+DL-2 took the deletion window away."""
 
 import tomllib
 from pathlib import Path
@@ -34,9 +36,31 @@ def test_every_key_has_a_schema_that_reads(declared):
         "DATASET_QR_LOGO",
         "DATASET_LICENSE",
         "DATASET_HOME_ORDER",
+        "DATASET_PUBLICATION_PROVIDER",
+        "DATASET_PUBLISH_WAIT",
+        "DATASET_PUBLISH_MAX_IN_FLIGHT",
+        "DATASET_DEPOSIT_CONTENT",
     }
     for param in declared.params.values():
         param.convert(param.default)
+
+
+def test_the_publication_waits_a_bounded_time_that_the_deployment_sets(declared):
+    """D5 (a): v1 waits for the record, at most this, and the deployment
+    decides it, since it depends on its worker's and proxy's timeouts."""
+    wait = declared.get("DATASET_PUBLISH_WAIT")
+
+    assert (wait.type, wait.bind, wait.default) == ("int", "deploy", 100)
+    assert wait.convert("0") == 0
+    with pytest.raises(ParamError):
+        wait.convert("-1")
+
+
+def test_the_deposit_carries_the_sources_unless_the_product_says(declared):
+    content = declared.get("DATASET_DEPOSIT_CONTENT")
+
+    assert content.default == "sources"
+    assert set(content.choices) == {"sources", "sources_and_derived"}
 
 
 def test_uvlhubs_values_pass(declared):
@@ -54,6 +78,9 @@ def test_uvlhubs_values_pass(declared):
         ("DATASET_QR_LOGO", "media/logo.svg"),
         ("DATASET_LICENSE", "GPL-3.0"),
         ("DATASET_HOME_ORDER", "oldest"),
+        ("DATASET_PUBLICATION_PROVIDER", "Zenodo"),
+        ("DATASET_PUBLISH_MAX_IN_FLIGHT", "-2"),
+        ("DATASET_DEPOSIT_CONTENT", "everything"),
     ],
 )
 def test_a_value_the_schema_refuses(declared, key, value):

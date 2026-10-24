@@ -20,6 +20,24 @@ DEFAULT_LICENSE = "CC-BY-4.0"
 #: How the home page orders its top datasets (hooks.home_datasets).
 DEFAULT_HOME_ORDER = "newest"
 
+#: Seconds a request that publishes waits for the record (publishing.py).
+DEFAULT_PUBLISH_WAIT = 100
+
+#: Publications of one account under way at once, at most.
+DEFAULT_PUBLISH_MAX_IN_FLIGHT = 3
+
+#: What a deposit carries: the dataset's files alone.
+DEFAULT_DEPOSIT_CONTENT = "sources"
+
+
+def _whole(raw, default: int) -> int:
+    """A whole number from zero up, or the default when it is not one."""
+    try:
+        value = int(raw or default)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
 
 def inject_config(app):
     app.config.update(
@@ -45,5 +63,24 @@ def inject_config(app):
             # hold the most files, or the best rated (with rating).
             "DATASET_HOME_ORDER": os.getenv("DATASET_HOME_ORDER", "")
             or DEFAULT_HOME_ORDER,
+            # The provider a publication goes through when it names none and
+            # the product installs several (publication.py). Empty: the only
+            # one installed.
+            "DATASET_PUBLICATION_PROVIDER": os.getenv(
+                "DATASET_PUBLICATION_PROVIDER", ""
+            ),
+            # Seconds a request that publishes (the web's, API v1's) waits
+            # for the record before it answers that it is still under way.
+            "DATASET_PUBLISH_WAIT": _whole(
+                os.getenv("DATASET_PUBLISH_WAIT"), DEFAULT_PUBLISH_WAIT
+            ),
+            # Publications of one account under way at once; 0 for no limit.
+            "DATASET_PUBLISH_MAX_IN_FLIGHT": _whole(
+                os.getenv("DATASET_PUBLISH_MAX_IN_FLIGHT"),
+                DEFAULT_PUBLISH_MAX_IN_FLIGHT,
+            ),
+            # What a deposit carries: sources, or sources_and_derived.
+            "DATASET_DEPOSIT_CONTENT": os.getenv("DATASET_DEPOSIT_CONTENT", "")
+            or DEFAULT_DEPOSIT_CONTENT,
         }
     )

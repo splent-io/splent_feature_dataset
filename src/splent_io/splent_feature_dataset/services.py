@@ -3,7 +3,6 @@ import logging
 import os
 import re
 import shutil
-import sys
 import unicodedata
 import uuid
 import zipfile
@@ -11,7 +10,6 @@ from datetime import datetime
 from typing import List, Optional
 from urllib import error as urllib_error
 from urllib import request as urllib_request
-from zipfile import ZipFile
 
 import pytz
 from flask import current_app, has_request_context, request, url_for
@@ -30,7 +28,7 @@ from splent_io.splent_feature_dataset.errors import (  # noqa: F401 - named here
     DatasetOwnershipError,
     DatasetStateError,
 )
-from splent_io.splent_feature_dataset.fair_metadata import site_publisher
+from splent_io.splent_feature_dataset.fair_metadata import deposit_for, site_publisher
 from splent_io.splent_feature_dataset.lifecycle import DatasetLifecycle
 from splent_io.splent_feature_dataset.models import (
     DataSet,
@@ -62,8 +60,13 @@ from splent_io.splent_feature_dataset.signals import (
     dataset_withdrawn,
     dataset_deleted,
     dataset_downloaded,
-    dataset_published,
     dataset_viewed,
+)
+from splent_io.splent_feature_dataset.publication import (
+    ProviderError,
+    ProviderUnavailable,
+    PublicationFailed,
+    provider_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -112,11 +115,12 @@ def profile_author(profile) -> Optional[dict]:
 
 # ── The features stacked on top ──────────────────────────────────────────────
 #
-# Uploading files takes hubfile (and a file type, uvl's), publishing takes
-# zenodo, crediting an ORCID takes orcid, and the transfer notices take mail.
-# All of them sit above this feature, so it reaches them through the service
-# locator and never imports them: the lookups are soft (inside try), the
-# feature works with whatever is installed, and the dependency stays one-way.
+# Uploading files takes hubfile (and a file type, uvl's), publishing takes a
+# provider (zenodo, local_publication: publication.py), crediting an ORCID
+# takes orcid, and the transfer notices take mail. All of them sit above this
+# feature, so it reaches them through the service locator and never imports
+# them: the lookups are soft (inside try), the feature works with whatever is
+# installed, and the dependency stays one-way.
 
 
 def _optional(name: str):
@@ -136,24 +140,6 @@ def _required(name: str):
             f"This product cannot do that: {name} is not installed."
         )
     return service
-
-
-def _zenodo_unavailable_errors() -> tuple:
-    """zenodo's 'unavailable' exception, caught without importing it.
-
-    The registered service names it. Without an app context (a caller that
-    hands in its own zenodo_service) the service locator cannot answer, and
-    the class is taken from the zenodo module if something already loaded it.
-    """
-    try:
-        zenodo = _optional("ZenodoService")
-    except RuntimeError:
-        zenodo = None
-    error = getattr(zenodo, "UnavailableError", None)
-    if error is None:
-        module = sys.modules.get("splent_io.splent_feature_zenodo.services")
-        error = getattr(module, "ZenodoUnavailableError", None)
-    return (error,) if error else ()
 
 
 def _files():
@@ -237,6 +223,15 @@ class DataSetService(BaseService):
         none of them reads through to a dataset that is not there (DL-2)."""
         meta = self.dsmetadata_repository.filter_by_doi(doi)
         return meta.dataset if meta is not None else None
+
+    def find_by_pid(self, pid: str, scheme: str) -> Optional[DataSet]:
+        """The dataset published under ``pid`` of ``scheme`` (F5-3), or
+        None: what a provider of identifiers of the hub's own looks its
+        landing up by (local_publication's /records/<pid>/). A DOI is
+        looked up by find_by_doi."""
+        if not pid:
+            return None
+        return DataSet.query.filter_by(pid=pid, pid_scheme=scheme).first()
 
     """
         Synchronised dataset
@@ -757,7 +752,7 @@ class DataSetService(BaseService):
         meta = dataset.ds_meta_data
         if meta.dataset_anonymous:
             return "zenodo_anonymous"
-        if meta.dataset_doi:
+        if dataset.is_synchronized():
             return "zenodo"
         return "draft"
 
@@ -812,16 +807,31 @@ class DataSetService(BaseService):
         return hubfile
 
     def create_new_version(
-        self, dataset: DataSet, file_storage, current_user, zenodo_service
+        self,
+        dataset: DataSet,
+        file_storage,
+        current_user,
+        zenodo_service=None,
+        wait=None,
+        asynchronous=False,
     ):
         """Publish a new version of a published dataset with a replaced file.
 
-        Uses Zenodo's newversion action so the new version gets its own DOI within
-        the same concept lineage, and records a new local dataset linked to the
-        previous one via dataset_origin_id. Drafts are replaced in place instead.
+        A new local dataset, linked to the one before by dataset_origin_id,
+        published by the provider of the lineage as a version of its record
+        (Zenodo's newversion: its own DOI, in the same concept). Drafts are
+        replaced in place instead. The publication is PublishDataset's, as
+        every publication is, and is waited for as ``wait`` and
+        ``asynchronous`` say (PublishDataset.request); answers the new
+        version, published, or still publishing when the wait ran out.
+        ``zenodo_service`` is ignored: the provider is the lineage's.
         """
-        meta = dataset.ds_meta_data
-        if not (meta.dataset_doi and meta.deposition_id):
+        from splent_io.splent_feature_dataset.publishing import (
+            FAILED,
+            PublishDataset,
+        )
+
+        if not (dataset.is_synchronized() and dataset.publisher_record_id):
             raise DatasetMetadataUpdateError(
                 "Only published datasets are versioned. Replace the file directly for drafts."
             )
@@ -832,94 +842,43 @@ class DataSetService(BaseService):
             )
         self._reject_if_superseded(dataset)
         # The file is staged as every file that comes in is, and one the hub
-        # does not take is refused there, before Zenodo is called.
+        # does not take is refused there, before the provider is called.
         if not (file_storage and file_storage.filename):
             raise DatasetMetadataValidationError("A file is required.")
+        publishing = PublishDataset()
+        # Refused before the clone exists: a provider that is not installed
+        # or not set up.
+        publishing.provider_for(dataset)
 
-        # The clone is committed before Zenodo is touched (the file ingest needs
-        # a real dataset id on disk), so every failure past this point has to
-        # remove it again. An abandoned clone would sit in the lineage forever,
-        # with no DOI, and the lineage endpoints would advertise it.
-        #
-        # Only up to the point of no return, though. publish_deposition mints a
-        # permanent public DOI that nobody can withdraw, so once it has been
-        # called the clone is the only local trace of a real Zenodo record and
-        # deleting it would strand that record forever.
+        # The clone is committed before the provider is touched (the file
+        # ingest needs a real dataset id), so a failure before anything was
+        # minted removes it again. An abandoned clone would sit in the
+        # lineage forever, with no identifier, and the lineage endpoints
+        # would advertise it. One the provider may have minted stays: it is
+        # the only local trace of that record.
         new_dataset = self._clone_as_new_version(dataset, current_user)
-        lifecycle = DatasetLifecycle()
-        published = False
-        new_deposition_id = None
         try:
             self._claim_sole_successor(dataset, new_dataset)
             self._attach_uvl_file(new_dataset, file_storage, current_user)
-            # Never a version with nothing in it: Zenodo is not called, and
-            # the clone goes (DL-4).
+            # Never a version with nothing in it: the provider is not
+            # called, and the clone goes (DL-4).
             if not new_dataset.files():
                 raise DatasetMetadataValidationError(
                     "The new version has no file: it could not be stored, so "
                     "nothing was published."
                 )
-            lifecycle.start_publication(new_dataset)
-            self.repository.session.commit()
-
-            new_deposition_id = zenodo_service.create_new_version_draft(
-                meta.deposition_id
+            outcome = publishing.request(
+                new_dataset, wait=wait, asynchronous=asynchronous
             )
-            zenodo_service.delete_all_deposition_files(new_deposition_id)
-            zip_path = self.zip_dataset(new_dataset)
-            try:
-                zenodo_service.upload_zip(new_dataset, new_deposition_id, zip_path)
-            finally:
-                if zip_path and os.path.exists(zip_path):
-                    shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
-
-            new_metadata = zenodo_service.build_metadata(
-                new_dataset,
-                anonymous=new_dataset.is_anonymous(),
-                version=new_dataset.dataset_version,
-            )
-            zenodo_service.update_draft_metadata(new_deposition_id, new_metadata)
-
-            # Committed before the irreversible call, not after it. The
-            # deposition id is the only handle that ties the local row to the
-            # Zenodo record, and everything between here and the DOI commit can
-            # fail. Writing it first means a crash at any point leaves a row
-            # that names the deposition, which is what makes reconciliation
-            # possible at all.
-            lifecycle.record_deposition(new_dataset, new_deposition_id)
-            self.repository.session.commit()
-
-            zenodo_service.publish_deposition(new_deposition_id)
-            published = True
-
-            new_doi = zenodo_service.get_doi(new_deposition_id)
-            if not new_doi:
-                raise DatasetMetadataUpdateError(
-                    "Zenodo did not return a DOI for the new version."
-                )
-
-            lifecycle.publication_succeeded(new_dataset, new_doi)
-            self.repository.session.commit()
         except Exception:
-            if published:
-                self._preserve_published_version(new_dataset, new_deposition_id)
-            else:
-                self._discard_unpublished_version(new_dataset)
+            self._discard_unpublished_version(new_dataset)
             raise
-
-        # Same lineage, same concept DOI. Zenodo returns it on the new version
-        # too; the previous version's value is the fallback when it does not.
-        # Deliberately after the commit above and deliberately non-fatal: the
-        # DOI is already minted and stored, so nothing here may turn a
-        # successful publication into an error for the client.
-        self.resolve_and_store_concept_doi(
-            new_dataset,
-            zenodo_service,
-            new_deposition_id,
-            fallback=dataset.get_concept_doi(),
-            propagate=True,
-        )
-        return new_dataset
+        if outcome.state == FAILED:
+            error = outcome.error or {}
+            if error.get("minted") is False:
+                self._discard_unpublished_version(new_dataset)
+            raise PublicationFailed(error)
+        return outcome.dataset
 
     @staticmethod
     def _reject_if_superseded(
@@ -975,53 +934,6 @@ class DataSetService(BaseService):
             f"(dataset {newest.id}). Create the new version from the newest one."
         )
 
-    def _preserve_published_version(
-        self, dataset: DataSet, deposition_id: Optional[int]
-    ) -> None:
-        """Keep a clone whose Zenodo deposition was already published.
-
-        The counterpart of _discard_unpublished_version, for the window between
-        publish_deposition and the DOI commit. A public DOI exists by now and
-        holds the user's files, so the local row must survive even though the
-        request is about to fail: it is the only thing that records which
-        deposition the record lives in. The row is left with its deposition id
-        and no DOI, which is exactly the shape an operator can reconcile.
-
-        Never raises, for the same reason as the discard path.
-        """
-        dataset_id = getattr(dataset, "id", None)
-        try:
-            self.repository.session.rollback()
-            fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
-            if fresh is not None and fresh.ds_meta_data:
-                if not fresh.ds_meta_data.deposition_id and deposition_id:
-                    # The pre-publication commit is expected to have stored
-                    # this already. Restore it if anything rolled it back,
-                    # because losing it is what makes the record
-                    # unreconcilable.
-                    DatasetLifecycle.record_deposition(fresh, deposition_id)
-                # Failed, with the deposition named: the state an operator
-                # reconciles from, and one nobody can publish twice.
-                DatasetLifecycle().publication_failed(fresh)
-                self.repository.session.commit()
-        except Exception as exc:  # noqa: BLE001 - the original failure matters more
-            self.repository.session.rollback()
-            logger.error(
-                "[VERSION] Could not record deposition %s on version %s: %s",
-                deposition_id,
-                dataset_id,
-                exc,
-            )
-
-        logger.error(
-            "[VERSION] Deposition %s was PUBLISHED at Zenodo but version %s could not be completed. "
-            "The DOI is permanent and the local row was kept on purpose so the two can be reconciled. "
-            "Do not delete dataset %s.",
-            deposition_id,
-            dataset_id,
-            dataset_id,
-        )
-
     def _discard_unpublished_version(self, dataset: DataSet) -> None:
         """Remove a version clone that never made it to Zenodo.
 
@@ -1029,8 +941,8 @@ class DataSetService(BaseService):
         real failure, and leaving the half-created row behind is worse than a
         failed cleanup because it becomes a permanent phantom in the lineage.
 
-        Refuses to delete anything that carries a deposition id or a DOI. Both
-        mean Zenodo already knows about this row, and a Zenodo record whose
+        Refuses to delete anything that carries a record id or a DOI. Both
+        mean the provider already knows about this row, and a record whose
         local trace has been erased can never be reconciled. The check is
         deliberately made against freshly read, committed state: the rollback
         below throws away every uncommitted attribute, so reading the in-memory
@@ -1042,16 +954,15 @@ class DataSetService(BaseService):
             fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
             if fresh is None:
                 return
-            if fresh.ds_meta_data and (
-                fresh.ds_meta_data.dataset_doi or fresh.ds_meta_data.deposition_id
-            ):
-                # Zenodo has seen this one. Keeping a phantom in the lineage is
-                # recoverable; erasing the only pointer to a public record is not.
+            if fresh.publisher_record_id or fresh.is_synchronized():
+                # The provider has seen this one. Keeping a phantom in the
+                # lineage is recoverable; erasing the only pointer to a
+                # public record is not.
                 logger.error(
-                    "[VERSION] Refusing to discard version %s: it already points at deposition %s (DOI %s).",
+                    "[VERSION] Refusing to discard version %s: it already points at record %s (%s).",
                     dataset_id,
-                    fresh.ds_meta_data.deposition_id,
-                    fresh.ds_meta_data.dataset_doi,
+                    fresh.publisher_record_id,
+                    fresh.get_pid(),
                 )
                 return
             meta = fresh.ds_meta_data
@@ -1076,67 +987,9 @@ class DataSetService(BaseService):
             return
 
     """
-        Concept DOI (Zenodo lineage identifier)
+        Concept DOI (Zenodo lineage identifier). PublishDataset keeps the
+        one a provider gives, best effort (publishing.py).
     """
-
-    def resolve_and_store_concept_doi(
-        self,
-        dataset: DataSet,
-        zenodo_service,
-        deposition_id: int,
-        fallback: Optional[str] = None,
-        propagate: bool = False,
-    ) -> Optional[str]:
-        """Read the concept DOI from Zenodo and persist it.
-
-        Never fatal, for real: by the time this runs the version DOI is already
-        minted at Zenodo and already committed locally, so no failure here may
-        reach the client. A Zenodo hiccup, a deposition without a conceptdoi, a
-        lock timeout on the UPDATE, a dropped connection: all of them leave the
-        column null and everything else keeps working. Every exit path that
-        touched the session leaves it clean for the caller.
-
-        ``propagate`` backfills the rest of the lineage. It is only true when
-        the deposition really belongs to the lineage's Zenodo concept, which is
-        the case for the newversion action. A first publication creates a brand
-        new deposition in its own concept, so it speaks only for itself.
-        """
-        concept_doi = None
-        try:
-            concept_doi = zenodo_service.get_concept_doi(deposition_id)
-        except Exception as exc:  # noqa: BLE001 - the DOI is already minted, do not fail the publish
-            logger.warning(
-                "[ZENODO] Could not read the concept DOI of deposition %s: %s",
-                deposition_id,
-                exc,
-            )
-
-        if not isinstance(concept_doi, str) or not concept_doi.strip():
-            concept_doi = fallback
-
-        if not isinstance(concept_doi, str) or not concept_doi.strip():
-            logger.info(
-                "[ZENODO] No concept DOI available for deposition %s", deposition_id
-            )
-            return None
-
-        try:
-            return self.store_concept_doi(
-                dataset, concept_doi.strip(), propagate=propagate
-            )
-        except Exception as exc:  # noqa: BLE001 - the version DOI is already committed, never fail here
-            logger.error(
-                "[ZENODO] Could not persist the concept DOI of deposition %s: %s",
-                deposition_id,
-                exc,
-            )
-            try:
-                self.repository.session.rollback()
-            except Exception:  # noqa: BLE001 - a broken session must not surface either
-                logger.exception(
-                    "[ZENODO] Could not roll back after a failed concept DOI write"
-                )
-            return None
 
     def store_concept_doi(
         self, dataset: DataSet, concept_doi: str, propagate: bool = True
@@ -1589,94 +1442,58 @@ class DataSetService(BaseService):
         if anonymous:
             dataset.ds_meta_data.private_authors = concealed or None
 
-    def _sync_metadata_in_zenodo_if_needed(
-        self, dataset: DataSet, zenodo_service
-    ) -> None:
-        if not dataset.ds_meta_data.dataset_doi:
+    def sync_metadata(self, dataset: DataSet) -> None:
+        """Send the metadata of a published dataset to the provider that
+        holds its record (publication.py). Raises the ProviderError that
+        stopped it; nothing happens to a draft."""
+        if not dataset.is_synchronized():
             return
-
-        deposition_id = dataset.ds_meta_data.deposition_id
-        if not deposition_id:
+        provider = provider_of(dataset)
+        if provider is None or not dataset.publisher_record_id:
             raise DatasetMetadataUpdateError(
-                "Dataset is synchronized but missing Zenodo deposition_id."
+                "This dataset is published, but no provider of this product "
+                "holds its record, so its metadata cannot be sent there."
             )
+        provider.update_metadata(dataset.publisher_record_id, deposit_for(dataset))
 
-        metadata = zenodo_service.build_metadata(
-            dataset, anonymous=dataset.ds_meta_data.dataset_anonymous
-        )
-        zenodo_service.update_deposition(deposition_id, metadata)
+    def _sync_metadata_in_zenodo_if_needed(self, dataset: DataSet, zenodo_service=None):
+        """The name the routes called (sync_metadata); ``zenodo_service`` is
+        ignored: the provider is the dataset's."""
+        self.sync_metadata(dataset)
 
-    def publish(self, dataset: DataSet, zenodo_service=None) -> str:
-        """Publish a draft at its publisher, and answer the DOI it got.
+    def publish(self, dataset: DataSet, provider=None, zenodo_service=None) -> str:
+        """Publish a draft through ``provider`` (a name, or None for the
+        default), here and now, and answer the identifier it got: its DOI,
+        or the hub's own (local_publication's).
 
-        The one way a dataset is published (DS-4): the web's publish step,
-        the API's and the retry of a failed publication all come here, never
-        an upload or an edit. The DOI is permanent, so the lifecycle refuses
-        a dataset that is already published or being published, and the
-        deposition id is committed as soon as the publisher gives it, the
-        handle that ties the two together if anything after it fails.
+        The one way a dataset is published (DS-4) is PublishDataset
+        (publishing.py), which the web's publish step, API v1's, a new
+        version and a retry go through, never an upload or an edit; this is
+        it without a background run, for a caller that has nothing else to
+        do. Refused for a dataset that is published or being published: its
+        identifier is permanent. Raises PublicationFailed when it did not
+        end, with how. ``zenodo_service`` is ignored.
 
         Whether the record names its authors is read from the dataset, never
         from the request (DS-3).
         """
-        zenodo_service = zenodo_service or _required("ZenodoService")
-        lifecycle = DatasetLifecycle()
-        lifecycle.start_publication(dataset)
-        self.repository.session.commit()
-        try:
-            deposition = zenodo_service.create_new_deposition(
-                dataset, anonymous=dataset.is_anonymous()
-            )
-            deposition_id = deposition.get("id")
-            if not deposition_id:
-                raise DatasetMetadataUpdateError(
-                    "Zenodo did not return a deposition id."
-                )
-            lifecycle.record_deposition(dataset, deposition_id)
-            self.repository.session.commit()
-            logger.info(f"[ZENODO] Deposition created with ID: {deposition_id}")
+        from splent_io.splent_feature_dataset.publishing import PublishDataset
 
-            zip_path = self.zip_dataset(dataset)
-            try:
-                zenodo_service.upload_zip(dataset, deposition_id, zip_path)
-            finally:
-                if zip_path and os.path.exists(zip_path):
-                    shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
+        outcome = PublishDataset().publish(dataset, provider)
+        if not outcome.published:
+            raise PublicationFailed(outcome.error)
+        return outcome.dataset.get_pid()
 
-            zenodo_service.publish_deposition(deposition_id)
-            doi = zenodo_service.get_doi(deposition_id)
-            if not doi:
-                raise DatasetMetadataUpdateError(
-                    "Zenodo did not return a DOI after publishing."
-                )
-            lifecycle.publication_succeeded(dataset, doi)
-            self.repository.session.commit()
-        except Exception:
-            self.repository.session.rollback()
-            self._mark_publication_failed(dataset)
-            raise
+    def request_publication(
+        self, dataset: DataSet, provider=None, wait=None, asynchronous=False
+    ):
+        """Publish ``dataset`` in the background and wait for it as ``wait``
+        and ``asynchronous`` say (PublishDataset.request): the routes' way."""
+        from splent_io.splent_feature_dataset.publishing import PublishDataset
 
-        logger.info(f"[ZENODO] Dataset {dataset.id} published with DOI: {doi}")
-        # Concept DOI: the permanent handle of the lineage. Best effort, the
-        # record is already published if Zenodo does not return it.
-        self.resolve_and_store_concept_doi(dataset, zenodo_service, deposition_id)
-        dataset_published.send(current_app._get_current_object(), dataset=dataset)
-        return doi
-
-    def _mark_publication_failed(self, dataset: DataSet) -> None:
-        """Leave a publication that stopped half way as failed, so it can be
-        tried again. Never raises: the caller is propagating the failure."""
-        dataset_id = getattr(dataset, "id", None)
-        try:
-            fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
-            if fresh is not None:
-                DatasetLifecycle().publication_failed(fresh)
-                self.repository.session.commit()
-        except Exception as exc:  # noqa: BLE001 - the original failure matters more
-            self.repository.session.rollback()
-            logger.error(
-                "[ZENODO] Could not mark dataset %s as failed: %s", dataset_id, exc
-            )
+        return PublishDataset().request(
+            dataset, provider, wait=wait, asynchronous=asynchronous
+        )
 
     @staticmethod
     def _requested_visibility(dataset_type: str) -> DatasetVisibility:
@@ -1701,11 +1518,12 @@ class DataSetService(BaseService):
         Before publication the type says who the dataset names, and nothing
         is published: that is a step of its own (publish). After it, the
         type and the anonymity stay as they were published (DS-4), and the
-        new metadata goes to the publisher, or waits as sync_pending while
-        the publisher cannot be reached.
+        new metadata goes to the provider that holds the record, or waits
+        as sync_pending while it cannot be reached (the reconciliation
+        sends it later). ``zenodo_service`` is ignored.
         """
         lifecycle = DatasetLifecycle()
-        was_published = bool(dataset.ds_meta_data.dataset_doi)
+        was_published = dataset.is_synchronized()
         sync_deferred = False
         try:
             if dataset.get_status() in (
@@ -1740,18 +1558,15 @@ class DataSetService(BaseService):
             self._replace_authors_from_form(dataset, form_data)
             dataset.updated_at = datetime.now(pytz.utc)
             if was_published:
-                if zenodo_service is None:
-                    raise DatasetMetadataUpdateError(
-                        "Zenodo service is required to synchronize the dataset."
-                    )
                 try:
-                    self._sync_metadata_in_zenodo_if_needed(dataset, zenodo_service)
+                    self.sync_metadata(dataset)
                     lifecycle.metadata_in_sync(dataset)
-                except _zenodo_unavailable_errors():
+                except ProviderUnavailable:
                     lifecycle.metadata_out_of_sync(dataset)
                     sync_deferred = True
                     logger.warning(
-                        "Zenodo unavailable while updating metadata for dataset %s. Changes saved locally.",
+                        "The provider of dataset %s is unavailable. Its metadata "
+                        "changes are saved locally, and sent later.",
                         getattr(dataset, "id", "unknown"),
                     )
             self.repository.session.commit()
@@ -1762,7 +1577,7 @@ class DataSetService(BaseService):
         except DatasetMetadataValidationError:
             self.repository.session.rollback()
             raise
-        except DatasetMetadataUpdateError:
+        except (DatasetMetadataUpdateError, ProviderError):
             self.repository.session.rollback()
             raise
         except Exception as exc:
@@ -1773,14 +1588,11 @@ class DataSetService(BaseService):
         return self.dsmetadata_repository.update(id, **kwargs)
 
     def zip_dataset(self, dataset: DataSet) -> str:
-        """The ZIP the publisher gets, dataset_<id>.zip: every file of the
-        dataset in its folder (uvl/<relative path>) and what was derived from
-        it, from hubfile's storage. The caller removes its folder."""
-        files = _required("StorageService")
-        zip_path = files.temporary_file(f"dataset_{dataset.id}.zip")
-        with ZipFile(zip_path, "w") as zipf:
-            files.write_archive(zipf, dataset)
-        return zip_path
+        """The ZIP a provider gets, dataset_<id>.zip, written from hubfile's
+        manifest (PublishDataset.package). The caller removes its folder."""
+        from splent_io.splent_feature_dataset.publishing import PublishDataset
+
+        return PublishDataset().package(dataset).path
 
     def delete_dataset(self, dataset: DataSet) -> None:
         """Delete a draft, with its metadata and its files.
@@ -1935,13 +1747,10 @@ class DataSetService(BaseService):
     def upload_to_zenodo(
         self, dataset, ds_meta=None, dataset_type=None, current_user=None
     ):
-        """Publish ``dataset`` on Zenodo and answer the DOI (see publish).
-
-        The name the routes and the features stacked on top call. The type
-        no longer decides the anonymity: the dataset does (DS-3), so
-        ``ds_meta``, ``dataset_type`` and ``current_user`` are only kept for
-        the callers that still pass them.
-        """
+        """Publish ``dataset`` and answer its identifier (see publish), the
+        name the routes once called: through the default provider, zenodo
+        or not. ``ds_meta``, ``dataset_type`` and ``current_user`` are only
+        kept for the callers that still pass them."""
         return self.publish(dataset)
 
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
@@ -1950,9 +1759,17 @@ class DataSetService(BaseService):
         Inside a request it is built from the request's own host, never from
         SERVER_NAME in the app's config, which would also bind Flask's
         routing to that host. A draft has no DOI and gets ".../doi/None",
-        which the API has always answered with.
+        which the API has always answered with. A dataset published under
+        an identifier that is no DOI has the landing its provider names
+        (local_publication's /records/<pid>/).
         """
+        from splent_io.splent_feature_dataset.fair_metadata import provider_landing
+
         doi = dataset.ds_meta_data.dataset_doi
+        if not doi:
+            landing = provider_landing(dataset)
+            if landing:
+                return landing
         if has_request_context():
             if doi:
                 return url_for("dataset.subdomain_index", doi=doi, _external=True)

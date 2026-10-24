@@ -20,8 +20,6 @@ from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
     uvl_layer,
 )
 
-ZenodoService = upper("zenodo.services").ZenodoService
-
 
 def _flamapy():
     """The UVL layer's FlamapyService, uvl's or flamapy's (uvl_layer)."""
@@ -431,13 +429,14 @@ def test_new_version_success_returns_doi(test_client):
     owned = MagicMock(user_id=_test_user_id(test_client))
     new_dataset = MagicMock(id=42, dataset_version=2)
     new_dataset.ds_meta_data.dataset_doi = "10.5072/zenodo.999"
+    new_dataset.get_pid.return_value = "10.5072/zenodo.999"
+    new_dataset.provider_label.return_value = "Zenodo"
     new_dataset.feature_models = []
+    # Indexing is the publication's (dataset-published, sent when it ends),
+    # not the route's.
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(DataSetService, "create_new_version", return_value=new_dataset),
-        # routes.py does `from ... import IndexingService`, so the module-level
-        # reference it calls lives in its own namespace, not elasticsearch.services.
-        patch("splent_io.splent_feature_dataset.routes_edit._announce_published"),
     ):
         response = test_client.post(
             "/dataset/1/new-version",
@@ -837,9 +836,7 @@ def test_api_new_version_without_file_returns_400(test_client):
 def test_api_new_version_success_returns_doi_and_files(test_client):
     token = _api_token(test_client, ["write_dataset"])
     owned = MagicMock(user_id=_test_user_id(test_client))
-    new_dataset = MagicMock(id=43, dataset_version=2)
-    new_dataset.ds_meta_data.dataset_doi = "10.5072/zenodo.1000"
-    new_dataset.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.999"
+    new_dataset = _published_version(43, "10.5072/zenodo.1000")
     hubfile = MagicMock()
     hubfile.name = "v2.uvl"
     new_dataset.files.return_value = [hubfile]
@@ -847,7 +844,6 @@ def test_api_new_version_success_returns_doi_and_files(test_client):
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
         patch.object(DataSetService, "create_new_version", return_value=new_dataset),
-        patch("splent_io.splent_feature_dataset.routes_api._announce_published"),
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -931,21 +927,32 @@ def test_api_new_version_rejects_oversized_uvl(test_client):
     mock_create.assert_not_called()
 
 
-def test_api_new_version_indexes_new_dataset(test_client):
-    # The new DOI must reach Elasticsearch so the version shows up in explore.
+def _published_version(dataset_id, doi, version=2):
+    """A new version as create_new_version answers it once published."""
+    new_dataset = MagicMock(id=dataset_id, dataset_version=version)
+    new_dataset.ds_meta_data.dataset_doi = doi
+    new_dataset.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.999"
+    new_dataset.is_published.return_value = True
+    new_dataset.get_pid.return_value = doi
+    new_dataset.has_doi.return_value = True
+    new_dataset.pid_scheme = "doi"
+    new_dataset.provider = "zenodo"
+    new_dataset.get_uvlhub_doi.return_value = f"http://localhost/doi/{doi}/"
+    new_dataset.files.return_value = []
+    return new_dataset
+
+
+def test_api_new_version_still_publishing_is_a_503_never_a_4xx(test_client):
+    # D5 (a): past the wait the record may be minted any moment, and a 4xx
+    # reads as "nothing was minted, send it again" to the marketplace.
     token = _api_token(test_client, ["write_dataset"])
     owned = MagicMock(user_id=_test_user_id(test_client))
-    new_dataset = MagicMock(id=44, dataset_version=3)
-    new_dataset.ds_meta_data.dataset_doi = "10.5072/zenodo.1001"
-    new_dataset.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.999"
-    new_dataset.files.return_value = []
+    new_dataset = _published_version(44, None, version=3)
+    new_dataset.is_published.return_value = False
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
         patch.object(DataSetService, "create_new_version", return_value=new_dataset),
-        patch(
-            "splent_io.splent_feature_dataset.routes_api._announce_published"
-        ) as mock_indexing,
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -954,9 +961,10 @@ def test_api_new_version_indexes_new_dataset(test_client):
             content_type="multipart/form-data",
         )
 
-    assert response.status_code == 200
-    # The explore feature indexes the dataset and its files on this signal.
-    mock_indexing.assert_called_once_with(new_dataset)
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "publication_pending"
+    assert response.get_json()["dataset_id"] == 44
+    assert response.headers["Retry-After"]
 
 
 # --- API delete dataset ----------------------------------------------------
@@ -1058,10 +1066,10 @@ def test_api_dataset_by_doi_not_found_returns_404(test_client):
     assert response.status_code == 404
 
 
-def test_api_upload_publish_lookup_happy_path(test_client):
-    # Full API-key flow with the Zenodo primitives mocked: a real draft is
-    # created on disk and in the DB, published through the real
-    # ZenodoDatasetService orchestration, then looked up by DOI.
+def test_api_upload_publish_lookup_happy_path(test_client, provider):
+    # Full API-key flow with the provider in memory (tests/providers.py): a
+    # real draft is created on disk and in the DB, published through the
+    # real orchestration (publishing.py), then looked up by DOI.
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["read_dataset", "write_dataset"])
 
@@ -1077,50 +1085,35 @@ def test_api_upload_publish_lookup_happy_path(test_client):
     assert upload.status_code == 201
     dataset_id = upload.get_json()["dataset_id"]
 
-    with (
-        patch.object(ZenodoService, "create_new_deposition", return_value={"id": 4321}),
-        patch.object(ZenodoService, "upload_zip"),
-        patch.object(ZenodoService, "publish_deposition"),
-        patch.object(ZenodoService, "get_doi", return_value="10.5072/zenodo.4321"),
-        patch.object(
-            ZenodoService, "get_concept_doi", return_value="10.5072/zenodo.4320"
-        ),
-        patch("splent_io.splent_feature_dataset.routes_api._announce_published"),
-    ):
-        publish = test_client.post(
-            f"/api/v1/datasets/{dataset_id}/publish", headers={"X-API-Key": token}
-        )
+    publish = test_client.post(
+        f"/api/v1/datasets/{dataset_id}/publish", headers={"X-API-Key": token}
+    )
 
     assert publish.status_code == 200
     body = publish.get_json()
-    assert body["doi"] == "10.5072/zenodo.4321"
-    assert body["concept_doi"] == "10.5072/zenodo.4320"
-    assert body["deposition_id"] == 4321
+    [record_id] = provider.records
+    doi = provider.pid_of(record_id)
+    concept = f"10.5072/fake.concept.{record_id}"
+    assert body["doi"] == doi
+    assert body["concept_doi"] == concept
+    assert body["deposition_id"] == int(record_id)
     assert body["files"][0]["name"] == "api_model.uvl"
-    assert body["files"][0]["raw_url"].endswith(
-        "/doi/10.5072/zenodo.4321/files/raw/api_model.uvl/"
-    )
+    assert body["files"][0]["raw_url"].endswith(f"/doi/{doi}/files/raw/api_model.uvl/")
 
     lookup = test_client.get(
-        "/api/v1/datasets/doi/10.5072/zenodo.4321", headers={"X-API-Key": token}
+        f"/api/v1/datasets/doi/{doi}", headers={"X-API-Key": token}
     )
     assert lookup.status_code == 200
     found = lookup.get_json()
     assert found["dataset_id"] == dataset_id
     assert found["title"] == "API model"
     assert found["files"][0]["name"] == "api_model.uvl"
-    assert found["files"][0]["raw_url"].endswith(
-        "/doi/10.5072/zenodo.4321/files/raw/api_model.uvl/"
-    )
+    assert found["files"][0]["raw_url"].endswith(f"/doi/{doi}/files/raw/api_model.uvl/")
     # Lineage discovery: a single published dataset is its own latest version.
-    assert found["concept_doi"] == "10.5072/zenodo.4320"
+    assert found["concept_doi"] == concept
     assert found["version"] == 1
     assert found["is_latest"] is True
-    assert found["latest"] == {
-        "dataset_id": dataset_id,
-        "version": 1,
-        "doi": "10.5072/zenodo.4321",
-    }
+    assert found["latest"] == {"dataset_id": dataset_id, "version": 1, "doi": doi}
 
 
 # --- Compiled asset serving (nested paths) -------------------------------
@@ -1792,20 +1785,19 @@ def test_api_upload_credits_the_authors_it_is_given(test_client):
         ("Hopper, Grace", "", ""),
     ]
 
-    # And they reach Zenodo, not only the local database.
-    metadata = ZenodoService().build_metadata(dataset)
-    assert metadata["creators"] == [
-        {
-            "name": "Lovelace, Ada",
-            "affiliation": "Analytical Engine",
-            "orcid": "0000-0002-1825-0097",
-        },
-        {"name": "Hopper, Grace"},
-    ]
+    # And they reach the record a provider deposits, not only the local
+    # database (fair_metadata.deposit_for, what zenodo sends).
+    from splent_io.splent_feature_dataset.fair_metadata import deposit_for
+    from splent_io.splent_feature_dataset.publication import Creator
+
+    assert deposit_for(dataset).creators == (
+        Creator("Lovelace, Ada", "Analytical Engine", "0000-0002-1825-0097"),
+        Creator("Hopper, Grace"),
+    )
     # Credit given to someone else stays traceable to the account that claimed
     # it, on the permanent record itself.
     assert dataset.ds_meta_data.api_publisher_user_id == _test_user_id(test_client)
-    assert f"uvlhub account {_test_user_id(test_client)}" in metadata["notes"]
+    assert f"account {_test_user_id(test_client)}" in deposit_for(dataset).notes
 
 
 def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(

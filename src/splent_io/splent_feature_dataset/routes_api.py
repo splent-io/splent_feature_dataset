@@ -6,6 +6,15 @@ token travels in Authorization: Bearer, or raw in any header the product
 names in APIKEYS_HEADER_ALIASES (X-API-Key, say); apikeys reads both. The
 upload also accepts a session, the way flamapyIDE posts a model.
 Outside CSRF (see _exempt_api_from_csrf in __init__.py for the session).
+
+The two calls that mint a record, publish and new-version, keep v1's
+contract with the clients that call them (the marketplace's uvlhub.py
+first, D5 (a)): they answer 200 only with the identifier minted, after
+waiting for the publication at most DATASET_PUBLISH_WAIT seconds, and 202
+only to a request that says ``Prefer: respond-async``. What they answer
+when the wait runs out is a 503, never a 4xx: a client reads a 4xx as
+"nothing was minted, send it again". The upload and both of them take an
+optional Idempotency-Key (idempotency.py).
 """
 
 import logging
@@ -28,7 +37,17 @@ from splent_io.splent_feature_auth.models import User
 from splent_io.splent_feature_dataset import dataset_bp, sign_in_links
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
-from splent_io.splent_feature_dataset.models import DataSet
+from splent_io.splent_feature_dataset.idempotency import answer_once
+from splent_io.splent_feature_dataset.models import DataSet, DatasetStatus
+from splent_io.splent_feature_dataset.publication import (
+    ProviderError,
+    PublicationFailed,
+)
+from splent_io.splent_feature_dataset.publishing import (
+    PUBLISHED,
+    PUBLISHING,
+    PublicationThrottled,
+)
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
@@ -36,16 +55,11 @@ from splent_io.splent_feature_dataset.services import (
     _optional,
     _required,
 )
-from splent_io.splent_feature_dataset.signals import dataset_published
 from splent_io.splent_feature_dataset.uvl import is_uvl
 
 logger = logging.getLogger(__name__)
 
 dataset_service = service_proxy("DataSetService")
-
-
-def _announce_published(dataset):
-    dataset_published.send(current_app._get_current_object(), dataset=dataset)
 
 
 def _readable(dataset) -> bool:
@@ -174,16 +188,162 @@ def _api_lineage_payload(lineage: list[DataSet]) -> dict:
 
 def _api_dataset_files_payload(dataset: DataSet) -> list[dict]:
     """Serialize a dataset's files for API responses, with the public raw URL
-    (/doi/<doi>/files/raw/<name>/) when the dataset has a DOI."""
+    (/doi/<doi>/files/raw/<name>/) when the dataset has a DOI, and hubfile's
+    (/hubfiles/raw/<id>/<name>) when it is published under an identifier
+    that is no DOI."""
     doi = dataset.ds_meta_data.dataset_doi
+    published = doi or dataset.is_synchronized()
     host_url = request.host_url.rstrip("/")
     files = []
     for hubfile in dataset.files():
         entry = {"name": hubfile.name}
         if doi:
             entry["raw_url"] = f"{host_url}/doi/{doi}/files/raw/{hubfile.name}/"
+        elif published:
+            entry["raw_url"] = f"{host_url}/hubfiles/raw/{hubfile.id}/{hubfile.name}"
         files.append(entry)
     return files
+
+
+# ── Publishing: how long a call waits, and what it answers ──────────────────
+
+#: Seconds a client that gets the 202 of a publication under way, or the 503
+#: of one that is still running, is told to wait before it asks again.
+POLL_AFTER = 5
+PENDING_RETRY_AFTER = 30
+
+
+def _preferences() -> dict:
+    """The preferences of the request's Prefer header (RFC 7240), by name:
+    ``respond-async`` and ``wait=<seconds>`` are the ones read here."""
+    preferences = {}
+    for header in request.headers.getlist("Prefer"):
+        for token in header.split(","):
+            name, _, value = token.split(";")[0].strip().partition("=")
+            if name:
+                preferences[name.strip().lower()] = value.strip().strip('"')
+    return preferences
+
+
+def _asynchronous() -> bool:
+    return "respond-async" in _preferences()
+
+
+def _wait() -> float:
+    """How long the call waits for the publication: DATASET_PUBLISH_WAIT,
+    or less when the request's Prefer: wait says so."""
+    limit = float(current_app.config.get("DATASET_PUBLISH_WAIT") or 0)
+    try:
+        asked = float(_preferences().get("wait", ""))
+    except ValueError:
+        return limit
+    return max(min(asked, limit), 0.0)
+
+
+def _requested_provider() -> str | None:
+    """The provider the request asks for (``provider``, a field added in
+    dataset 0.7.0), or None for the dataset's own or the default."""
+    payload = request.get_json(silent=True) if request.is_json else None
+    value = (payload or {}).get("provider") or request.form.get("provider")
+    return str(value).strip() if value else None
+
+
+def _status_url(dataset_id: int) -> str:
+    return url_for("dataset.api_dataset_detail", dataset_id=dataset_id, _external=True)
+
+
+def _answer(body: dict, status: int, retry_after=None, **headers):
+    response = jsonify(body)
+    response.status_code = status
+    if retry_after:
+        response.headers["Retry-After"] = str(int(retry_after))
+    for name, value in headers.items():
+        response.headers[name.replace("_", "-")] = value
+    return response
+
+
+def _publication_refused(exc):
+    """What a publication that did not happen answers (PB-4): the status
+    its error says (422 for what the provider refused, 502 for a hub whose
+    provider is not set up, 503 for one that cannot be reached, 429 for an
+    account with too many publications under way, 400 for a dataset that
+    cannot be published), with the message a person reads. ``minted`` is
+    false when nothing was minted and null when the provider may have
+    minted and could not say: a client must not send that one again, the
+    hub finds out (reconciliation)."""
+    if isinstance(exc, PublicationThrottled):
+        return _answer(
+            {"error": str(exc), "code": "publication_throttled"},
+            429,
+            retry_after=exc.retry_after,
+        )
+    if isinstance(exc, (ProviderError, PublicationFailed)):
+        body = {"error": exc.user_message, "code": exc.code}
+        if isinstance(exc, PublicationFailed):
+            body["minted"] = exc.error.get("minted", False)
+        return _answer(body, exc.http_status, retry_after=exc.retry_after)
+    return _answer({"error": str(exc)}, 400)
+
+
+def _publication_under_way(dataset: DataSet, asynchronous: bool, before: bool):
+    """A publication that has not ended. 202 to a request that asked not to
+    wait. 409 when it was under way before this request came, which then
+    claimed nothing. Otherwise the wait ran out: 503, since the record may
+    be minted any moment, and a 4xx would read as "send it again"."""
+    body = {
+        "dataset_id": dataset.id,
+        "status": DatasetStatus.PUBLISHING.value,
+        "status_url": _status_url(dataset.id),
+    }
+    if before:
+        return _answer(
+            {
+                "error": "This dataset is being published already.",
+                "code": "publication_in_progress",
+                **body,
+            },
+            409,
+            retry_after=POLL_AFTER,
+        )
+    if asynchronous:
+        return _answer(
+            {"message": "The publication is under way.", **body},
+            202,
+            retry_after=POLL_AFTER,
+            Location=body["status_url"],
+            Preference_Applied="respond-async",
+        )
+    return _answer(
+        {
+            "error": (
+                "The publication is still under way, and its identifier is not "
+                "known yet. Do not publish it again: its status_url says when it "
+                "is published."
+            ),
+            "code": "publication_pending",
+            **body,
+        },
+        503,
+        retry_after=PENDING_RETRY_AFTER,
+    )
+
+
+def _published_payload(dataset: DataSet, message: str) -> dict:
+    """What v1 answers for a published dataset, its keys first, then those
+    added in dataset 0.7.0 (pid, pid_scheme, provider, landing_url)."""
+    meta = dataset.ds_meta_data
+    return {
+        "message": message,
+        "dataset_id": dataset.id,
+        "doi": meta.dataset_doi,
+        "concept_doi": meta.dataset_concept_doi,
+        "deposition_id": meta.deposition_id,
+        "files": _api_dataset_files_payload(dataset),
+        "pid": dataset.get_pid(),
+        "pid_scheme": dataset.pid_scheme or ("doi" if dataset.has_doi() else None),
+        "provider": dataset.provider,
+        "landing_url": dataset.get_uvlhub_doi(),
+    }
 
 
 @dataset_bp.route("/api/v1/datasets/upload", methods=["POST"])
@@ -238,6 +398,14 @@ def api_upload_dataset():
           it becomes a permanent public link to a named researcher; authors
           without one are credited by name. The publishing account is recorded
           and published in the Zenodo record's notes.
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: >
+          Up to 255 characters, unique per upload. The same key and the same
+          upload get the first answer back for a day, with
+          Idempotent-Replayed: true, instead of a second draft.
     responses:
       201:
         description: Draft dataset created successfully
@@ -249,8 +417,12 @@ def api_upload_dataset():
         description: Authentication required
       403:
         description: API key invalid or missing the write_dataset scope
+      409:
+        description: A request with the same Idempotency-Key is still being processed
       413:
         description: UVL payload exceeds the 1 MB limit
+      422:
+        description: The Idempotency-Key was sent with another request
     """
 
     # Two auth mechanisms: the flamapyIDE session (cookie) and an API key with
@@ -270,6 +442,14 @@ def api_upload_dataset():
         payload, status_code = _sign_in_required_payload()
         return jsonify(payload), status_code
 
+    return answer_once(
+        authenticated_user,
+        lambda resumed: _upload(authenticated_user, api_key_user),
+    )
+
+
+def _upload(authenticated_user, api_key_user):
+    """The upload once its caller is known (api_upload_dataset)."""
     payload = request.get_json(silent=True) if request.is_json else {}
     uploaded_file = request.files.get("uvl_file") or request.files.get("file")
 
@@ -355,21 +535,52 @@ def api_upload_dataset():
 @require_token("write_dataset")
 def api_publish_dataset(dataset_id):
     """
-    Publish a draft dataset to Zenodo
+    Publish a draft dataset
     ---
     tags:
       - Datasets
     security:
       - ApiKeyAuth: []
+    description: >
+      Mints the dataset's identifier at its provider (a DOI at Zenodo), which
+      cannot be taken back. The call waits for it at most the hub's
+      DATASET_PUBLISH_WAIT seconds, and answers 200 only with the
+      identifier minted. Past the wait it answers 503 publication_pending:
+      the publication goes on, and status_url says when it ends. Do not
+      send it again then; with the same Idempotency-Key, sending it again
+      answers how it ended. A request with Prefer: respond-async is answered
+      202 at once instead.
     parameters:
       - name: dataset_id
         in: path
         type: integer
         required: true
         description: ID of the draft dataset to publish
+      - name: Prefer
+        in: header
+        type: string
+        required: false
+        description: >
+          respond-async to be answered 202 at once and follow status_url;
+          wait=<seconds> to wait less than the hub does.
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: >
+          Up to 255 characters, unique per publication. The same key and the
+          same call get the first answer back for a day, with
+          Idempotent-Replayed: true.
+      - name: provider
+        in: formData
+        type: string
+        required: false
+        description: >
+          The provider to publish through (zenodo, local_publication) when
+          the hub has several. The hub's default otherwise.
     responses:
       200:
-        description: Dataset published and indexed
+        description: Dataset published, with the identifier it was minted under
         content:
           application/json:
             schema:
@@ -377,6 +588,8 @@ def api_publish_dataset(dataset_id):
               properties:
                 doi:
                   type: string
+                  nullable: true
+                  description: The DOI, null for an identifier of the hub's own
                 concept_doi:
                   type: string
                   nullable: true
@@ -392,6 +605,14 @@ def api_publish_dataset(dataset_id):
                         type: string
                       raw_url:
                         type: string
+                pid:
+                  type: string
+                pid_scheme:
+                  type: string
+                provider:
+                  type: string
+                landing_url:
+                  type: string
               example:
                 doi: "10.5072/zenodo.123"
                 concept_doi: "10.5072/zenodo.122"
@@ -399,46 +620,87 @@ def api_publish_dataset(dataset_id):
                 files:
                   - name: "model.uvl"
                     raw_url: "https://hub.example.org/doi/10.5072/zenodo.123/files/raw/model.uvl/"
+                pid: "10.5072/zenodo.123"
+                pid_scheme: "doi"
+                provider: "zenodo"
+                landing_url: "https://hub.example.org/doi/10.5072/zenodo.123/"
+      202:
+        description: >
+          Only with Prefer: respond-async. The publication is under way;
+          Location and status_url say where to follow it.
       400:
-        description: Dataset already published or Zenodo upload failed
+        description: Dataset already published, or it cannot be published (no files, no provider)
       403:
         description: API key invalid, missing write_dataset scope, or not the dataset owner
       404:
         description: Dataset not found
+      409:
+        description: >
+          The dataset is being published already, or a request with the same
+          Idempotency-Key is still being processed. Nothing new was started;
+          try again after Retry-After.
+      422:
+        description: >
+          The provider refused the dataset's metadata (nothing was minted), or
+          the Idempotency-Key was sent with another request.
+      429:
+        description: >
+          Too many publications of this account under way at once
+          (DATASET_PUBLISH_MAX_IN_FLIGHT). Nothing was started; Retry-After
+          says when to try again.
+      502:
+        description: Publishing is not set up correctly on this hub (its provider's credentials)
+      503:
+        description: >
+          The provider could not be reached, or the publication is still under
+          way (publication_pending). minted is false when nothing was minted
+          and null when it may have been: then do not send it again, the hub
+          finds out and status_url tells.
     """
     dataset = dataset_service.get_by_id(dataset_id)
     if not dataset:
         return jsonify({"error": "Dataset not found"}), 404
     if dataset.user_id != g.api_user.id:
         return jsonify({"error": "Forbidden: you do not own this dataset"}), 403
-    if dataset.ds_meta_data.dataset_doi:
-        return jsonify({"error": "Dataset already synchronized"}), 400
+    return answer_once(g.api_user, lambda resumed: _publish(dataset, resumed))
 
+
+def _publish(dataset: DataSet, resumed: bool):
+    """The publication of ``dataset`` (api_publish_dataset). ``resumed``: a
+    call with the same Idempotency-Key ran before and did not settle, so a
+    dataset published since is that call's answer."""
+    if dataset.is_synchronized():
+        if resumed and dataset.is_published():
+            return _answer(
+                _published_payload(dataset, "Dataset published successfully."), 200
+            )
+        return jsonify({"error": "Dataset already synchronized"}), 400
+    before = dataset.get_status() is DatasetStatus.PUBLISHING
+    asynchronous = _asynchronous()
     try:
-        doi = dataset_service.upload_to_zenodo(
-            dataset, dataset.ds_meta_data, current_user=g.api_user
+        outcome = dataset_service.request_publication(
+            dataset,
+            provider=_requested_provider(),
+            wait=_wait(),
+            asynchronous=asynchronous,
         )
+    except (ProviderError, PublicationThrottled) as exc:
+        return _publication_refused(exc)
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
-    except Exception as exc:
-        logger.exception(f"[API PUBLISH ERROR] {exc}")
-        return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
+    except Exception as exc:  # noqa: BLE001 - a 5xx: the client must not read it as nothing done
+        logger.exception("[API PUBLISH ERROR] %s", exc)
+        return jsonify({"error": "The publication could not be completed."}), 500
 
     # Indexing: explore listens to dataset-published, sent on publication.
-
-    return (
-        jsonify(
-            {
-                "message": "Dataset published successfully.",
-                "dataset_id": dataset.id,
-                "doi": doi,
-                "concept_doi": dataset.ds_meta_data.dataset_concept_doi,
-                "deposition_id": dataset.ds_meta_data.deposition_id,
-                "files": _api_dataset_files_payload(dataset),
-            }
-        ),
-        200,
-    )
+    if outcome.state == PUBLISHED:
+        return _answer(
+            _published_payload(outcome.dataset, "Dataset published successfully."),
+            200,
+        )
+    if outcome.state == PUBLISHING:
+        return _publication_under_way(outcome.dataset, asynchronous, before)
+    return _publication_refused(PublicationFailed(outcome.error))
 
 
 @dataset_bp.route("/api/v1/datasets/<int:dataset_id>/new-version", methods=["POST"])
@@ -453,6 +715,12 @@ def api_new_dataset_version(dataset_id):
       - ApiKeyAuth: []
     consumes:
       - multipart/form-data
+    description: >
+      Mints the new version's identifier at the provider of the dataset,
+      which cannot be taken back, and waits for it as publish does: 200 only
+      with the identifier, 503 publication_pending past the wait, 202 at once
+      with Prefer: respond-async. A version that fails before anything was
+      minted is removed again.
     parameters:
       - name: dataset_id
         in: path
@@ -464,9 +732,19 @@ def api_new_dataset_version(dataset_id):
         type: file
         required: true
         description: Replacement .uvl file for the new version
+      - name: Prefer
+        in: header
+        type: string
+        required: false
+        description: respond-async, or wait=<seconds>, as for publish
+      - name: Idempotency-Key
+        in: header
+        type: string
+        required: false
+        description: As for publish
     responses:
       200:
-        description: New version published to Zenodo
+        description: New version published
         content:
           application/json:
             schema:
@@ -491,27 +769,71 @@ def api_new_dataset_version(dataset_id):
                 files:
                   - name: "model_v2.uvl"
                     raw_url: "https://hub.example.org/doi/10.5072/zenodo.124/files/raw/model_v2.uvl/"
+      202:
+        description: Only with Prefer: respond-async. The new version is being published
       400:
-        description: Missing or invalid .uvl file, dataset not published yet, or Zenodo failure
+        description: Missing or invalid .uvl file, or dataset not published yet
       403:
         description: API key invalid, missing write_dataset scope, or not the dataset owner
       404:
         description: Dataset not found
+      409:
+        description: A request with the same Idempotency-Key is still being processed
       413:
         description: UVL payload exceeds the 1 MB limit
+      422:
+        description: The provider refused the metadata, or the Idempotency-Key was sent with another request
+      429:
+        description: Too many publications of this account under way at once
+      502:
+        description: Publishing is not set up correctly on this hub
+      503:
+        description: The provider could not be reached, or the new version is still being published
     """
     dataset = dataset_service.get_by_id(dataset_id)
     if not dataset:
         return jsonify({"error": "Dataset not found"}), 404
     if dataset.user_id != g.api_user.id:
         return jsonify({"error": "Forbidden: you do not own this dataset"}), 403
+    return answer_once(g.api_user, lambda resumed: _new_version(dataset, resumed))
+
+
+def _version_payload(new_dataset: DataSet) -> dict:
+    meta = new_dataset.ds_meta_data
+    return {
+        "message": "New version published.",
+        "dataset_id": new_dataset.id,
+        "doi": meta.dataset_doi,
+        "concept_doi": meta.dataset_concept_doi,
+        "version": new_dataset.dataset_version,
+        "files": _api_dataset_files_payload(new_dataset),
+        "pid": new_dataset.get_pid(),
+        "pid_scheme": new_dataset.pid_scheme
+        or ("doi" if new_dataset.has_doi() else None),
+        "provider": new_dataset.provider,
+        "landing_url": new_dataset.get_uvlhub_doi(),
+    }
+
+
+def _new_version(dataset: DataSet, resumed: bool):
+    """The new version of ``dataset`` (api_new_dataset_version). ``resumed``
+    as for _publish: the version a call with the same key started answers
+    for it."""
+    if resumed and dataset.dataset_versions:
+        successor = max(
+            dataset.dataset_versions, key=lambda v: (v.dataset_version or 1, v.id)
+        )
+        if successor.is_published():
+            return _answer(_version_payload(successor), 200)
+        if successor.get_status() is DatasetStatus.PUBLISHING:
+            return _publication_under_way(successor, False, True)
 
     uploaded_file = request.files.get("file")
     if uploaded_file is None:
         return jsonify({"error": "A .uvl file is required."}), 400
 
-    # Validate the replacement UVL before touching Zenodo: a new version mints
-    # a permanent DOI, so garbage must be rejected here.
+    # Validate the replacement UVL before touching the provider: a new
+    # version mints a permanent identifier, so garbage must be rejected here.
     raw_content = uploaded_file.read()
     if len(raw_content) > UVL_MAX_BYTES:
         return jsonify({"error": "UVL file too large (max 1 MB)."}), 413
@@ -525,38 +847,31 @@ def api_new_dataset_version(dataset_id):
     # create_new_version re-reads the file, so rewind after the checks.
     uploaded_file.stream.seek(0)
 
+    asynchronous = _asynchronous()
     try:
         new_dataset = dataset_service.create_new_version(
             dataset,
             uploaded_file,
             g.api_user,
-            zenodo_service=_required("ZenodoService"),
+            wait=_wait(),
+            asynchronous=asynchronous,
         )
+    except (ProviderError, PublicationFailed, PublicationThrottled) as exc:
+        return _publication_refused(exc)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"error": str(exc)}), 400
-    except Exception as exc:  # noqa: BLE001 - surface Zenodo/versioning failures to the client
+    except Exception as exc:  # noqa: BLE001 - a 5xx: the client must not read it as nothing done
         logger.exception(
-            "[API NEW VERSION] Unexpected error for dataset %s", dataset_id
+            "[API NEW VERSION] Unexpected error for dataset %s", dataset.id
         )
         return jsonify(
             {"error": f"Unexpected error creating the new version: {exc}"}
-        ), 400
+        ), 500
 
-    _announce_published(new_dataset)  # explore indexes it and its files
-
-    return (
-        jsonify(
-            {
-                "message": "New version published to Zenodo.",
-                "dataset_id": new_dataset.id,
-                "doi": new_dataset.ds_meta_data.dataset_doi,
-                "concept_doi": new_dataset.ds_meta_data.dataset_concept_doi,
-                "version": new_dataset.dataset_version,
-                "files": _api_dataset_files_payload(new_dataset),
-            }
-        ),
-        200,
-    )
+    # Indexing: explore listens to dataset-published, sent on publication.
+    if new_dataset.is_published():
+        return _answer(_version_payload(new_dataset), 200)
+    return _publication_under_way(new_dataset, asynchronous, False)
 
 
 def _resolve_transfer_target(payload: dict):

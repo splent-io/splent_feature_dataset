@@ -21,8 +21,10 @@ pytestmark = pytest.mark.unit
 
 
 def _dataset_for_type(doi=None, anonymous=False):
+    # Published once it has its identifier (DataSet.is_synchronized).
     return SimpleNamespace(
-        ds_meta_data=SimpleNamespace(dataset_doi=doi, dataset_anonymous=anonymous)
+        ds_meta_data=SimpleNamespace(dataset_doi=doi, dataset_anonymous=anonymous),
+        is_synchronized=lambda: bool(doi),
     )
 
 

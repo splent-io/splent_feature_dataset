@@ -13,8 +13,9 @@ license-files = ["COPYING", "COPYING.LESSER"]
 dependencies = [
     # The rich_text and safe_url filters the pages draw a stored description
     # and a publication DOI with, and sanitize_html and is_safe_url, which
-    # clean and check them when they are saved, came in 1.20.0.
-    "splent_framework>=1.20.0",
+    # clean and check them when they are saved, came in 1.20.0; the task
+    # executor a publication runs on (TASKS_MODE), in 1.21.0.
+    "splent_framework>=1.21.0",
     "qrcode==7.4.2",
 ]
 
@@ -43,8 +44,8 @@ archetype = "full"
 [tool.splent.contract.provides]
 routes     = ["/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary"]
 blueprints = ["dataset_bp"]
-models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
-commands   = ["purge", "withdraw"]
+models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey"]
+commands   = ["publication-reconcile", "purge", "withdraw"]
 hooks      = ["home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
 signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
@@ -52,19 +53,20 @@ translations = ["es"]
 docker     = []
 
 [tool.splent.contract.provides.commands_help]
+publication-reconcile = { usage = "[OPTIONS]", help = "Settle the publications that did not end, and list what is left." }
 purge = { usage = "DATASET_ID [OPTIONS]", help = "Take away the files of a withdrawn dataset, keeping its tombstone." }
 withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published dataset: its DOI answers with a tombstone." }
 
 [tool.splent.contract.requires]
 features = ["apikeys", "auth>=1.23.0"]
 features_optional = ["hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
 templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
-models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest"]
+models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey"]
 hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
@@ -101,6 +103,25 @@ DATASET_LICENSE = "CC-BY-4.0"
 # Which datasets the home page puts first: the newest, those that hold the
 # most items (uvl's UVL models), or the best rated, which takes rating.
 DATASET_HOME_ORDER = "newest"
+# The provider a publication goes through when the request names none and
+# the product installs several (zenodo, local_publication). Empty: the only
+# one installed.
+DATASET_PUBLICATION_PROVIDER = ""
+# Seconds a request that publishes (the web's publish step, API v1's publish
+# and new-version) waits for the record before it answers that the
+# publication is still under way: 503 publication_pending in v1, 202 on the
+# web; the publication goes on in the background. Keep it under the worker's
+# timeout (GUNICORN_TIMEOUT) and the proxy's (NGINX_LONG_REQUEST_TIMEOUT).
+# API v1 answers 202 at once to a request with Prefer: respond-async.
+DATASET_PUBLISH_WAIT = 100
+# Publications of one account under way at once; one more is answered 429.
+# 0 for no limit.
+DATASET_PUBLISH_MAX_IN_FLIGHT = 3
+# What a deposit carries: "sources", the dataset's files, or
+# "sources_and_derived", the files and what is derived from them (uvl's
+# Glencoe, DIMACS and SPLOT), waiting for what is still being made at most
+# DATASET_PUBLISH_WAIT seconds.
+DATASET_DEPOSIT_CONTENT = "sources"
 
 # ── Parameters ────────────────────────────────────────────────────────────
 # The type and limits of each key above, which product:validate checks a
@@ -114,9 +135,17 @@ DATASET_HOME_ORDER = "newest"
 # DATASET_HOME_ORDER has uvl = true: the SPL's model holds a node per order
 # (home_newest, home_most_items, home_most_rated), and the product's value
 # selects one, so the model can ask home_most_rated => rating.
+#
+# deploy: DATASET_PUBLISH_WAIT and DATASET_PUBLISH_MAX_IN_FLIGHT depend on
+# the deployment (its worker and proxy timeouts, its executor), so each one
+# sets them in its .env.
 [tool.splent.config_schema]
 DATASET_PUBLISHER_NAME = { type = "str", bind = "derivation", help = "Who publishes the datasets, in their metadata, mails and messages. Empty uses SITE_NAME." }
 DATASET_CATALOG_URL = { type = "url", bind = "derivation", help = "Address of the catalog the metadata names. Empty uses the site's own." }
 DATASET_QR_LOGO = { type = "str", pattern = "[^/.][^:]*\\.(png|jpe?g|gif|webp)", bind = "derivation", help = "PNG, JPG, GIF or WebP image in the product's static folder drawn in the middle of the PNG and JPG QR codes. Empty draws none." }
 DATASET_LICENSE = { type = "enum", choices = ["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"], bind = "derivation", help = "License every dataset is published under, as an SPDX identifier." }
 DATASET_HOME_ORDER = { type = "enum", choices = ["newest", "items", "rating"], bind = "derivation", uvl = true, help = "Datasets the home page puts first: the newest, those with the most items, or the best rated (rating)." }
+DATASET_PUBLICATION_PROVIDER = { type = "str", pattern = "[a-z][a-z0-9_]{0,31}", bind = "derivation", help = "Provider a publication goes through when the request names none (zenodo, local_publication). Empty: the only one installed." }
+DATASET_PUBLISH_WAIT = { type = "int", min = 0, max = 3600, bind = "deploy", help = "Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Under the worker's and the proxy's timeouts." }
+DATASET_PUBLISH_MAX_IN_FLIGHT = { type = "int", min = 0, max = 100, bind = "deploy", help = "Publications of one account under way at once (429 past it). 0 for no limit." }
+DATASET_DEPOSIT_CONTENT = { type = "enum", choices = ["sources", "sources_and_derived"], bind = "derivation", help = "What a deposit carries: the dataset's files, or also what is derived from them (PB-7)." }

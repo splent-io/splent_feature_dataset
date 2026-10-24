@@ -17,14 +17,19 @@ submitted and approved are the states of a hub that reviews what it
 publishes (D4); nothing enters them until curation exists.
 
 The lifecycle changes the dataset and leaves the commit to its caller, so a
-publication commits each step where the publisher's answer requires it.
+publication commits each step where the provider's answer requires it. The
+one move it commits itself is claim_publication's, which has to be atomic.
 """
 
 from datetime import datetime
 
 import pytz
+from sqlalchemy import update
 
 from splent_io.splent_feature_dataset.errors import DatasetStateError
+from splent_io.splent_feature_dataset.models import (
+    DOI_SCHEME as DOI,
+)
 from splent_io.splent_feature_dataset.models import (
     DataSet,
     DatasetStatus,
@@ -51,6 +56,10 @@ UNPUBLISHED = frozenset({S.DRAFT, S.SUBMITTED, S.APPROVED, S.FAILED})
 
 # The states from which a publication may start.
 PUBLISHABLE = frozenset({S.DRAFT, S.APPROVED, S.FAILED})
+
+# The states of a dataset that is public, its metadata at its provider or
+# on the way there.
+PUBLIC = frozenset({S.PUBLISHED, S.SYNC_PENDING})
 
 
 def _now():
@@ -92,25 +101,90 @@ class DatasetLifecycle:
             )
         self.transition(dataset, S.PUBLISHING)
 
-    @staticmethod
-    def record_deposition(dataset: DataSet, record_id) -> None:
-        """Where the publisher keeps the record, written as soon as it is
-        known: the one handle that ties the dataset to it if what follows
-        fails."""
-        dataset.publisher_record_id = str(record_id) if record_id else None
-        dataset.ds_meta_data.deposition_id = record_id
+    def claim_publication(self, dataset: DataSet, session, provider: str) -> None:
+        """Move ``dataset`` to publishing for ``provider``, in one UPDATE
+        that only matches while it is still in a state a publication starts
+        from, and commit it.
 
-    def publication_succeeded(self, dataset: DataSet, doi: str) -> None:
+        Of two requests that publish the same draft at once, one claims it
+        and the other is refused with DatasetStateError, so no dataset is
+        ever minted twice (PB-1). The commit is what lets a background run,
+        with a session of its own, see the claim.
+        """
+        current = dataset.get_status()
+        if current not in PUBLISHABLE:
+            raise DatasetStateError(
+                f"This dataset cannot be published: it is {current.value.replace('_', ' ')}."
+            )
+        claimed = session.execute(
+            update(DataSet)
+            .where(
+                DataSet.id == dataset.id,
+                DataSet.status.in_([state.value for state in PUBLISHABLE]),
+            )
+            .values(
+                status=S.PUBLISHING.value,
+                provider=provider,
+                publication_error=None,
+                updated_at=_now(),
+            )
+            .execution_options(synchronize_session=False)
+        ).rowcount
+        session.commit()
+        session.refresh(dataset)
+        if claimed != 1:
+            raise DatasetStateError(
+                "This dataset is being published already: another request "
+                "claimed it first."
+            )
+
+    @staticmethod
+    def record_deposition(dataset: DataSet, record_id, provider=None) -> None:
+        """Where the provider keeps the record, written as soon as it is
+        known: the one handle that ties the dataset to it if what follows
+        fails. ``provider`` is the DepositionProvider (publication.py); a
+        caller from before the providers passes Zenodo's deposition id
+        alone. ds_meta_data.deposition_id keeps the id when the provider
+        says it is a number."""
+        dataset.publisher_record_id = str(record_id) if record_id else None
+        if provider is None:
+            dataset.ds_meta_data.deposition_id = record_id
+            return
+        dataset.provider = provider.name
+        dataset.ds_meta_data.deposition_id = (
+            provider.deposition_id(str(record_id)) if record_id else None
+        )
+
+    @staticmethod
+    def forget_record(dataset: DataSet) -> None:
+        """The draft at the provider was deleted (PB-3): nothing ties the
+        dataset to it any more, and a new publication opens another."""
+        dataset.publisher_record_id = None
+        dataset.ds_meta_data.deposition_id = None
+
+    def publication_succeeded(self, dataset: DataSet, record) -> None:
+        """``record`` is the published Record (publication.py), or the DOI
+        a caller from before the providers passes."""
+        pid = record if isinstance(record, str) else record.pid
+        scheme = DOI if isinstance(record, str) else (record.pid_scheme or DOI)
         self.transition(dataset, S.PUBLISHED)
-        dataset.ds_meta_data.dataset_doi = doi
+        dataset.pid, dataset.pid_scheme = pid, scheme
+        # The DOI is also where the /doi landings and API v1 read it. An
+        # identifier of the hub's own is no DOI, and stays out of there.
+        if scheme == DOI:
+            dataset.ds_meta_data.dataset_doi = pid
         dataset.ds_meta_data.metadata_synced = True
         dataset.published_at = dataset.published_at or _now()
+        dataset.publication_error = None
 
-    def publication_failed(self, dataset: DataSet) -> None:
-        """A publication that stopped half way. Only from publishing: a
+    def publication_failed(self, dataset: DataSet, error: dict | None = None) -> None:
+        """A publication that stopped half way, and why (``error``, as
+        DataSet.publication_error keeps it). Only from publishing: a
         failure of anything else leaves the state as it was."""
         if dataset.get_status() is S.PUBLISHING:
             self.transition(dataset, S.FAILED)
+            if error is not None:
+                dataset.publication_error = {**error, "at": _now().isoformat()}
 
     # ── The metadata of a published dataset ──────────────────────────────
 

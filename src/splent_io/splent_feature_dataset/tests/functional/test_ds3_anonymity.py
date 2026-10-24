@@ -324,21 +324,22 @@ def test_the_edit_form_of_an_anonymous_draft_offers_naming_as_its_own_step(
 
 
 def test_an_anonymous_draft_is_published_anonymously(
-    test_client, make_user, make_dataset
+    test_client, make_user, make_dataset, store_file, provider
 ):
-    from unittest.mock import MagicMock, patch
-
+    from splent_io.splent_feature_dataset.models import DataSet
+    from splent_io.splent_feature_dataset.publication import Creator
     from splent_io.splent_feature_dataset.services import DataSetService
 
-    zenodo = MagicMock()
-    zenodo.create_new_deposition.return_value = {"id": 7}
-    zenodo.get_doi.return_value = "10.5072/zenodo.7"
-    zenodo.get_concept_doi.return_value = None
     with test_client.application.app_context():
         draft = _anonymous_draft(make_user, make_dataset)
-        with patch.object(DataSetService, "zip_dataset", return_value=None):
-            DataSetService().publish(draft, zenodo)
+        store_file(draft)
+        DataSetService().publish(draft)
 
-        zenodo.create_new_deposition.assert_called_once_with(draft, anonymous=True)
+        # What the provider was handed names nobody, and no account.
+        [(_, deposit)] = [call for call in provider.calls if call[0] == "create"]
+        assert deposit.anonymous is True
+        assert deposit.creators == (Creator("Anonymous"),)
+        assert deposit.notes is None
+        draft = DataSet.query.get(draft.id)
         assert draft.status == "published"
         assert draft.visibility == "anonymous"

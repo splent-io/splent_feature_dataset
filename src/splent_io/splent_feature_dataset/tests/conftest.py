@@ -33,7 +33,8 @@ def make_user():
 def make_dataset():
     """Create a dataset with its metadata and authors (call inside an app context).
 
-    ``doi=None`` gives a local (unsynchronized) dataset.
+    ``doi=None`` gives a local (unsynchronized) dataset. One with a DOI has
+    deposition 42 at its provider, ``provider`` (zenodo by default).
     """
     from splent_framework.db import db
 
@@ -44,7 +45,14 @@ def make_dataset():
         PublicationType,
     )
 
-    def _make(user, doi="10.1234/test1", title="Test dataset", origin=None, **meta):
+    def _make(
+        user,
+        doi="10.1234/test1",
+        title="Test dataset",
+        origin=None,
+        provider=None,
+        **meta,
+    ):
         ds_meta = DSMetaData(
             title=title,
             description=meta.pop("description", "<p>A <b>test</b> dataset</p>"),
@@ -66,12 +74,16 @@ def make_dataset():
                 ds_meta_data_id=ds_meta.id,
             )
         )
+        # ``provider`` binds a published one to a provider of the test
+        # (providers.py): without it, it is zenodo's, as every row from
+        # before the providers is (models.LEGACY_PROVIDER).
         dataset = DataSet(
             user_id=user.id,
             ds_meta_data_id=ds_meta.id,
             feature_model_count=2,
             dataset_origin_id=origin.id if origin else None,
             dataset_version=(origin.dataset_version + 1) if origin else 1,
+            provider=provider,
         )
         db.session.add(dataset)
         db.session.commit()
@@ -171,3 +183,26 @@ def stage(storage):
         return upload.id, parts
 
     return _stage
+
+
+@pytest.fixture
+def provider(test_app, monkeypatch):
+    """The test's publication provider (providers.FakeProvider), registered
+    as "fake" and made the default; the app's providers are put back when
+    the test ends."""
+    from splent_io.splent_feature_dataset.publication import (
+        EXTENSION,
+        register_deposition_provider,
+    )
+    from splent_io.splent_feature_dataset.tests.providers import FakeProvider
+
+    monkeypatch.setitem(
+        test_app.extensions, EXTENSION, dict(test_app.extensions.get(EXTENSION, {}))
+    )
+    monkeypatch.setattr(
+        test_app, "splent_services", dict(getattr(test_app, "splent_services", {}))
+    )
+    register_deposition_provider(test_app, FakeProvider)
+    monkeypatch.setitem(test_app.config, "DATASET_PUBLICATION_PROVIDER", "fake")
+    FakeProvider.reset()
+    return FakeProvider

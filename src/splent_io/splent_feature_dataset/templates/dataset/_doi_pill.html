@@ -21,7 +21,8 @@
 {% set _wrapper_class = wrapper_class if wrapper_class is defined else '' %}
 <div class="dataset-doi{{ ' dataset-doi--full' if _full else '' }} {{ _wrapper_class }}">
     <div class="doi-pill">
-        <span class="doi-pill-label">DOI</span>
+        {#- A DOI, or an identifier of the hub's own, which is no DOI (DL-15). -#}
+        <span class="doi-pill-label">{{ dataset.identifier_label() }}</span>
         <a href="{{ dataset.get_uvlhub_doi() }}" target="_blank"
            class="doi-pill-value"
            title="{{ dataset.get_uvlhub_doi_path() }}">
@@ -33,8 +34,8 @@
             class="dataset-doi-action"
             data-copy-target="dataset_doi_url_{{ dataset.id }}"
             data-copied-label="{{ _('Copied!') }}"
-            data-bs-toggle="tooltip" title="{{ _('Copy DOI') }}"
-            aria-label="{{ _('Copy DOI') }}">
+            data-bs-toggle="tooltip" title="{{ _('Copy DOI') if dataset.has_doi() else _('Copy link') }}"
+            aria-label="{{ _('Copy DOI') if dataset.has_doi() else _('Copy link') }}">
         {{ icon('copy') }}
     </button>
     {% endif %}

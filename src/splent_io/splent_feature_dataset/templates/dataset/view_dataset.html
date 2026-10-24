@@ -44,7 +44,7 @@
 {% block content %}
 
     {# ---------- Notices (local / unsynced) ---------- #}
-    {% if not dataset.ds_meta_data.dataset_doi %}
+    {% if not dataset.is_synchronized() %}
     <div class="alert alert-info d-flex align-items-center gap-3 mb-4">
         {{ icon('info', size=20) }}
         <div>
@@ -82,7 +82,7 @@
                     {% if dataset.ds_meta_data.dataset_anonymous %}
                         <span class="badge text-bg-secondary">Anonymous</span>
                     {% endif %}
-                    {% if not dataset.ds_meta_data.dataset_doi %}
+                    {% if not dataset.is_synchronized() %}
                         <span class="badge text-bg-info">Unsynchronized</span>
                     {% elif not dataset.is_metadata_synchronized() %}
                         <span class="badge text-bg-danger">Pending sync</span>
@@ -147,7 +147,7 @@
                 </div>
                 {% endif %}
 
-                {% if dataset.ds_meta_data.dataset_doi %}
+                {% if dataset.is_synchronized() %}
                 <div class="mb-4">
                     <h3 class="dataset-meta-label">Identifier</h3>
                     {% with full_width=True %}
@@ -168,8 +168,8 @@
                             <span class="badge {% if v.id == dataset.id %}text-bg-primary{% else %}text-bg-light{% endif %}">v{{ v.dataset_version }}</span>
                             {% if v.id == dataset.id %}
                                 <span class="fw-bold">This version</span>
-                            {% elif v.ds_meta_data.dataset_doi %}
-                                <a href="{{ url_for('dataset.subdomain_index', doi=v.ds_meta_data.dataset_doi) }}" class="link-dark">{{ v.ds_meta_data.title }}</a>
+                            {% elif v.is_synchronized() %}
+                                <a href="{{ v.get_uvlhub_doi() }}" class="link-dark">{{ v.ds_meta_data.title }}</a>
                             {% else %}
                                 <span>{{ v.ds_meta_data.title }}</span>
                             {% endif %}
@@ -199,7 +199,7 @@
                     {% if dataset.get_zenodo_url() %}
                     <a href="{{ dataset.get_zenodo_url() }}" target="_blank" rel="noopener"
                        class="btn btn-sm btn-light dataset-icon-btn"
-                       data-bs-toggle="tooltip" title="View on Zenodo" aria-label="View on Zenodo">
+                       data-bs-toggle="tooltip" title="View on {{ dataset.provider_label() }}" aria-label="View on {{ dataset.provider_label() }}">
                         {{ icon('external-link', size=16) }}
                     </a>
                     {% endif %}

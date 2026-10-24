@@ -26,6 +26,10 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`. Empty draws none |
 | `DATASET_LICENSE`        | `"CC-BY-4.0"` | The license every dataset is published under, as an SPDX identifier: `CC-BY-4.0`, `CC-BY-SA-4.0` or `CC0-1.0`. The FAIR metadata, the landing page and the deposit name it |
 | `DATASET_HOME_ORDER`     | `"newest"` | Which datasets the home section puts first: `newest`, `items` (those that hold the most items, the count the file type keeps on the dataset: uvl's UVL models) or `rating` (the best rated, which the rating feature provides) |
+| `DATASET_PUBLICATION_PROVIDER` | `""` | The provider a publication goes through when its request names none (`zenodo`, `local_publication`). Empty: the only one installed |
+| `DATASET_PUBLISH_WAIT`   | `100` | Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Keep it under the worker's and the proxy's timeouts. A deployment's setting |
+| `DATASET_PUBLISH_MAX_IN_FLIGHT` | `3` | Publications of one account under way at once; one more is answered 429. `0` for no limit. A deployment's setting |
+| `DATASET_DEPOSIT_CONTENT` | `"sources"` | What a deposit carries: `sources`, the dataset's files, or `sources_and_derived`, also what is derived from them, waited for at most `DATASET_PUBLISH_WAIT` seconds |
 
 ```toml
 [tool.splent.config]
@@ -109,19 +113,105 @@ longer from its DOI.
 |--------|-------|
 | `draft` | Being prepared. The upload and the edit form leave every dataset here |
 | `submitted`, `approved` | Sent to curation, and accepted there. Nothing enters them until curation exists |
-| `publishing` | Its publisher is minting the record: no second publication starts |
-| `published` | Public, with a DOI |
-| `sync_pending` | Published, with metadata changes the publisher has not taken yet |
-| `failed` | A publication that did not finish. Publishing again tries once more |
-| `withdrawn` | Taken down: its DOI answers with a tombstone |
+| `publishing` | Its provider is minting the record: no second publication starts |
+| `published` | Public, with its identifier: a DOI, or the hub's own |
+| `sync_pending` | Published, with metadata changes the provider has not taken yet |
+| `failed` | A publication that did not finish. Publishing again asks the provider first, and goes on from there |
+| `withdrawn` | Taken down: its identifier answers with a tombstone |
 
 `visibility` is `public`, `anonymous` (it names nobody) or
-`restricted_pending_review` (held back for curation). The record at the
-publisher is `publisher_record_id`, Zenodo's deposition id today, and
-`published_at` and `updated_at` date the rest. A row another feature
+`restricted_pending_review` (held back for curation). The provider that
+holds the record is `provider`, its record there `publisher_record_id`,
+and what it was published under `pid` and `pid_scheme` (F5-3): a DOI
+(`doi`, which `ds_meta_data.dataset_doi` holds too, for the `/doi` landings
+and API v1), or an identifier of the hub's own (local_publication's,
+`local`). `publication_error` says why the last publication did not end,
+and `published_at` and `updated_at` date the rest. A row another feature
 inserts without a state (a seeder, a test that gives a dataset a DOI to
-publish it) takes the one its metadata implies, the rule the migration
-`dataset0002_lifecycle` applied to the rows already stored.
+publish it) takes the one its metadata implies, the rule the migrations
+`dataset0002_lifecycle` and `dataset0005_neutral_pid` applied to the rows
+already stored: a DOI is its identifier, and a deposition is zenodo's.
+
+## Publishing through a provider
+
+A dataset is published by a provider: zenodo deposits it on Zenodo with a
+DOI, local_publication publishes it on the hub under an identifier of its
+own. `publication.py` is the interface they implement, `DepositionProvider`,
+and a provider registers itself from its `init_feature`, as captcha's do
+with `CaptchaService`:
+
+```python
+from splent_io.splent_feature_dataset.publication import register_deposition_provider
+
+def init_feature(app):
+    register_deposition_provider(app, MyProvider)
+```
+
+| Method | What it does |
+|--------|--------------|
+| `create(deposit)` | Opens a draft record holding the metadata, and answers its id |
+| `new_version(record_id, deposit)` | Opens a draft of a new version of a published record, without the files of the version before |
+| `upload(record_id, package)` | Puts the deposit's files in the draft |
+| `publish(record_id)` | Mints the identifier: what cannot be taken back. Answers the `Record` |
+| `fetch_record(record_id)` | The record as the provider holds it: published or not, its identifiers |
+| `delete_unpublished(record_id)` | Deletes a draft that was never published (PB-3) |
+| `discard(record_id)` | Drops the changes of a published record open for editing |
+| `update_metadata(record_id, deposit)` | Sends a published record's new metadata |
+| `landing_url(pid)`, `record_url(record_id)` | Where the record is read: on the hub (None for the `/doi` landing), and at the provider |
+
+What a provider is handed is neutral: a `Deposit`, built by
+`fair_metadata.deposit_for` from the same fields and rules as the DataCite
+record the landing serves (PB-6), and a `DepositPackage`, the ZIP written
+from hubfile's manifest of the dataset's rows (PB-7, hubfile 0.7.0; an older
+hubfile's archive otherwise). What it raises is one of the four errors of
+PB-4, each with the status a route answers and the message a person reads:
+`ProviderValidationError` (422), `ProviderAuthError` (502),
+`ProviderUnavailable` and `ProviderRateLimited` (503, with Retry-After). A
+provider never builds a response.
+
+The OpenHubs model has `publicacion` as an or-group, so a product may
+install several: a dataset keeps the one it reached (`provider`), and its
+new versions and metadata go back to it; a new publication takes the one
+its request names (`provider`), else `DATASET_PUBLICATION_PROVIDER`, else
+the only one installed.
+
+`publishing.py`'s `PublishDataset` is the one orchestrator (PB-1): the web's
+publish step, API v1's publish and new-version, and the retries all go
+through it. The request claims the dataset (an `UPDATE ... WHERE` no second
+request also wins) and hands the work to the framework's task executor
+(`TASKS_MODE`), then waits for it at most `DATASET_PUBLISH_WAIT` seconds.
+The run packages the files, opens the record, keeps its id (committed at
+once: the handle that ties the dataset to the record), uploads and
+publishes. A failure before the publish step deletes the draft it opened
+(PB-3) and leaves the dataset failed; one of the publish step that does not
+say whether it minted leaves the record named, and the next attempt asks
+the provider first, so a record is never minted twice.
+
+`splent feature:dataset publication-reconcile [--dry-run]` is what a
+product runs periodically (cron, every quarter of an hour): it completes
+the publications minted without the hub learning it, with their concept
+DOI, lets go of the drafts of those that stopped, sends the metadata
+changes that waited (`sync_pending`), and lists what it could not settle,
+exiting 1 when something is left.
+
+### API v1 (PB-2)
+
+`POST /api/v1/datasets/<id>/publish` and `/new-version` keep v1's contract
+with the clients that call them, the marketplace's `uvlhub.py` first (D5,
+option a): 200 only with the identifier minted, after the wait; past it a
+503 `publication_pending` with `status_url`, never a 4xx, which a client
+reads as "nothing was minted, send it again"; 202 at once only to a request
+with `Prefer: respond-async` (and `Prefer: wait=<seconds>` waits less). 409
+answers a publication under way, or a key still being processed; 429 an
+account with too many publications under way. The keys v1 always answered
+stay, and `pid`, `pid_scheme`, `provider` and `landing_url` follow them.
+
+The upload, publish and new-version take an optional `Idempotency-Key`
+(`idempotency.py`): the same key and the same call get the first answer
+back for a day, with `Idempotent-Replayed: true`, and nothing runs again;
+the same key with another call is a 422. An answer that does not settle the
+call (a 503, a 202) keeps nothing, so the same key sent later answers how
+the publication ended.
 
 ## Who may read, publish and delete a dataset
 
@@ -240,7 +330,7 @@ own, and one left behind expires (hubfile's `uploads-cleanup`).
 
 hubfile keeps them, under keys that name neither the owner nor the file
 (its `StorageService`, which this feature asks the service locator for).
-A download, the ZIP Zenodo gets and the ZIP of every dataset are its
+A download, the ZIP a provider gets and the ZIP of every dataset are its
 archives of the dataset's files, built from their rows, as uvlhub laid them
 out (in uvlhub `uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what
 uvl derives); deleting a draft or purging a withdrawn dataset sends its files to
@@ -253,7 +343,7 @@ when hubfile is there.
 Which files the hub takes is hubfile's registry's to say: a replaced file
 and a new version are checked as their type asks there, whatever the case
 of their extension, and a new version that ends up with no file is never
-sent to Zenodo. The download menus offer the folders of the archive, named
+sent to its provider. The download menus offer the folders of the archive, named
 by the features that make them (`downloads.py`, `register_format_label`).
 
 `uvl.py`'s `is_uvl` is deprecated: the REST API v1 is UVL-shaped by its
@@ -281,7 +371,8 @@ reaches them in two ways, and both leave the page or the call working
 when the feature is missing.
 
 - Services, through the service locator (`HubfileService`,
-  `StorageService`, `ZenodoService`…), never through an import.
+  `StorageService`…), never through an import, and the publication
+  providers, which register themselves (`publication.py`).
 - Slots on its pages, which the features above fill from their `hooks.py`.
 
 | Slot | Where | Filled by |

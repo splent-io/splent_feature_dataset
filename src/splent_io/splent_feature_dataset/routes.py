@@ -210,15 +210,22 @@ def _generate_bibtex(dataset: DataSet) -> str:
 def _build_dataset_qr_response(
     dataset: DataSet, fmt: str = "png", download: bool = False
 ):
-    if not dataset.ds_meta_data.dataset_doi:
+    if not dataset.is_synchronized():
         abort(404, description="QR available only for synchronized datasets with DOI.")
 
     fmt = (fmt or "png").lower()
     if fmt not in {"png", "jpg", "jpeg", "svg"}:
         fmt = "png"
 
-    target_url = url_for(
-        "dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi, _external=True
+    # Its landing: the DOI's, or the one its provider names.
+    target_url = (
+        url_for(
+            "dataset.subdomain_index",
+            doi=dataset.ds_meta_data.dataset_doi,
+            _external=True,
+        )
+        if dataset.has_doi()
+        else dataset.get_uvlhub_doi()
     )
 
     if fmt == "svg":
@@ -426,7 +433,16 @@ def subdomain_index(doi):
     dataset = dataset_service.find_by_doi(doi)
     if dataset is None:
         abort(404)
-    # A withdrawn dataset leaves its tombstone at its DOI (DL-2).
+    return landing_response(dataset)
+
+
+def landing_response(dataset: DataSet):
+    """The landing of a published dataset: its tombstone when it was
+    withdrawn (DL-2), its FAIR metadata for a client that asks for it, and
+    its page otherwise. The /doi landing answers with it, and so does the
+    landing a provider of identifiers of the hub's own serves
+    (local_publication's /records/<pid>/)."""
+    # A withdrawn dataset leaves its tombstone at its identifier (DL-2).
     if dataset.is_withdrawn():
         return _tombstone(dataset)
     access.readable_or_404(dataset)
@@ -493,16 +509,18 @@ def subdomain_index(doi):
     fair_meta = {
         "dc_tags": fair_metadata.build_dublin_core_tags(dataset, publisher),
         "json_ld_str": json_ld_payload,
-        "landing_url": f"{host_url.rstrip('/')}/doi/{meta.dataset_doi or ''}/",
+        "landing_url": (
+            f"{host_url.rstrip('/')}/doi/{meta.dataset_doi}/"
+            if meta.dataset_doi
+            else fair_metadata.provider_landing(dataset)
+            or f"{host_url.rstrip('/')}/doi//"
+        ),
         "doi_url": (
             f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None
         ),
         "license_url": fair_metadata.dataset_license().url,
-        "zenodo_url": (
-            f"https://zenodo.org/record/{meta.deposition_id}"
-            if meta.deposition_id
-            else None
-        ),
+        # The record at its provider (Zenodo's), when it has one.
+        "zenodo_url": fair_metadata.record_url(dataset),
     }
 
     resp = make_response(_render_dataset(dataset, fair_meta=fair_meta))
@@ -526,7 +544,8 @@ def get_unsynchronized_dataset(dataset_id):
 
 def _citation(dataset: DataSet) -> str:
     """How to cite ``dataset``: its authors (or Anonymous), year, title,
-    publisher and DOI, the citation a tombstone keeps."""
+    publisher and DOI (or its landing, for an identifier of the hub's own),
+    the citation a tombstone keeps."""
     meta = dataset.ds_meta_data
     names = [a.name.strip() for a in public_authors(dataset) if a.name]
     year = (dataset.published_at or dataset.created_at).year
@@ -537,6 +556,8 @@ def _citation(dataset: DataSet) -> str:
     ]
     if meta.dataset_doi:
         parts.append(f"https://doi.org/{meta.dataset_doi}")
+    elif dataset.is_synchronized():
+        parts.append(dataset.get_uvlhub_doi())
     return " ".join(parts)
 
 

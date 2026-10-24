@@ -16,17 +16,10 @@ does an edit; publishing is a step of its own, which the dialog's
 confirmation has to come with.
 """
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from werkzeug.datastructures import MultiDict
-
-
-def _publish_mock():
-    zenodo = MagicMock()
-    zenodo.create_new_deposition.return_value = {"id": 7}
-    zenodo.get_doi.return_value = "10.5072/zenodo.7"
-    return zenodo
 
 
 def test_a_get_cannot_publish_a_draft(test_client, make_user, make_dataset, login):
@@ -36,28 +29,28 @@ def test_a_get_cannot_publish_a_draft(test_client, make_user, make_dataset, logi
         draft_id = make_dataset(make_user(), doi=None).id
     login()
 
-    with patch.object(DataSetService, "upload_to_zenodo") as upload:
+    with patch.object(DataSetService, "request_publication") as publish:
         response = test_client.get(f"/datasets/sync/{draft_id}")
 
     assert response.status_code == 405
-    upload.assert_not_called()
+    publish.assert_not_called()
 
 
-def test_a_post_publishes_the_draft(test_client, make_user, make_dataset, login):
-    from splent_io.splent_feature_dataset.services import DataSetService
-
+def test_a_post_publishes_the_draft(
+    test_client, make_user, make_dataset, store_file, login, provider
+):
     with test_client.application.app_context():
-        draft_id = make_dataset(make_user(), doi=None).id
+        draft = make_dataset(make_user(), doi=None)
+        store_file(draft)
+        draft_id = draft.id
     login()
 
-    with patch.object(
-        DataSetService, "upload_to_zenodo", return_value="10.5072/zenodo.7"
-    ) as upload:
-        response = test_client.post(f"/datasets/sync/{draft_id}", data={"confirm": "1"})
+    response = test_client.post(f"/datasets/sync/{draft_id}", data={"confirm": "1"})
 
     assert response.status_code == 200
-    assert response.get_json()["doi"] == "10.5072/zenodo.7"
-    upload.assert_called_once()
+    [record_id] = provider.records
+    assert response.get_json()["doi"] == provider.pid_of(record_id)
+    assert provider.names() == ["create", "upload", "publish"]
 
 
 def test_a_post_without_the_confirmation_publishes_nothing(
@@ -71,17 +64,17 @@ def test_a_post_without_the_confirmation_publishes_nothing(
         draft_id = make_dataset(make_user(), doi=None).id
     login()
 
-    with patch.object(DataSetService, "upload_to_zenodo") as upload:
+    with patch.object(DataSetService, "request_publication") as publish:
         response = test_client.post(f"/datasets/sync/{draft_id}")
 
     assert response.status_code == 400
     assert "confirm" in response.get_json()["error"]
-    upload.assert_not_called()
+    publish.assert_not_called()
 
 
 @pytest.mark.parametrize("dataset_type", ["draft", "zenodo_anonymous"])
 def test_a_published_dataset_keeps_its_doi_and_its_authorship(
-    test_client, make_user, make_dataset, dataset_type
+    test_client, make_user, make_dataset, dataset_type, provider
 ):
     from splent_io.splent_feature_dataset.models import DataSet
     from splent_io.splent_feature_dataset.services import (
@@ -97,25 +90,22 @@ def test_a_published_dataset_keeps_its_doi_and_its_authorship(
         ]
     )
     with test_client.application.app_context():
-        published_id = make_dataset(make_user(), doi="10.1234/kept").id
+        published_id = make_dataset(make_user(), doi="10.1234/kept", provider="fake").id
         dataset = DataSet.query.get(published_id)
-        zenodo = MagicMock()
 
         with pytest.raises(DatasetMetadataValidationError):
-            DataSetService().update_metadata_from_request(
-                dataset, form, zenodo_service=zenodo
-            )
+            DataSetService().update_metadata_from_request(dataset, form)
 
         dataset = DataSet.query.get(published_id)
         assert dataset.ds_meta_data.dataset_doi == "10.1234/kept"
         assert dataset.ds_meta_data.deposition_id == 42
         assert dataset.ds_meta_data.dataset_anonymous is not True
         assert dataset.ds_meta_data.title == "Test dataset"
-        zenodo.update_deposition.assert_not_called()
+        assert provider.calls == []
 
 
 def test_editing_a_published_dataset_still_updates_its_metadata(
-    test_client, make_user, make_dataset
+    test_client, make_user, make_dataset, provider
 ):
     from splent_io.splent_feature_dataset.models import DataSet
     from splent_io.splent_feature_dataset.services import DataSetService
@@ -124,17 +114,17 @@ def test_editing_a_published_dataset_still_updates_its_metadata(
         [("title", "Renamed"), ("description", "d"), ("dataset_type", "zenodo")]
     )
     with test_client.application.app_context():
-        published_id = make_dataset(make_user(), doi="10.1234/kept").id
-        zenodo = MagicMock()
+        published_id = make_dataset(make_user(), doi="10.1234/kept", provider="fake").id
 
         DataSetService().update_metadata_from_request(
-            DataSet.query.get(published_id), form, zenodo_service=zenodo
+            DataSet.query.get(published_id), form
         )
 
         dataset = DataSet.query.get(published_id)
         assert dataset.ds_meta_data.title == "Renamed"
         assert dataset.ds_meta_data.dataset_doi == "10.1234/kept"
-        zenodo.update_deposition.assert_called_once()
+        [(name, record_id, deposit)] = provider.calls
+        assert (name, record_id, deposit.title) == ("update_metadata", "42", "Renamed")
 
 
 def test_the_edit_form_of_a_published_dataset_offers_no_other_type(

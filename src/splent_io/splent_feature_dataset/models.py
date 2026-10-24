@@ -1,13 +1,14 @@
 from datetime import datetime
 from enum import Enum
 from typing import List
+from urllib.parse import urlsplit
 
 import pytz
 from flask import request
 from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
-from sqlalchemy import event, select
+from sqlalchemy import UniqueConstraint, event, select
 from sqlalchemy import inspect as sa_inspect
 
 from splent_framework.db import db
@@ -250,11 +251,24 @@ class DataSet(db.Model):
         default=DatasetVisibility.PUBLIC.value,
         server_default=DatasetVisibility.PUBLIC.value,
     )
-    # The record at the publisher, whichever it is: Zenodo's deposition id
-    # today. ds_meta_data.deposition_id keeps the same value for what reads
-    # it there (the API, zenodo) until the publication providers of H6.
+    # The record at the provider that publishes it (publication.py): which
+    # provider, and its record there, written as soon as the provider opens
+    # it. ds_meta_data.deposition_id keeps the record id too when it is a
+    # number (zenodo's), for what reads it there (API v1, the rows of
+    # uvlhub 2.12).
+    provider = db.Column(db.String(32))
     publisher_record_id = db.Column(db.String(255))
+    # The identifier it was published under, neutral (F5-3): a DOI
+    # (pid_scheme "doi", also in ds_meta_data.dataset_doi, which the /doi
+    # landings and API v1 read), or the hub's own (local_publication's).
+    pid = db.Column(db.String(255), index=True)
+    pid_scheme = db.Column(db.String(16))
     published_at = db.Column(db.DateTime)
+    # Why the last publication did not end, for its owner and the
+    # reconciliation: {"code", "message", "status", "retry_after", "at",
+    # "minted"}, minted being None when the provider may have minted the
+    # record and could not say. Empty once it is published.
+    publication_error = db.Column(db.JSON)
     # Set when it is withdrawn (DL-2): when, why, by whom, and the note the
     # tombstone shows.
     withdrawn_at = db.Column(db.DateTime)
@@ -401,10 +415,23 @@ class DataSet(db.Model):
         return list(getattr(self, "hubfiles", None) or [])
 
     def is_synchronized(self) -> bool:
-        """Whether it has a DOI: published, out of sync with its publisher,
-        or withdrawn. Whether it may be shown is the access policy's
-        question (access.py), not this one."""
+        """Whether it has its identifier, a DOI or the hub's own: published,
+        out of sync with its publisher, or withdrawn. Whether it may be
+        shown is the access policy's question (access.py), not this one."""
+        return bool(self.pid or (self.ds_meta_data and self.ds_meta_data.dataset_doi))
+
+    def get_pid(self) -> str | None:
+        """The identifier it was published under: its DOI, or the one its
+        provider minted. None for a draft."""
+        return (self.ds_meta_data and self.ds_meta_data.dataset_doi) or self.pid
+
+    def has_doi(self) -> bool:
         return bool(self.ds_meta_data and self.ds_meta_data.dataset_doi)
+
+    def identifier_label(self) -> str:
+        """What the pages call its identifier: DOI, or ID for one that is
+        the hub's own, which is no DOI (DL-15)."""
+        return "DOI" if self.has_doi() else "ID"
 
     def get_status(self) -> DatasetStatus:
         return DatasetStatus(self.status or DatasetStatus.DRAFT.value)
@@ -452,12 +479,25 @@ class DataSet(db.Model):
             return None
         return PUBLICATION_TYPE_LABELS.get(self.ds_meta_data.publication_type, None)
 
-    def get_zenodo_url(self) -> str:
-        return (
-            f"https://zenodo.org/record/{self.ds_meta_data.deposition_id}"
-            if self.ds_meta_data.dataset_doi
-            else None
-        )
+    def record_url(self) -> str | None:
+        """The page of its record at the provider that published it
+        (Zenodo's record), or None: a draft, or a provider without pages."""
+        if not self.is_synchronized():
+            return None
+        from splent_io.splent_feature_dataset.fair_metadata import record_url
+
+        return record_url(self)
+
+    def get_zenodo_url(self) -> str | None:
+        """The page of its record at its provider (record_url): the name
+        the pages and the API have always called."""
+        return self.record_url()
+
+    def provider_label(self) -> str:
+        """What the pages call the provider that publishes it."""
+        from splent_io.splent_feature_dataset.publication import provider_label
+
+        return provider_label(self.provider) or "Zenodo"
 
     def count_feature_models(self) -> int:
         return self.feature_model_count or 0
@@ -484,7 +524,9 @@ class DataSet(db.Model):
         idx = doi.find("/doi")
         if idx != -1:
             return doi[idx:]
-        return doi  # fallback: return the full value if no "/doi" segment
+        # The landing a provider of the hub's own identifiers names
+        # (/records/<pid>/): its path.
+        return urlsplit(doi).path or doi
 
     def is_anonymous(self) -> bool:
         return self.get_visibility() is DatasetVisibility.ANONYMOUS
@@ -520,6 +562,13 @@ class DataSet(db.Model):
             "files_count": self.get_files_count(),
             "total_size_in_bytes": self.get_file_total_size(),
             "total_size_in_human_format": self.get_file_total_size_for_human(),
+            # Added in dataset 0.7.0, after the keys v1 always had: the
+            # lifecycle, and the identifier whatever its scheme (F5-3).
+            "status": self.get_status().value,
+            "provider": self.provider,
+            "pid": self.get_pid(),
+            "pid_scheme": self.pid_scheme or ("doi" if self.has_doi() else None),
+            "landing_url": self.get_uvlhub_doi() if self.is_synchronized() else None,
         }
 
     def get_zenodo_deposition(self) -> int:
@@ -684,6 +733,44 @@ class DOIMapping(db.Model):
     dataset_doi_new = db.Column(db.String(120))
 
 
+class IdempotencyKey(db.Model):
+    """An Idempotency-Key an API client sent, and what the hub answered it
+    (PB-2, idempotency.py).
+
+    A client that does not know whether a call went through (a timeout, a
+    dropped connection) sends it again with the same key, and gets the
+    first answer back instead of a second draft or a second DOI. Keyed by
+    the account and the key, so two clients never share one; the
+    fingerprint is the call it was first sent with, and the same key with
+    another call is refused.
+    """
+
+    __tablename__ = "dataset_idempotency_key"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_dataset_idempotency_key_user_key"),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "user.id",
+            ondelete="CASCADE",
+            name="fk_dataset_idempotency_key_user_id_user",
+        ),
+        nullable=False,
+    )
+    key = db.Column(db.String(255), nullable=False)
+    fingerprint = db.Column(db.String(64), nullable=False)
+    # in_progress while the first call runs, done once it has its answer.
+    status = db.Column(db.String(16), nullable=False)
+    response_status = db.Column(db.Integer)
+    response_body = db.Column(db.Text)
+    created_at = db.Column(
+        db.DateTime, nullable=False, default=lambda: datetime.now(pytz.utc)
+    )
+
+
 # Evento: Crear automáticamente ds_metrics cuando se crea un nuevo dataset
 @event.listens_for(DSMetaData, "after_insert")
 def create_ds_metrics_on_metadata_create(mapper, connection, target):
@@ -692,6 +779,14 @@ def create_ds_metrics_on_metadata_create(mapper, connection, target):
         metrics = DSMetrics(number_of_features=0, number_of_models=0)
         db.session.add(metrics)
         target.ds_metrics = metrics
+
+
+#: The scheme of a DOI, in DataSet.pid_scheme.
+DOI_SCHEME = "doi"
+
+#: The provider of every deposition made before there were providers: uvlhub
+#: 2.12 and dataset up to 0.6 published on Zenodo alone.
+LEGACY_PROVIDER = "zenodo"
 
 
 def state_from_metadata(doi, metadata_synced, deposition_id, anonymous):
@@ -760,3 +855,10 @@ def _state_from_metadata(mapper, connection, target):
         target.visibility = visibility.value
     if target.publisher_record_id is None and deposition_id:
         target.publisher_record_id = str(deposition_id)
+    # The rule of the migration that made the identifier neutral
+    # (dataset0005): a DOI is the identifier, and a deposition is zenodo's,
+    # the only provider uvlhub had.
+    if doi and target.pid is None:
+        target.pid, target.pid_scheme = doi, DOI_SCHEME
+    if deposition_id and target.provider is None:
+        target.provider = LEGACY_PROVIDER

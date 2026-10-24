@@ -1,11 +1,16 @@
 """The dataset pages that change things: upload, edit metadata, replace a
-draft's file, publish a new version, publish to Zenodo (sync, retry),
-delete, and the TinyMCE runtime the forms load.
+draft's file, publish a new version, publish (sync, retry), delete, and the
+TinyMCE runtime the forms load.
 
 The files go through hubfile (its uploads and its storage), publication
-through zenodo: features stacked on top of this one, reached through the
-service locator (see services._optional), never imported. The import of a
-model by URL, flamapyIDE's way in, is the uvl feature's (/dataset/import).
+through a provider (zenodo, local_publication: publication.py): features
+stacked on top of this one, reached through the service locator (see
+services._optional), never imported. The import of a model by URL,
+flamapyIDE's way in, is the uvl feature's (/dataset/import).
+
+A publication waits at most DATASET_PUBLISH_WAIT seconds for its record
+(publishing.py); past that the page answers 202, and the list shows the
+dataset as publishing until it is.
 """
 
 import logging
@@ -37,14 +42,21 @@ from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraf
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
+from splent_io.splent_feature_dataset.publication import (
+    ProviderError,
+    PublicationFailed,
+)
+from splent_io.splent_feature_dataset.publishing import (
+    PUBLISHED,
+    PUBLISHING,
+    PublicationThrottled,
+)
 from splent_io.splent_feature_dataset.services import (
     CONFIRM_NAMED_FIELD,
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
-    _optional,
-    _required,
 )
-from splent_io.splent_feature_dataset.signals import dataset_published, dataset_updated
+from splent_io.splent_feature_dataset.signals import dataset_updated
 
 logger = logging.getLogger(__name__)
 
@@ -60,8 +72,17 @@ def _announce_update(dataset):
     dataset_updated.send(current_app._get_current_object(), dataset=dataset)
 
 
-def _announce_published(dataset):
-    dataset_published.send(current_app._get_current_object(), dataset=dataset)
+def _refused(exc):
+    """The JSON answer of a publication that did not happen (PB-4): the
+    status its error says, and the message a person reads."""
+    if isinstance(exc, PublicationThrottled):
+        return jsonify({"error": str(exc), "message": str(exc)}), 429
+    if isinstance(exc, (ProviderError, PublicationFailed)):
+        return (
+            jsonify({"error": exc.user_message, "message": exc.user_message}),
+            exc.http_status,
+        )
+    return jsonify({"error": str(exc), "message": str(exc)}), 400
 
 
 @dataset_bp.route("/datasets/upload", methods=["GET", "POST"])
@@ -124,15 +145,14 @@ def edit_metadata(dataset_id):
         is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
         try:
             update_result = dataset_service.update_metadata_from_request(
-                dataset,
-                request.form,
-                zenodo_service=_optional("ZenodoService"),
+                dataset, request.form
             )
             _announce_update(dataset)  # explore re-indexes it
             if update_result.get("sync_deferred"):
                 warning_message = (
-                    "Dataset metadata updated locally. Zenodo is currently unavailable, "
-                    "so synchronization is still pending."
+                    "Dataset metadata updated locally. "
+                    f"{dataset.provider_label()} is currently unavailable, so "
+                    "synchronization is still pending."
                 )
                 flash(warning_message, "warning")
                 if is_ajax:
@@ -169,6 +189,10 @@ def edit_metadata(dataset_id):
             if is_ajax:
                 return jsonify({"message": f"Error updating metadata: {exc}"}), 400
             flash(f"Error updating metadata: {exc}", "danger")
+        except ProviderError as exc:
+            if is_ajax:
+                return jsonify({"message": exc.user_message}), exc.http_status
+            flash(exc.user_message, "danger")
         except Exception as exc:
             logger.exception(
                 "[EDIT DATASET] Unexpected error updating dataset %s", dataset_id
@@ -254,31 +278,32 @@ def new_dataset_version(dataset_id):
     if refusal is not None:
         return refusal
     try:
+        # Indexing: explore listens to dataset-published, sent on publication.
         new_dataset = dataset_service.create_new_version(
-            dataset,
-            request.files.get("file"),
-            current_user,
-            zenodo_service=_required("ZenodoService"),
+            dataset, request.files.get("file"), current_user
         )
-        _announce_published(new_dataset)  # explore indexes it and its files
+    except (ProviderError, PublicationFailed, PublicationThrottled) as exc:
+        return _refused(exc)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
-    except Exception as exc:  # noqa: BLE001 - surface Zenodo/versioning failures to the client
+    except Exception as exc:  # noqa: BLE001 - surface the versioning failures to the client
         logger.exception("[NEW VERSION] Unexpected error for dataset %s", dataset_id)
         return jsonify(
             {"message": f"Unexpected error creating the new version: {exc}"}
-        ), 400
-    return (
-        jsonify(
-            {
-                "message": "New version published to Zenodo.",
-                "dataset_id": new_dataset.id,
-                "doi": new_dataset.ds_meta_data.dataset_doi,
-                "version": new_dataset.dataset_version,
-            }
-        ),
-        200,
-    )
+        ), 500
+    answer = {
+        "dataset_id": new_dataset.id,
+        "doi": new_dataset.ds_meta_data.dataset_doi,
+        "pid": new_dataset.get_pid(),
+        "version": new_dataset.dataset_version,
+    }
+    if not new_dataset.is_published():
+        answer["message"] = (
+            "The new version is being published: it shows as published once it is."
+        )
+        return jsonify(answer), 202
+    answer["message"] = f"New version published to {new_dataset.provider_label()}."
+    return jsonify(answer), 200
 
 
 _DATASET_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
@@ -336,8 +361,8 @@ def retry_sync_dataset(dataset_id):
     if refusal is not None:
         return refusal
 
-    if not dataset.ds_meta_data.dataset_doi:
-        return jsonify({"error": "Dataset is not synchronized with Zenodo yet"}), 400
+    if not dataset.is_synchronized():
+        return jsonify({"error": "Dataset is not published yet"}), 400
 
     if dataset.status == "withdrawn":
         return jsonify({"error": "Dataset is withdrawn"}), 400
@@ -345,38 +370,42 @@ def retry_sync_dataset(dataset_id):
     if dataset.ds_meta_data.metadata_synced:
         return jsonify({"error": "Dataset metadata is already in sync"}), 400
 
+    label = dataset.provider_label()
     try:
-        dataset_service._sync_metadata_in_zenodo_if_needed(
-            dataset, _required("ZenodoService")
-        )
+        dataset_service.sync_metadata(dataset)
         dataset_service.mark_metadata_synced(dataset)
         _announce_update(dataset)  # explore re-indexes it
+    except ProviderError as exc:
+        logger.warning("[RETRY SYNC] Dataset %s: %s", dataset_id, exc)
+        return jsonify({"error": exc.user_message}), exc.http_status
     except Exception as exc:
         logger.exception(f"[RETRY SYNC ERROR] {exc}")
-        return jsonify({"error": f"Zenodo sync failed: {exc}"}), 500
+        return jsonify({"error": f"{label} sync failed: {exc}"}), 500
 
-    return jsonify({"message": "Metadata successfully synced to Zenodo"}), 200
+    return jsonify({"message": f"Metadata successfully synced to {label}"}), 200
 
 
 @dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST"])
 @login_required
 @is_dataset_owner
 def sync_dataset(dataset_id):
-    """Publish a draft to Zenodo, which mints a DOI nobody can take back.
+    """Publish a draft, which mints an identifier nobody can take back (a
+    DOI at Zenodo).
 
     The publish step of DS-4, and the only way the web publishes. POST only,
     so it carries the form's CSRF token (as a GET, a link or an image on any
     page published the visitor's draft), and with the confirmation the
     dialog sends, so nothing publishes by posting here unasked. The record
     names the authors, or nobody, as the draft does. An account carried
-    over from uvlhub.io confirms its address first.
+    over from uvlhub.io confirms its address first. ``provider`` chooses
+    one when the product has several.
     """
     dataset = dataset_service.get_or_404(dataset_id)
     refusal = _must_confirm_the_address_first()
     if refusal is not None:
         return refusal
 
-    if dataset.ds_meta_data.dataset_doi:
+    if dataset.is_synchronized():
         return jsonify({"error": "Dataset already synchronized"}), 400
 
     payload = request.get_json(silent=True) or request.form
@@ -394,16 +423,38 @@ def sync_dataset(dataset_id):
         )
 
     try:
-        doi = dataset_service.upload_to_zenodo(
-            dataset, dataset.ds_meta_data, current_user=current_user
+        outcome = dataset_service.request_publication(
+            dataset, provider=payload.get("provider") or None
         )
+    except (ProviderError, PublicationThrottled) as exc:
+        return _refused(exc)
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         logger.exception(f"[SYNC ERROR] {exc}")
-        return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
+        return jsonify({"error": "The publication could not be completed."}), 500
     # Indexing: explore listens to dataset-published, sent on publication.
-    return jsonify({"message": "Dataset synchronized", "doi": doi}), 200
+    if outcome.state == PUBLISHED:
+        published = outcome.dataset
+        return jsonify(
+            {
+                "message": "Dataset synchronized",
+                "doi": published.ds_meta_data.dataset_doi,
+                "pid": published.get_pid(),
+                "landing_url": published.get_uvlhub_doi(),
+            }
+        ), 200
+    if outcome.state == PUBLISHING:
+        return jsonify(
+            {
+                "message": (
+                    "The publication is under way: the dataset shows as "
+                    "published once it is."
+                ),
+                "status": "publishing",
+            }
+        ), 202
+    return _refused(PublicationFailed(outcome.error))
 
 
 @dataset_bp.route("/datasets/<int:dataset_id>/withdraw", methods=["POST"])
