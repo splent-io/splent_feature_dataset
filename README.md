@@ -24,15 +24,32 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (JSON-LD, Dublin Core, DataCite, Turtle), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
 | `DATASET_CATALOG_URL`    | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
 | `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`. Empty draws none |
-| `DATASET_IMPORT_ALLOWED_HOSTS` | `["ide.flamapy.org", "raw.githubusercontent.com"]` | Hosts a model may be imported from by URL (`/dataset/import?import=<url>`, the flamapy IDE's way in). Any other host is refused, and so is one that resolves to a private, loopback or link-local address; redirects are not followed |
-| `DATASET_IMPORT_MAX_BYTES` | `10485760` | Most bytes a model imported by URL may have |
+| `DATASET_LICENSE`        | `"CC-BY-4.0"` | The license every dataset is published under, as an SPDX identifier: `CC-BY-4.0`, `CC-BY-SA-4.0` or `CC0-1.0`. The FAIR metadata, the landing page and the deposit name it |
+| `DATASET_HOME_ORDER`     | `"newest"` | Which datasets the home section puts first: `newest`, `items` (those that hold the most items, the count the file type keeps on the dataset: uvl's UVL models) or `rating` (the best rated, which the rating feature provides) |
 
 ```toml
 [tool.splent.config]
 DATASET_PUBLISHER_NAME = "Model Archive"
 DATASET_CATALOG_URL = "https://models.example.org"
 DATASET_QR_LOGO = "media/logos/logo.png"
+DATASET_HOME_ORDER = "items"
 ```
+
+Each one has its type in `[tool.splent.config_schema]`, which
+`product:validate` checks a product's value against and the framework
+resolves at boot. `DATASET_HOME_ORDER` has `uvl = true`: the SPL's model
+holds a node per order (`home_newest`, `home_most_items`, `home_most_rated`),
+the product's value selects one, and the model asks
+`home_most_rated => rating`. An order no feature of the product provides
+shows the newest, with a warning (`home.py`, whose `register_home_order` is
+how a feature provides one).
+
+The import of a model by URL and its `DATASET_IMPORT_ALLOWED_HOSTS` and
+`DATASET_IMPORT_MAX_BYTES` went to the uvl feature in 0.6.0, as
+`UVL_IMPORT_ALLOWED_HOSTS` and `UVL_IMPORT_MAX_SIZE`, and the GET of
+`/dataset/import` no longer fetches anything (UV-1). The deletion window of
+§5.5 is gone with DL-2: a draft is deleted whatever its age, and a published
+dataset is withdrawn, never deleted.
 
 ## Pages
 
@@ -58,7 +75,7 @@ it in the framework's menu registry.
 
 | Key | Order | Icon | Opens | Current on |
 |-----|-------|------|-------|------------|
-| `dataset_upload` | 10 | `upload` | `/datasets/upload` | The upload and the import from a URL |
+| `dataset_upload` | 10 | `upload` | `/datasets/upload` | The upload |
 | `dataset_list` | 20 | `folder` | `/datasets/list` | My datasets and the edit form |
 
 An entry whose page the product does not serve is left out. A product
@@ -110,7 +127,7 @@ publish it) takes the one its metadata implies, the rule the migration
 
 `DatasetAccessPolicy` (`access.py`) is the one rule, which the pages, the
 download (`/datasets/download/<id>`), the QR, the BibTeX and the REST API
-of this feature ask, and so do hubfile, flamapy, factlabel, rating,
+of this feature ask, and so do hubfile, uvl, factlabel, rating,
 explore and statistics, through the service locator
 (`DatasetAccessPolicy`). It is also the resolver of the framework's file
 access for the files owned by `splent_feature_dataset`.
@@ -193,9 +210,9 @@ publisher of a dataset, and the transfer offers it made or received go.
 
 ## Creating a dataset
 
-The upload form, the REST API and the import from flamapyIDE create a draft
-the same way, in `creation.py`, and either the whole of it is there or
-nothing is (DL-3).
+The upload form and the REST API create a draft the same way, in
+`creation.py` (and so does the upload form an import by URL opens, uvl's),
+and either the whole of it is there or nothing is (DL-3).
 
 - `DatasetDraft` reads and checks what the dataset says of itself, with the
   same rules wherever it comes from: the title as plain text, the
@@ -206,9 +223,9 @@ nothing is (DL-3).
   names it, before anything is written. The edit form checks the title,
   the publication DOI and the tags the same way.
 - `CreateDataset` takes the files from hubfile's uploads: the parts of the
-  upload the form names (`upload_id` and `upload_parts[]`), or, for the API
-  and the import, the content handed over, staged in an upload of its own
-  in the same transaction. Each file was checked as its type asks when it
+  upload the form names (`upload_id` and `upload_parts[]`), or, for the API,
+  the content handed over, staged in an upload of its own in the same
+  transaction. Each file was checked as its type asks when it
   came in (hubfile's registry of file types: a UVL model that does not
   parse is refused), so a refused ZIP leaves no draft behind.
 - One transaction makes the metadata, the dataset, its authors and its
@@ -225,30 +242,46 @@ hubfile keeps them, under keys that name neither the owner nor the file
 (its `StorageService`, which this feature asks the service locator for).
 A download, the ZIP Zenodo gets and the ZIP of every dataset are its
 archives of the dataset's files, built from their rows, as uvlhub laid them
-out (`uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what flamapy
-derives); deleting a draft or purging a withdrawn dataset sends its files to
+out (in uvlhub `uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what
+uvl derives); deleting a draft or purging a withdrawn dataset sends its files to
 the trash; and a transfer is the change of the owner, after moving any file
 still in its old owner's folder (the layout of hubfile 0.4) to its key, in
 the same transaction. Without hubfile a dataset has no files. That storage
 came in hubfile 0.5.0: `requires.features_optional` asks for that release
 when hubfile is there.
 
-Which files are UVL models is `uvl.is_uvl`'s answer for the API's names,
-whatever the case of their extension; which ones the hub takes is hubfile's
-registry's. A new version that ends up with no file is never sent to
-Zenodo.
+Which files the hub takes is hubfile's registry's to say: a replaced file
+and a new version are checked as their type asks there, whatever the case
+of their extension, and a new version that ends up with no file is never
+sent to Zenodo. The download menus offer the folders of the archive, named
+by the features that make them (`downloads.py`, `register_format_label`).
+
+`uvl.py`'s `is_uvl` is deprecated: the REST API v1 is UVL-shaped by its
+contract (`uvl_content`, a model named after the title) and asks it until
+the API leaves this feature (dataset_api, H7), and hubfile 0.5.0 imports it
+as it loads. Every other place asks the uvl feature.
+
+## FAIR metadata
+
+The JSON-LD, Dublin Core, DataCite and Turtle of a dataset name
+`DATASET_PUBLISHER_NAME` as publisher and `DATASET_LICENSE` as license. What
+format its files are in is the file types' to say: the feature that knows a
+type registers its media type and the specification its files conform to
+(`fair_metadata.register_format`; uvl registers `text/plain` and the UVL
+specification), and a file of a type nobody registered is
+`application/octet-stream` and conforms to nothing.
 
 ## The features stacked on top
 
-hubfile, featuremodel, zenodo, rating, statistics and explore require
-this feature, and flamapy and factlabel build on hubfile. This feature
+hubfile, uvl, zenodo, rating, statistics and explore require this
+feature, and factlabel builds on hubfile. This feature
 requires none of them, so a product line can state `hubfile => dataset`
 without the reverse, which would leave no product it could load. It
 reaches them in two ways, and both leave the page or the call working
 when the feature is missing.
 
 - Services, through the service locator (`HubfileService`,
-  `FeatureModelService`, `ZenodoService`…), never through an import.
+  `StorageService`, `ZenodoService`…), never through an import.
 - Slots on its pages, which the features above fill from their `hooks.py`.
 
 | Slot | Where | Filled by |
@@ -262,10 +295,12 @@ when the feature is missing.
 
 The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
 argument, those of `dataset.view.*` get the dataset, and those of
-`dataset.form.upload` get the files already staged for the upload (an
+`dataset.form.upload` get the files already staged for the upload (uvl's
 import from a URL), as `[{name, part, size}]`, and `upload_id`, the upload
 they are in (None: the zone draws one). With nothing in
-`dataset.form.upload` the upload step says the site cannot take UVL files.
+`dataset.form.upload` the upload step says the site cannot take files. What
+the forms call the files ("UVL files" in uvlhub) and which extensions their
+inputs take are hubfile's (`hubfile_files_noun`, `hubfile_accept`).
 
 ### The upload contract
 
@@ -304,9 +339,8 @@ The upload also takes the session of a signed-in user, which is how
 flamapyIDE saves a model. Like the rest of the API it is outside CSRF,
 which holds while the session cookie is SameSite=Lax: a browser then
 sends it with no POST from another site. The CORS that lets the IDE post
-from its own site belongs to featuremodel, the UVL layer, from dataset
-0.1.2 on. Pin dataset 0.1.2 or later together with featuremodel 0.1.1 or
-later: with featuremodel 0.1.0 nothing opens the upload to the IDE.
+from its own site belongs to the UVL layer, the uvl feature (featuremodel
+from dataset 0.1.2 to 0.5).
 
 ## Develop
 

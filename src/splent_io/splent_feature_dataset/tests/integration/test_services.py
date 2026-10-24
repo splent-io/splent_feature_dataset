@@ -133,9 +133,9 @@ def test_without_hubfile_a_dataset_has_no_files_to_zip(
     dataset = make_dataset(make_user())
 
     every = str(tmp_path / "all.zip")
-    DataSetService().zip_all_datasets_by_formats(every, formats=["uvl"])
+    DataSetService().zip_all_datasets_by_formats(every)
 
-    assert DataSetService().zip_from_storage(dataset, formats=["uvl"]) is None
+    assert DataSetService().zip_from_storage(dataset) is None
     with zipfile.ZipFile(every) as zf:
         assert zf.namelist() == []
 

@@ -147,7 +147,7 @@ def test_the_upload_step_draws_what_the_slot_holds(
 
     # No upload yet: the zone draws one of its own.
     assert '<div class="dataset-upload-zone"><div id="zone">0::None</div></div>' in body
-    assert "no way to take UVL files" not in body
+    assert "no way to take" not in body
 
 
 def test_without_an_upload_provider_the_step_says_so(
@@ -160,33 +160,7 @@ def test_without_an_upload_provider_the_step_says_so(
     body = _upload_page(test_client, make_user, login)
 
     assert "dataset-upload-zone" not in body
-    assert "This site has no way to take UVL files yet" in body
-
-
-def test_the_import_hands_the_staged_file_to_the_upload_slot(
-    test_client, make_user, login, storage, slots, monkeypatch
-):
-    from splent_io.splent_feature_dataset import routes_edit
-
-    staged = {
-        "name": "pizza.uvl",
-        "part": "abc",
-        "size": 12,
-        "sourceUrl": "https://example.org/pizza.uvl",
-    }
-    monkeypatch.setattr(
-        routes_edit, "_import_remote_uvl", lambda url, user: ("f" * 32, staged)
-    )
-    slots["dataset.form.upload"] = []
-    register_template_hook("dataset.form.upload", _zone)
-    with test_client.application.app_context():
-        make_user()
-    login()
-
-    response = test_client.get("/dataset/import?import=https://example.org/pizza.uvl")
-
-    assert response.status_code == 200
-    assert f'<div id="zone">1:pizza.uvl:{"f" * 32}</div>' in response.data.decode()
+    assert "This site has no way to take" in body
 
 
 def test_the_edit_form_draws_no_upload_zone(
@@ -201,4 +175,4 @@ def test_the_edit_form_draws_no_upload_zone(
     body = test_client.get(f"/dataset/edit/{dataset_id}").data.decode()
 
     assert 'id="zone"' not in body
-    assert "no way to take UVL files" not in body
+    assert "no way to take" not in body

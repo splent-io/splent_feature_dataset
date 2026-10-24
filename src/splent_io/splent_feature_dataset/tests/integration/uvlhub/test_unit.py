@@ -16,11 +16,6 @@ from splent_io.splent_feature_dataset.services import (
     DataSetService,
 )
 from splent_io.splent_feature_dataset import routes_api as dataset_routes_api
-from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
-    create_app,
-    upper,
-)
 
 pytestmark = pytest.mark.unit
 
@@ -152,7 +147,7 @@ def test_resolve_download_formats_defaults_to_all_available():
     service = DataSetService()
 
     assert service.resolve_download_formats(None) == list(
-        service.AVAILABLE_DOWNLOAD_FORMATS
+        service.available_download_formats()
     )
 
 
@@ -192,37 +187,6 @@ def test_zip_from_storage_asks_the_storage_for_the_selected_formats(tmp_path):
     assert asked == [(dataset, ["uvl", "dimacs"])]
     with zipfile.ZipFile(zip_path, "r") as zipf:
         assert zipf.namelist() == ["uvl/model.uvl"]
-
-
-def test_import_remote_uvl_stages_the_file_in_an_upload(
-    test_client, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.models import User
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    public = [(None, None, None, "", ("185.199.108.133", 443))]
-    model = b"features\n    Editor\n        optional\n            Plugins\n"
-
-    with (
-        create_app().app_context(),
-        patch.object(dataset_routes_edit.socket, "getaddrinfo", return_value=public),
-        patch.object(dataset_routes_edit, "_fetch_remote_uvl", return_value=model),
-    ):
-        user = User.query.filter_by(email="test@example.com").one()
-        upload_id, imported_file = dataset_routes_edit._import_remote_uvl(
-            "https://raw.githubusercontent.com/acme/models/main/editor_model.uvl",
-            user,
-        )
-        upload = upper("hubfile.uploads").UploadSessionService().owned(user, upload_id)
-        [staged] = upload.files
-
-    assert imported_file["name"] == "editor_model.uvl"
-    assert imported_file["part"] == staged.part
-    assert staged.name == "editor_model.uvl"
-    assert (
-        tmp_path / "protected" / "hubfile" / staged.storage_key
-    ).read_bytes() == model
 
 
 # --- Optional author data on the API upload ------------------------------

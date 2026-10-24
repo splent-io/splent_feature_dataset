@@ -85,7 +85,6 @@ def test_an_account_sees_the_upload_and_its_datasets(test_client, make_user, own
     "path, current",
     [
         ("/datasets/upload", "dataset_upload"),
-        ("/dataset/import", "dataset_upload"),
         ("/datasets/list", "dataset_list"),
         ("/dataset/edit/1", "dataset_list"),
     ],

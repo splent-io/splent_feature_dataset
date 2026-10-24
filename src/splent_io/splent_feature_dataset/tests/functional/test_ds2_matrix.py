@@ -4,7 +4,7 @@ A published dataset, a draft and a withdrawn dataset, each with a file on
 disk, asked for by a visitor, another account, their owner and an
 administrator, at every route that serves them or what comes from them:
 the dataset's own pages and download, the REST API, and the files, formats
-and labels of hubfile, flamapy and factlabel. DatasetAccessPolicy
+and labels of hubfile, the UVL layer and factlabel. DatasetAccessPolicy
 (access.py) says who may read and who may change each; the answer to
 anyone else is a 404, never a 403 that would say the dataset exists, and a
 page that needs an account sends a visitor to sign in.
@@ -39,6 +39,13 @@ def _asks_the_policy(feature: str) -> bool:
         return hasattr(_feature(f"{feature}.routes"), "dataset_access")
     except ImportError:
         return False
+
+
+def _served(app, rule: str) -> bool:
+    """Whether the app serves ``rule``, whichever feature does: the formats
+    and the LaTeX of a model are the UVL layer's, flamapy's and hubfile's
+    up to their 0.3 and 0.5, uvl's after them."""
+    return any(r.rule == rule for r in app.url_map.iter_rules())
 
 
 def _readable(state, caller):
@@ -78,7 +85,7 @@ def world(test_client, make_user, make_dataset, store_file):
             for state, dataset in datasets.items():
                 hubfile = store_file(dataset)
                 files[state] = hubfile.id
-                # flamapy's exports, as its task leaves them.
+                # The UVL layer's exports, as its task leaves them.
                 for fmt in ("glencoe", "dimacs", "splot"):
                     with storage.writing_derived(hubfile, fmt) as path:
                         with open(path, "w") as f:
@@ -95,7 +102,7 @@ def world(test_client, make_user, make_dataset, store_file):
         }
 
 
-def _web_routes(d, f):
+def _web_routes(app, d, f):
     """(path, what a caller allowed to read gets, needs an account, writes)."""
     routes = [
         (f"/datasets/download/{d}", None, False, False),
@@ -109,9 +116,10 @@ def _web_routes(d, f):
             (f"/hubfiles/download/{f}", None, False, False),
             (f"/hubfiles/raw/{f}/m.uvl", None, False, False),
             (f"/hubfiles/{f}/workbench-content", None, False, False),
-            (f"/hubfile/to_latex/{f}", None, False, False),
         ]
-    if _asks_the_policy("flamapy"):
+    if _served(app, "/hubfile/to_latex/<int:file_id>"):
+        routes.append((f"/hubfile/to_latex/{f}", None, False, False))
+    if _served(app, "/flamapy/to_cnf/<int:file_id>"):
         routes.append((f"/flamapy/to_cnf/{f}", None, False, False))
     if _asks_the_policy("factlabel"):
         routes.append((f"/factlabel/view/{f}", None, False, False))
@@ -150,7 +158,9 @@ def test_every_web_route_answers_as_the_policy_says(
         wrong = {
             path: (response, expected)
             for path, wants, needs_account, writes in _web_routes(
-                world["datasets"][state], world["files"][state]
+                test_client.application,
+                world["datasets"][state],
+                world["files"][state],
             )
             if (response := test_client.get(path).status_code)
             != (expected := _expected(state, caller, wants, needs_account, writes))

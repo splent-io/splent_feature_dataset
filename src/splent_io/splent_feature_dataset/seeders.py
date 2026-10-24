@@ -13,8 +13,8 @@ from splent_io.splent_feature_dataset.models import (
 class DataSetSeeder(BaseSeeder):
     """Four sample datasets: metadata, authors and DOIs.
 
-    Their feature models and UVL files (three per dataset) are seeded by the
-    hubfile and featuremodel features, which own them.
+    Their files are seeded by the feature of their type, which owns them
+    (uvl: three UVL models per dataset, with their feature models).
     """
 
     def run(self):
@@ -57,13 +57,13 @@ class DataSetSeeder(BaseSeeder):
         ]
         self.seed(authors)
 
-        # Create DataSet instances (three feature models each, seeded by the
-        # featuremodel feature).
+        # Create DataSet instances. Their files come from the feature of
+        # their type (uvl's seeder: three UVL models each), which counts
+        # them on the dataset as they join it.
         datasets = [
             DataSet(
                 user_id=user1.id if i % 2 == 0 else user2.id,
                 ds_meta_data_id=seeded_ds_meta_data[i].id,
-                feature_model_count=3,
             )
             for i in range(4)
         ]

@@ -6,8 +6,8 @@ slots:
 - the "Download all" button of the header,
 - the top datasets on the home page (home.section, first of the sections,
   since a repository's home is about what it holds; nothing at all while
-  there is no dataset). The page's title introduces it, so it draws no
-  heading of its own,
+  there is no dataset), in the order DATASET_HOME_ORDER says (home.py). The
+  page's title introduces it, so it draws no heading of its own,
 - assets/js/layout.js, which builds and opens the QR dialog of the DOI
   pills the first time one is pressed, copies a DOI and drives the format
   menus (layout.scripts). The dialog is on no page until then, so the
@@ -35,9 +35,9 @@ def navbar_download_all():
 def home_datasets():
     """The home section of the top datasets, or "" while there is none, so
     the slot collapses instead of showing an empty section."""
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.home import home_datasets as top
 
-    datasets = DataSetService().get_top_5_datasets_by_feature_model_count()
+    datasets = top()
     if not datasets:
         return ""
     return Markup(render_template("hooks/home_datasets.html", datasets=datasets))

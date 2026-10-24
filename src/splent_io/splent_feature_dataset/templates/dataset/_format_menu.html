@@ -24,7 +24,9 @@
 {% macro format_menu(base_url) -%}
 <div class="dropdown-menu dropdown-menu-end p-3 dataset-format-menu" data-download-menu>
     <h6 class="dropdown-header px-0 pt-0">{{ _('Formats') }}</h6>
-    {% for fmt, label in [('uvl', 'UVL'), ('glencoe', 'Glencoe'), ('dimacs', 'DIMACS'), ('splot', 'SPLOT')] %}
+    {#- The folders of a dataset's archive, as the features that make them
+        name them (downloads.py): UVL, Glencoe, DIMACS and SPLOT with uvl. -#}
+    {% for fmt, label in download_formats() %}
     <label class="form-check mb-1">
         <input class="form-check-input download-format-checkbox" type="checkbox" value="{{ fmt }}" checked>
         <span class="form-check-label">{{ label }}</span>

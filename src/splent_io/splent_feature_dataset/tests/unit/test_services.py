@@ -29,7 +29,18 @@ def test_human_readable_size(size, expected):
     assert SizeService().get_human_readable_size(size) == expected
 
 
-def test_resolve_download_formats_defaults_to_all():
+@pytest.fixture
+def uvlhub_folders(monkeypatch):
+    """The folders of an archive in uvlhub, outside an app (no hubfile to
+    ask): the UVL models and their three formats."""
+    monkeypatch.setattr(
+        DataSetService,
+        "AVAILABLE_DOWNLOAD_FORMATS",
+        ("uvl", "glencoe", "dimacs", "splot"),
+    )
+
+
+def test_resolve_download_formats_defaults_to_all(uvlhub_folders):
     service = DataSetService.__new__(DataSetService)
     assert service.resolve_download_formats(None) == [
         "uvl",
@@ -39,12 +50,12 @@ def test_resolve_download_formats_defaults_to_all():
     ]
 
 
-def test_resolve_download_formats_keeps_the_canonical_order():
+def test_resolve_download_formats_keeps_the_canonical_order(uvlhub_folders):
     service = DataSetService.__new__(DataSetService)
     assert service.resolve_download_formats([" SPLOT", "uvl"]) == ["uvl", "splot"]
 
 
-def test_resolve_download_formats_rejects_unknown_or_empty():
+def test_resolve_download_formats_rejects_unknown_or_empty(uvlhub_folders):
     service = DataSetService.__new__(DataSetService)
     with pytest.raises(ValueError, match="Invalid format"):
         service.resolve_download_formats(["uvl", "pdf"])

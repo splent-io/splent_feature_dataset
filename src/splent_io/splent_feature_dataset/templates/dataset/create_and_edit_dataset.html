@@ -2,6 +2,10 @@
 {% from "dataset/_icons.html" import icon %}
 
 {% set title = "Edit metadata" if is_edit else "Upload dataset" %}
+{#- What the files of the hub are called, from the types it takes (hubfile's
+    registry): "UVL files" in uvlhub, "files" without hubfile. -#}
+{% set files_noun = hubfile_files_noun() if hubfile_files_noun is defined else "files" %}
+{% set Files_noun = files_noun[:1] | upper ~ files_noun[1:] %}
 
 {% block head %}
 {# Tagify's own stylesheet, vendored with it (assets/vendor/npm). #}
@@ -25,13 +29,13 @@
     marked data-stepper-skip, so the steps have the same numbers in both. -#}
 {% set steps = [
     ('Setup dataset type', 'step_1_summary', False),
-    ('Upload UVL files', 'step_2_summary', is_edit),
+    ('Upload ' ~ files_noun, 'step_2_summary', is_edit),
     ('Setup dataset info', None, False),
     ('Setup authors', None, False),
     ('Save dataset' if is_edit else 'Upload dataset', None, False),
 ] %}
 
-<div class="row g-4 dataset-form" id="stepper_upload_dataset">
+<div class="row g-4 dataset-form" id="stepper_upload_dataset" data-files-noun="{{ files_noun }}">
 
     <div class="col-12 col-xl-4 col-xxl-3">
         <div class="card">
@@ -121,10 +125,10 @@
                 {% endif %}
             </section>
 
-            {# ── STEP 2 — Upload UVL ── #}
+            {# ── STEP 2 — Upload the files ── #}
             <section class="d-none" data-stepper-element="content" aria-labelledby="dataset_step_2">
                 <div class="mb-4">
-                    <h2 class="h4 mb-0" id="dataset_step_2">Upload UVL files</h2>
+                    <h2 class="h4 mb-0" id="dataset_step_2">Upload {{ files_noun }}</h2>
                 </div>
                 {% if not is_edit %}
                 {#- The zone that takes the files belongs to the feature that
@@ -140,7 +144,7 @@
                 <div class="dataset-upload-zone">{{ upload_zone }}</div>
                 {% else %}
                 <div class="alert alert-warning mb-0" role="alert">
-                    This site has no way to take UVL files yet, so a dataset cannot be uploaded.
+                    This site has no way to take {{ files_noun }} yet, so a dataset cannot be uploaded.
                 </div>
                 {% endif %}
                 {% endif %}
@@ -207,23 +211,21 @@
                 </div>
                 <div id="summary"></div>
 
-                {# ── UVL file management (edit mode, drafts only) ── #}
+                {# ── File management (edit mode, drafts only) ── #}
                 {% if is_edit and dataset and not dataset.ds_meta_data.dataset_doi %}
                 <hr class="my-4">
                 <div id="uvl-files-manager">
-                    <h3 class="h5 mb-1">UVL files</h3>
-                    <p class="text-muted small mb-3">Replace a UVL with a different file. The draft is updated in place.</p>
-                    {% for fm in dataset.feature_models %}
-                        {% for hf in fm.hubfiles %}
+                    <h3 class="h5 mb-1">{{ Files_noun }}</h3>
+                    <p class="text-muted small mb-3">Replace a file with a different one. The draft is updated in place.</p>
+                    {% for hf in dataset.files() %}
                         <div class="d-flex align-items-center justify-content-between border rounded p-3 mb-2">
                             <span class="fw-semibold">{{ icon('file-text', size=16, class_='me-2') }}{{ hf.name }}</span>
                             <label class="btn btn-sm btn-outline-primary mb-0">
                                 Replace
-                                <input type="file" accept=".uvl" class="d-none js-replace-uvl"
+                                <input type="file"{% if hubfile_accept is defined and hubfile_accept(hf) %} accept="{{ hubfile_accept(hf) }}"{% endif %} class="d-none js-replace-uvl"
                                        data-replace-url="{{ url_for('dataset.replace_hubfile', dataset_id=dataset.id, hubfile_id=hf.id) }}" />
                             </label>
                         </div>
-                        {% endfor %}
                     {% endfor %}
                     <div id="uvl-replace-msg" class="mt-3 small" aria-live="polite"></div>
                 </div>
@@ -233,11 +235,11 @@
                     <h3 class="h5 mb-1">New version</h3>
                     <p class="text-muted small mb-3">
                         Published (DOI {{ dataset.ds_meta_data.dataset_doi }}, version {{ dataset.dataset_version }}).
-                        Uploading a new UVL publishes a new version on Zenodo with its own DOI, linked to this one.
+                        Uploading a new file publishes a new version on Zenodo with its own DOI, linked to this one.
                     </p>
                     <label class="btn btn-sm btn-outline-primary mb-0">
-                        Upload new version (.uvl)
-                        <input type="file" accept=".uvl" class="d-none" id="js-new-version"
+                        Upload new version{% if hubfile_accept is defined and hubfile_accept() %} ({{ hubfile_accept() }}){% endif %}
+                        <input type="file"{% if hubfile_accept is defined and hubfile_accept() %} accept="{{ hubfile_accept() }}"{% endif %} class="d-none" id="js-new-version"
                                data-version-url="{{ url_for('dataset.new_dataset_version', dataset_id=dataset.id) }}"
                                data-edit-url-prefix="{{ url_for('dataset.edit_metadata', dataset_id=0)[:-1] }}" />
                     </label>

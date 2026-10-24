@@ -58,7 +58,7 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 [tool.splent.contract.requires]
 features = ["apikeys", "auth>=1.23.0"]
 features_optional = ["hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_IMPORT_ALLOWED_HOSTS", "DATASET_IMPORT_MAX_BYTES", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
@@ -95,9 +95,28 @@ DATASET_CATALOG_URL = ""
 # An image in the product's static folder drawn in the middle of the PNG and
 # JPG QR codes, for example "media/logos/logo.png". Empty draws none.
 DATASET_QR_LOGO = ""
-# The hosts a model may be imported from by URL (/dataset/import?import=),
-# the flamapy IDE's way in. Any other host is refused, and so is one that
-# resolves to a private, loopback or link-local address.
-DATASET_IMPORT_ALLOWED_HOSTS = ["ide.flamapy.org", "raw.githubusercontent.com"]
-# The most bytes a model imported by URL may have.
-DATASET_IMPORT_MAX_BYTES = 10485760
+# The license every dataset is published under, as an SPDX identifier: what
+# its FAIR metadata, its landing page and its deposit name.
+DATASET_LICENSE = "CC-BY-4.0"
+# Which datasets the home page puts first: the newest, those that hold the
+# most items (uvl's UVL models), or the best rated, which takes rating.
+DATASET_HOME_ORDER = "newest"
+
+# ── Parameters ────────────────────────────────────────────────────────────
+# The type and limits of each key above, which product:validate checks a
+# product's value against and the framework (1.22.0 and later) resolves at
+# boot: default < product < environment, a value of the wrong type stopping
+# the start instead of falling back to the default. derivation: the product
+# decides it, and an environment that changes it is drift. The import by
+# URL and its DATASET_IMPORT_ALLOWED_HOSTS and DATASET_IMPORT_MAX_BYTES went
+# to the uvl feature (UVL_IMPORT_*).
+#
+# DATASET_HOME_ORDER has uvl = true: the SPL's model holds a node per order
+# (home_newest, home_most_items, home_most_rated), and the product's value
+# selects one, so the model can ask home_most_rated => rating.
+[tool.splent.config_schema]
+DATASET_PUBLISHER_NAME = { type = "str", bind = "derivation", help = "Who publishes the datasets, in their metadata, mails and messages. Empty uses SITE_NAME." }
+DATASET_CATALOG_URL = { type = "url", bind = "derivation", help = "Address of the catalog the metadata names. Empty uses the site's own." }
+DATASET_QR_LOGO = { type = "str", pattern = "[^/.][^:]*\\.(png|jpe?g|gif|webp)", bind = "derivation", help = "PNG, JPG, GIF or WebP image in the product's static folder drawn in the middle of the PNG and JPG QR codes. Empty draws none." }
+DATASET_LICENSE = { type = "enum", choices = ["CC-BY-4.0", "CC-BY-SA-4.0", "CC0-1.0"], bind = "derivation", help = "License every dataset is published under, as an SPDX identifier." }
+DATASET_HOME_ORDER = { type = "enum", choices = ["newest", "items", "rating"], bind = "derivation", uvl = true, help = "Datasets the home page puts first: the newest, those with the most items, or the best rated (rating)." }

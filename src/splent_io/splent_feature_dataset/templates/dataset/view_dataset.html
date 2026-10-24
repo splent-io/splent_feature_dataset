@@ -232,8 +232,8 @@
 
 
     {# ========== RIGHT COLUMN: workbench ========== #}
-    {# The features that own the files (hubfile, featuremodel, flamapy,
-       factlabel…) draw the workbench; with none of them it is empty. #}
+    {# The features that own the files (hubfile, uvl, factlabel…) draw the
+       workbench; with none of them it is empty. #}
     {% set workbench %}{% for hook in get_template_hooks("dataset.view.workbench") %}{{ hook(dataset) | safe }}{% endfor %}{% endset %}
     {% if not workbench | trim %}
     <div class="col-lg-9 col-md-12">
@@ -241,7 +241,7 @@
             <div class="card-body text-center text-muted py-5">
                 {{ icon('folder', size=40, class_='mb-3') }}
                 <h5 class="mb-2">No models in this dataset yet</h5>
-                <p class="mb-0">Upload UVL files to start exploring.</p>
+                <p class="mb-0">Upload {{ hubfile_files_noun() if hubfile_files_noun is defined else "files" }} to start exploring.</p>
             </div>
         </div>
     </div>

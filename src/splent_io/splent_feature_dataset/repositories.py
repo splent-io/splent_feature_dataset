@@ -248,14 +248,28 @@ class DataSetRepository(BaseRepository):
             .all()
         )
 
-    def get_top_5_datasets_by_feature_model_count(self) -> List[DataSet]:
+    def newest(self, limit: int = 5) -> List[DataSet]:
+        """The public datasets, the newest first (DATASET_HOME_ORDER newest)."""
+        return (
+            self.model.query.filter(DatasetAccessPolicy.public_clause())
+            .order_by(desc(self.model.created_at), desc(self.model.id))
+            .limit(limit)
+            .all()
+        )
+
+    def most_items(self, limit: int = 5) -> List[DataSet]:
+        """The public datasets that hold the most items, then the newest
+        (DATASET_HOME_ORDER items)."""
         return (
             self.model.query.filter(DatasetAccessPolicy.public_clause())
             .order_by(self.model.feature_model_count.desc())
             .order_by(desc(self.model.created_at))
-            .limit(5)
+            .limit(limit)
             .all()
         )
+
+    def get_top_5_datasets_by_feature_model_count(self) -> List[DataSet]:
+        return self.most_items(5)
 
 
 class DOIMappingRepository(BaseRepository):

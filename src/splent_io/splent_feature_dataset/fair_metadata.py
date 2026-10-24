@@ -8,7 +8,13 @@ Emitted representations:
 
 Every record names the same organisation as its publisher, its provider and
 its data catalog: DATASET_PUBLISHER_NAME and DATASET_CATALOG_URL, read by
-site_publisher() (see config.py for their defaults).
+site_publisher() (see config.py for their defaults), and the same license,
+DATASET_LICENSE, read by dataset_license().
+
+What format a dataset's files are in is the file types' to say: the feature
+that knows a type registers its media type, and the specification its files
+conform to, with register_format (uvl registers the UVL model's). A file of a
+type nobody registered is application/octet-stream and conforms to nothing.
 """
 
 from __future__ import annotations
@@ -21,10 +27,85 @@ from flask import current_app, has_request_context, request
 
 from splent_io.splent_feature_dataset.models import public_authors
 
-CC_BY_40 = "https://creativecommons.org/licenses/by/4.0/"
-CC_BY_40_NAME = "Creative Commons Attribution 4.0 International"
-UVL_SPEC = "https://universal-variability-language.github.io/"
-UVL_MEDIA_TYPE = "text/plain"
+
+class License(NamedTuple):
+    """A license a dataset is published under: its SPDX identifier, its
+    name and the address of its text."""
+
+    spdx: str
+    name: str
+    url: str
+
+
+#: The licenses DATASET_LICENSE may name, by their SPDX identifier.
+LICENSES = {
+    "CC-BY-4.0": License(
+        "CC-BY-4.0",
+        "Creative Commons Attribution 4.0 International",
+        "https://creativecommons.org/licenses/by/4.0/",
+    ),
+    "CC-BY-SA-4.0": License(
+        "CC-BY-SA-4.0",
+        "Creative Commons Attribution Share Alike 4.0 International",
+        "https://creativecommons.org/licenses/by-sa/4.0/",
+    ),
+    "CC0-1.0": License(
+        "CC0-1.0",
+        "Creative Commons Zero v1.0 Universal",
+        "https://creativecommons.org/publicdomain/zero/1.0/",
+    ),
+}
+DEFAULT_LICENSE = "CC-BY-4.0"
+
+
+class Format(NamedTuple):
+    """What the files of a type are: their media type, and the address of
+    the specification they conform to, if any."""
+
+    media_type: str
+    conforms_to: str | None = None
+
+
+#: A file of a type nobody registered.
+UNKNOWN_FORMAT = Format("application/octet-stream")
+
+_formats: dict[str, Format] = {}
+
+
+def register_format(artifact_type: str, media_type: str, conforms_to=None) -> None:
+    """Say what the files of ``artifact_type`` (hubfile's type of a file)
+    are, for the metadata of every dataset that holds one."""
+    _formats[artifact_type] = Format(media_type, conforms_to)
+
+
+def file_format(hubfile) -> Format:
+    return _formats.get(getattr(hubfile, "artifact_type", None), UNKNOWN_FORMAT)
+
+
+def dataset_formats(dataset) -> list[Format]:
+    """The formats of a dataset's files, each once, in the order of its
+    files."""
+    return list(dict.fromkeys(file_format(f) for f in dataset.files()))
+
+
+def _media_types(dataset) -> list[str]:
+    return list(dict.fromkeys(fmt.media_type for fmt in dataset_formats(dataset)))
+
+
+def _specifications(dataset) -> list[str]:
+    return [fmt.conforms_to for fmt in dataset_formats(dataset) if fmt.conforms_to]
+
+
+def _one_or_all(values: list):
+    """A value when there is one, else the list (JSON-LD takes either)."""
+    return values[0] if len(values) == 1 else values
+
+
+def dataset_license() -> License:
+    """The license every dataset is published under, DATASET_LICENSE (one of
+    LICENSES; the schema refuses another), CC-BY-4.0 by default."""
+    spdx = str(current_app.config.get("DATASET_LICENSE") or DEFAULT_LICENSE)
+    return LICENSES.get(spdx, LICENSES[DEFAULT_LICENSE])
 
 
 class Publisher(NamedTuple):
@@ -110,6 +191,7 @@ def _distributions(dataset, host_url):
                 "name": f.name,
                 "url": f"{base}/doi/{doi}/files/raw/{quote(f.name, safe='')}",
                 "size": int(f.size) if f.size is not None else 0,
+                "media_type": file_format(f).media_type,
             }
         )
     return out
@@ -180,7 +262,7 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
         {
             "@type": "DataDownload",
             "name": d["name"],
-            "encodingFormat": UVL_MEDIA_TYPE,
+            "encodingFormat": d["media_type"],
             "contentUrl": d["url"],
             "contentSize": str(d["size"]),
         }
@@ -188,6 +270,8 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
     ]
 
     same_as = [u for u in (doi_url, zenodo) if u]
+    license = dataset_license()
+    specifications = _specifications(dataset)
 
     doc = {
         "@context": {
@@ -210,19 +294,19 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
         "dateModified": _date(dataset),
         "inLanguage": "en",
         "keywords": _keywords(dataset),
-        "license": CC_BY_40,
+        "license": license.url,
         "isAccessibleForFree": True,
         "conditionsOfAccess": "Open Access",
         "accessMode": "textual",
         "accessModeSufficient": ["textual"],
         "version": "1.0",
-        "encodingFormat": UVL_MEDIA_TYPE,
+        "encodingFormat": _one_or_all(_media_types(dataset)),
         "sameAs": same_as,
         "includedInDataCatalog": _organization(publisher, "DataCatalog"),
         "distribution": distributions,
-        "conformsTo": UVL_SPEC,
-        "dcterms:conformsTo": {"@id": UVL_SPEC},
-        "dcterms:license": {"@id": CC_BY_40},
+        "conformsTo": _one_or_all(specifications),
+        "dcterms:conformsTo": _one_or_all([{"@id": url} for url in specifications]),
+        "dcterms:license": {"@id": license.url},
         "dcterms:type": "http://purl.org/dc/dcmitype/Dataset",
     }
     if meta.publication_doi:
@@ -238,6 +322,7 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
     doi = meta.dataset_doi
     doi_url = _doi_url(doi)
     date = _date(dataset)
+    license = dataset_license()
     pairs = []
     base = [
         ("DC.title", meta.title),
@@ -248,13 +333,16 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
         ("DCTERMS.publisher", publisher.name),
         ("DC.type", "Dataset"),
         ("DCTERMS.type", "http://purl.org/dc/dcmitype/Dataset"),
-        ("DC.format", UVL_MEDIA_TYPE),
-        ("DCTERMS.format", UVL_MEDIA_TYPE),
+        *(
+            (name, media_type)
+            for media_type in _media_types(dataset)
+            for name in ("DC.format", "DCTERMS.format")
+        ),
         ("DC.language", "en"),
         ("DCTERMS.language", "en"),
-        ("DC.rights", CC_BY_40_NAME),
-        ("DCTERMS.rights", CC_BY_40_NAME),
-        ("DCTERMS.license", CC_BY_40),
+        ("DC.rights", license.name),
+        ("DCTERMS.rights", license.name),
+        ("DCTERMS.license", license.url),
         ("DCTERMS.accessRights", "Open Access"),
         ("DC.date", date),
         ("DCTERMS.issued", date),
@@ -270,7 +358,8 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
         base.append(("DCTERMS.source", _zenodo_url(meta.deposition_id)))
     if meta.publication_doi:
         base.append(("DCTERMS.isReferencedBy", _doi_url(meta.publication_doi)))
-    base.append(("DCTERMS.conformsTo", UVL_SPEC))
+    for specification in _specifications(dataset):
+        base.append(("DCTERMS.conformsTo", specification))
     for name, content in base:
         if content:
             pairs.append((name, content))
@@ -298,6 +387,7 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
 def build_datacite_json(dataset, publisher: Publisher | None = None):
     meta = dataset.ds_meta_data
     publisher = publisher or site_publisher()
+    license = dataset_license()
     creators = []
     for a in public_authors(dataset):
         c = {"name": a.name, "nameType": "Personal"}
@@ -339,15 +429,15 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
         "subjects": [{"subject": k, "lang": "en"} for k in _keywords(dataset)],
         "rightsList": [
             {
-                "rights": CC_BY_40_NAME,
-                "rightsUri": CC_BY_40,
-                "rightsIdentifier": "cc-by-4.0",
+                "rights": license.name,
+                "rightsUri": license.url,
+                "rightsIdentifier": license.spdx.lower(),
                 "rightsIdentifierScheme": "SPDX",
                 "schemeUri": "https://spdx.org/licenses/",
             }
         ],
         "language": "en",
-        "formats": [UVL_MEDIA_TYPE],
+        "formats": _media_types(dataset),
         "version": "1.0",
         "dates": [{"date": _date(dataset), "dateType": "Issued"}]
         if _date(dataset)
@@ -384,6 +474,7 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
     subject_iri = doi_url or landing
     zenodo = _zenodo_url(meta.deposition_id)
     date = _date(dataset)
+    license = dataset_license()
 
     def esc(s):
         return (
@@ -410,19 +501,31 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
         "    schema:publisher [ a schema:Organization ; "
         f'schema:name "{esc(publisher.name)}" ; schema:url <{publisher.url}> ] ;',
         f'    dcterms:publisher "{esc(publisher.name)}" ;',
-        f"    schema:license <{CC_BY_40}> ;",
-        f"    dcterms:license <{CC_BY_40}> ;",
-        f'    dcterms:rights "{CC_BY_40_NAME}" ;',
+        f"    schema:license <{license.url}> ;",
+        f"    dcterms:license <{license.url}> ;",
+        f'    dcterms:rights "{license.name}" ;',
         '    dcterms:accessRights "Open Access" ;',
         "    schema:isAccessibleForFree true ;",
         '    schema:conditionsOfAccess "Open Access" ;',
         '    schema:inLanguage "en" ;',
         '    dcterms:language "en" ;',
-        f'    schema:encodingFormat "{UVL_MEDIA_TYPE}" ;',
-        f'    dcterms:format "{UVL_MEDIA_TYPE}" ;',
+        *(
+            line
+            for media_type in _media_types(dataset)
+            for line in (
+                f'    schema:encodingFormat "{media_type}" ;',
+                f'    dcterms:format "{media_type}" ;',
+            )
+        ),
         "    dcterms:type <http://purl.org/dc/dcmitype/Dataset> ;",
-        f"    schema:conformsTo <{UVL_SPEC}> ;",
-        f"    dcterms:conformsTo <{UVL_SPEC}> ;",
+        *(
+            line
+            for specification in _specifications(dataset)
+            for line in (
+                f"    schema:conformsTo <{specification}> ;",
+                f"    dcterms:conformsTo <{specification}> ;",
+            )
+        ),
         '    schema:version "1.0" ;',
         f'    dcterms:identifier "{esc(meta.dataset_doi or "")}" ;',
     ]
@@ -465,8 +568,8 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
         for d in dists:
             lines.append("")
             lines.append(f"<{d['url']}> a schema:DataDownload , dcat:Distribution ;")
-            lines.append(f'    schema:encodingFormat "{UVL_MEDIA_TYPE}" ;')
-            lines.append(f'    dcat:mediaType "{UVL_MEDIA_TYPE}" ;')
+            lines.append(f'    schema:encodingFormat "{d["media_type"]}" ;')
+            lines.append(f'    dcat:mediaType "{d["media_type"]}" ;')
             lines.append(f'    schema:contentSize "{d["size"]}"^^xsd:integer ;')
             lines.append(f'    dcat:byteSize "{d["size"]}"^^xsd:integer ;')
             lines.append(f"    schema:contentUrl <{d['url']}> ;")
@@ -490,7 +593,7 @@ def build_link_header(dataset, host_url):
     parts.append(
         f'<{landing}>; rel="describedby"; type="application/vnd.datacite.datacite+json"'
     )
-    parts.append(f'<{CC_BY_40}>; rel="license"')
+    parts.append(f'<{dataset_license().url}>; rel="license"')
     parts.append('<https://schema.org/Dataset>; rel="type"')
     parts.append('<http://purl.org/dc/dcmitype/Dataset>; rel="type"')
     for author in public_authors(dataset):

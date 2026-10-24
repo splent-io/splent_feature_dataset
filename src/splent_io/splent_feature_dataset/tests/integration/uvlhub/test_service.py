@@ -505,15 +505,17 @@ def test_replace_hubfile_rejects_file_not_in_dataset():
         service.replace_hubfile(dataset, 999, MagicMock(filename="a.uvl"))
 
 
-def test_replace_hubfile_requires_uvl_extension():
+def test_replace_hubfile_requires_a_file():
+    """Which file it may be is its type's to say (hubfile's replace_content
+    checks the new content as the file's type asks)."""
     service = DataSetService()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = None
     hubfile = MagicMock(id=5)
     dataset.files.return_value = [hubfile]  # hubfiles hang off the dataset here
 
-    with pytest.raises(DatasetMetadataValidationError, match=".uvl"):
-        service.replace_hubfile(dataset, 5, MagicMock(filename="a.txt"))
+    with pytest.raises(DatasetMetadataValidationError, match="A file is required"):
+        service.replace_hubfile(dataset, 5, MagicMock(filename=""))
 
 
 def test_replace_hubfile_hands_the_new_content_to_hubfile_and_resignals(tmp_path):
@@ -567,16 +569,18 @@ def test_create_new_version_rejects_draft():
         )
 
 
-def test_create_new_version_requires_uvl_extension():
+def test_create_new_version_requires_a_file():
+    """Which file it may be is its type's to say: it is staged as every file
+    that comes in is, before Zenodo is called."""
     service = DataSetService()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = "10.5072/zenodo.1"
     dataset.ds_meta_data.deposition_id = 111
 
-    with pytest.raises(DatasetMetadataValidationError, match=".uvl"):
+    with pytest.raises(DatasetMetadataValidationError, match="A file is required"):
         service.create_new_version(
             dataset,
-            MagicMock(filename="a.txt"),
+            None,
             MagicMock(),
             zenodo_service=MagicMock(),
         )

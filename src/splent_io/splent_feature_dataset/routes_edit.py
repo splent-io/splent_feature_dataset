@@ -1,21 +1,15 @@
-"""The dataset pages that change things: upload (and import from a URL),
-edit metadata, replace a draft's UVL, publish a new version, publish to
-Zenodo (sync, retry), delete, and the TinyMCE runtime the forms load.
+"""The dataset pages that change things: upload, edit metadata, replace a
+draft's file, publish a new version, publish to Zenodo (sync, retry),
+delete, and the TinyMCE runtime the forms load.
 
 The files go through hubfile (its uploads and its storage), publication
 through zenodo: features stacked on top of this one, reached through the
-service locator (see services._optional), never imported.
+service locator (see services._optional), never imported. The import of a
+model by URL, flamapyIDE's way in, is the uvl feature's (/dataset/import).
 """
 
-import ipaddress
 import logging
 import os
-import socket
-import time
-import uuid
-from urllib import error as urllib_error
-from urllib import parse as urllib_parse
-from urllib import request as urllib_request
 
 from flask import (
     abort,
@@ -30,10 +24,8 @@ from flask import (
 )
 from flask_login import current_user
 from splent_framework.blueprints.base_blueprint import is_build_only
-from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
-from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.decorators import (
     confirm_email_first,
@@ -41,10 +33,6 @@ from splent_io.splent_feature_auth.decorators import (
 )
 from splent_io.splent_feature_dataset import dataset_bp
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-from splent_io.splent_feature_dataset.config import (
-    DEFAULT_IMPORT_MAX_BYTES,
-    import_hosts,
-)
 from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
@@ -56,7 +44,6 @@ from splent_io.splent_feature_dataset.services import (
     _optional,
     _required,
 )
-from splent_io.splent_feature_dataset.uvl import is_uvl
 from splent_io.splent_feature_dataset.signals import dataset_published, dataset_updated
 
 logger = logging.getLogger(__name__)
@@ -75,149 +62,6 @@ def _announce_update(dataset):
 
 def _announce_published(dataset):
     dataset_published.send(current_app._get_current_object(), dataset=dataset)
-
-
-# ── Importing a model by URL (the flamapy IDE's way in) ─────────────────────
-#
-# The server fetched whatever URL the query named, any host, any address,
-# redirects followed and no size limit, so a signed-in visitor (or a page
-# that sent one there) could make the hub read its own network (UV-1). The
-# fetch now goes only to DATASET_IMPORT_ALLOWED_HOSTS, never to a private,
-# loopback or link-local address, follows no redirect and stops at
-# DATASET_IMPORT_MAX_BYTES. Moving the import to a POST with CSRF, behind the
-# framework's safe fetch, is the rewrite of F5 (uvl feature, FW-2).
-
-IMPORT_TIMEOUT_SECONDS = 15
-
-
-class _NoRedirect(urllib_request.HTTPRedirectHandler):
-    """Refuse every redirect: its target would skip the checks below."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise DatasetMetadataValidationError(
-            "The import URL redirects elsewhere, and redirects are not followed."
-        )
-
-
-def _check_import_url(parsed_url) -> None:
-    """Refuse a URL the import may not fetch: another scheme, a host off the
-    allowlist, or a host that resolves to an address that is not public."""
-    if parsed_url.scheme not in {"http", "https"}:
-        raise DatasetMetadataValidationError("Import URL must use HTTP or HTTPS.")
-    host = (parsed_url.hostname or "").lower().rstrip(".")
-    allowed = import_hosts(current_app.config.get("DATASET_IMPORT_ALLOWED_HOSTS"))
-    if not host or host not in allowed:
-        raise DatasetMetadataValidationError(
-            f"Models can only be imported from {', '.join(allowed) or 'no host'}."
-        )
-    port = parsed_url.port or (443 if parsed_url.scheme == "https" else 80)
-    try:
-        addresses = {
-            info[4][0]
-            for info in socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
-        }
-    except (socket.gaierror, UnicodeError) as exc:
-        raise DatasetMetadataValidationError(
-            "Unable to reach the remote UVL URL."
-        ) from exc
-    for address in addresses:
-        ip = ipaddress.ip_address(address.split("%", 1)[0])
-        if not ip.is_global or ip.is_multicast:
-            raise DatasetMetadataValidationError(
-                "The import URL leads to an address that is not public."
-            )
-
-
-def _fetch_remote_uvl(url: str, max_bytes: int) -> bytes:
-    """The body at ``url``, at most ``max_bytes`` of it, within the timeout."""
-    remote_request = urllib_request.Request(
-        url, headers={"User-Agent": "splent_feature_dataset UVL import"}
-    )
-    opener = urllib_request.build_opener(_NoRedirect)
-    deadline = time.monotonic() + IMPORT_TIMEOUT_SECONDS
-    chunks, size = [], 0
-    with opener.open(remote_request, timeout=IMPORT_TIMEOUT_SECONDS) as response:
-        while True:
-            if time.monotonic() > deadline:
-                raise DatasetMetadataValidationError(
-                    "The remote UVL file took too long to arrive."
-                )
-            chunk = response.read(64 * 1024)
-            if not chunk:
-                break
-            size += len(chunk)
-            if size > max_bytes:
-                raise DatasetMetadataValidationError(
-                    f"The imported UVL file is larger than {max_bytes} bytes."
-                )
-            chunks.append(chunk)
-    return b"".join(chunks)
-
-
-def _import_remote_uvl(import_url: str, user) -> tuple[str, dict]:
-    """Fetch the model at ``import_url`` and stage it in an upload of its
-    own (hubfile's uploads), checked as every file that comes in is.
-    Answers the upload and the file as the upload zone shows it."""
-    normalized_url = (import_url or "").strip()
-    if not normalized_url:
-        raise DatasetMetadataValidationError("Missing import URL.")
-
-    parsed_url = urllib_parse.urlparse(normalized_url)
-    if parsed_url.scheme not in {"http", "https"}:
-        raise DatasetMetadataValidationError("Import URL must use HTTP or HTTPS.")
-
-    original_name = (
-        os.path.basename(urllib_parse.unquote(parsed_url.path)) or "imported_model.uvl"
-    )
-    safe_name = secure_filename(original_name) or "imported_model.uvl"
-    if not is_uvl(safe_name):
-        raise DatasetMetadataValidationError(
-            "The imported resource must be a .uvl file."
-        )
-
-    _check_import_url(parsed_url)
-    max_bytes = int(
-        current_app.config.get("DATASET_IMPORT_MAX_BYTES") or DEFAULT_IMPORT_MAX_BYTES
-    )
-    try:
-        raw_content = _fetch_remote_uvl(normalized_url, max_bytes)
-    except urllib_error.HTTPError as exc:
-        raise DatasetMetadataValidationError(
-            f"Unable to import the remote UVL file (HTTP {exc.code})."
-        ) from exc
-    except (urllib_error.URLError, OSError) as exc:
-        raise DatasetMetadataValidationError(
-            "Unable to reach the remote UVL URL."
-        ) from exc
-
-    if not raw_content:
-        raise DatasetMetadataValidationError("The imported UVL file is empty.")
-
-    try:
-        decoded_content = raw_content.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise DatasetMetadataValidationError(
-            "The imported UVL file must be UTF-8 encoded."
-        ) from exc
-
-    uploads = _required("UploadSessionService")
-    part = uuid.uuid4().hex
-    try:
-        upload = uploads.open(user)
-        staged = uploads.stage_bytes(
-            upload, part, safe_name, decoded_content.encode("utf-8")
-        )
-        db.session.commit()
-    except uploads.UploadError as exc:
-        db.session.rollback()
-        raise DatasetMetadataValidationError(str(exc)) from exc
-
-    return upload.id, {
-        "name": safe_name,
-        "part": part,
-        "size": sum(file.size for file in staged),
-        "sourceUrl": normalized_url,
-    }
 
 
 @dataset_bp.route("/datasets/upload", methods=["GET", "POST"])
@@ -267,46 +111,6 @@ def create_dataset():
     # left behind expires (hubfile's uploads-cleanup).
     return render_template(
         "dataset/create_and_edit_dataset.html", form=form, preloaded_temp_files=[]
-    )
-
-
-@dataset_bp.route("/dataset/import", methods=["GET"])
-@dataset_bp.route("/dataset/import/", methods=["GET"])
-@login_required
-def import_dataset():
-    form = DataSetForm()
-    import_url = (request.args.get("import") or "").strip()
-    preloaded_temp_files = []
-    upload_id = None
-    import_error = None
-    status_code = 200
-
-    if import_url:
-        try:
-            upload_id, imported = _import_remote_uvl(import_url, current_user)
-            preloaded_temp_files.append(imported)
-        except DatasetMetadataValidationError as exc:
-            logger.warning(
-                "[DATASET IMPORT] Validation error importing %s: %s", import_url, exc
-            )
-            import_error = str(exc)
-            status_code = 400
-        except Exception as exc:
-            logger.exception(
-                "[DATASET IMPORT] Unexpected error importing %s", import_url
-            )
-            import_error = f"Unexpected error importing dataset: {exc}"
-            status_code = 400
-
-    return (
-        render_template(
-            "dataset/create_and_edit_dataset.html",
-            form=form,
-            preloaded_temp_files=preloaded_temp_files,
-            upload_id=upload_id,
-            import_error=import_error,
-        ),
-        status_code,
     )
 
 
@@ -439,7 +243,7 @@ def replace_hubfile(dataset_id, hubfile_id):
         dataset_service.replace_hubfile(dataset, hubfile_id, request.files.get("file"))
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
-    return jsonify({"message": "UVL replaced successfully"}), 200
+    return jsonify({"message": "File replaced successfully"}), 200
 
 
 @dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["POST"])

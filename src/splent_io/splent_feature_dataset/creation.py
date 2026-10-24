@@ -1,7 +1,8 @@
 """Creating a dataset, in one go (DL-3).
 
-The upload form, the REST API and the import from flamapyIDE create a draft
-the same way, and either the whole of it is there or nothing is:
+The upload form and the REST API create a draft the same way (and so does
+the upload form an import by URL, uvl's, opens), and either the whole of it
+is there or nothing is:
 
 1. DatasetDraft reads and checks what the dataset says of itself, with the
    same rules wherever it comes from: the title as plain text, the

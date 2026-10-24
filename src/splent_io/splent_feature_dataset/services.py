@@ -53,6 +53,10 @@ from splent_io.splent_feature_dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
+
+# The REST API v1 is UVL-shaped by contract (uvl_content, a model named
+# after the title), and leaves this feature with dataset_api (H7); is_uvl
+# goes with it.
 from splent_io.splent_feature_dataset.uvl import is_uvl
 from splent_io.splent_feature_dataset.signals import (
     dataset_withdrawn,
@@ -108,7 +112,7 @@ def profile_author(profile) -> Optional[dict]:
 
 # ── The features stacked on top ──────────────────────────────────────────────
 #
-# Uploading UVL models takes featuremodel and hubfile, publishing takes
+# Uploading files takes hubfile (and a file type, uvl's), publishing takes
 # zenodo, crediting an ORCID takes orcid, and the transfer notices take mail.
 # All of them sit above this feature, so it reaches them through the service
 # locator and never imports them: the lookups are soft (inside try), the
@@ -171,9 +175,10 @@ def _upload_error() -> tuple:
 
 
 class DataSetService(BaseService):
-    # The archive's folders when hubfile does not say (it does: its file
-    # types and their derived formats, StorageService.archive_formats).
-    AVAILABLE_DOWNLOAD_FORMATS = ("uvl", "glencoe", "dimacs", "splot")
+    # The archive's folders when hubfile does not say: none, since without
+    # hubfile a dataset has no files (with it, its file types and their
+    # derived formats, StorageService.archive_formats).
+    AVAILABLE_DOWNLOAD_FORMATS = ()
 
     def __init__(self):
         super().__init__(DataSetRepository())
@@ -336,8 +341,9 @@ class DataSetService(BaseService):
         authors: Optional[List[dict]] = None,
         api_publisher: Optional[User] = None,
     ) -> tuple[DataSet, list]:
-        """Create a draft dataset from raw UVL content (the API's upload and
-        flamapyIDE's), in one transaction (creation.py).
+        """Create a draft dataset from raw UVL content (the API's upload,
+        flamapyIDE's way of saving a model), in one transaction
+        (creation.py).
 
         ``authors`` is optional. When given (already normalized by
         ``normalize_authors``) it becomes the dataset credit, which lets a
@@ -764,12 +770,13 @@ class DataSetService(BaseService):
         )
 
     def replace_hubfile(self, dataset: DataSet, hubfile_id, file_storage):
-        """Swap the content of a draft dataset's UVL file with a new upload.
+        """Swap the content of a draft dataset's file with a new upload.
 
         Published datasets are versioned instead (a new linked dataset), so this
         refuses to edit them in place — that would desync the Zenodo deposition.
-        The file keeps its stored name; only its content (and checksum/size) and
-        the derived domain artefacts (fact label, flamapy transform) change.
+        The file keeps its stored name and its type, whose checks the new
+        content passes (hubfile's replace_content); only its content (and
+        checksum/size) and what the domain features derive from it change.
         """
         if dataset.ds_meta_data.dataset_doi:
             raise DatasetMetadataUpdateError(
@@ -782,8 +789,8 @@ class DataSetService(BaseService):
                 "The file does not belong to this dataset."
             )
 
-        if not (file_storage and is_uvl(file_storage.filename)):
-            raise DatasetMetadataValidationError("A .uvl file is required.")
+        if not (file_storage and file_storage.filename):
+            raise DatasetMetadataValidationError("A file is required.")
 
         # The new content is checked as the file's type asks, and goes
         # under a key of its own: the old one stays until this commits.
@@ -800,14 +807,14 @@ class DataSetService(BaseService):
                 raise DatasetMetadataValidationError(str(exc))
 
         # Re-run the domain processing the creation signal would have triggered,
-        # now against the replaced content (fact label + flamapy transform).
+        # now against the replaced content (uvl's formats, factlabel's label).
         hubfile_service.notify_changed(hubfile)
         return hubfile
 
     def create_new_version(
         self, dataset: DataSet, file_storage, current_user, zenodo_service
     ):
-        """Publish a new version of a published dataset with a replaced UVL.
+        """Publish a new version of a published dataset with a replaced file.
 
         Uses Zenodo's newversion action so the new version gets its own DOI within
         the same concept lineage, and records a new local dataset linked to the
@@ -824,8 +831,10 @@ class DataSetService(BaseService):
                 "a tombstone."
             )
         self._reject_if_superseded(dataset)
-        if not (file_storage and is_uvl(file_storage.filename)):
-            raise DatasetMetadataValidationError("A .uvl file is required.")
+        # The file is staged as every file that comes in is, and one the hub
+        # does not take is refused there, before Zenodo is called.
+        if not (file_storage and file_storage.filename):
+            raise DatasetMetadataValidationError("A file is required.")
 
         # The clone is committed before Zenodo is touched (the file ingest needs
         # a real dataset id on disk), so every failure past this point has to
@@ -847,8 +856,8 @@ class DataSetService(BaseService):
             # the clone goes (DL-4).
             if not new_dataset.files():
                 raise DatasetMetadataValidationError(
-                    "The new version has no file: the UVL model could not be "
-                    "stored, so nothing was published."
+                    "The new version has no file: it could not be stored, so "
+                    "nothing was published."
                 )
             lifecycle.start_publication(new_dataset)
             self.repository.session.commit()
@@ -1509,7 +1518,7 @@ class DataSetService(BaseService):
         )
 
     def _attach_uvl_file(self, dataset: DataSet, file_storage, user) -> None:
-        """The new version's model, staged and checked as every file that
+        """The new version's file, staged and checked as every file that
         comes in is (hubfile's uploads), then added to ``dataset``."""
         uploads = _required("UploadSessionService")
         try:

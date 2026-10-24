@@ -1,6 +1,7 @@
-// The files of the edit form's last step. A draft replaces one of its UVL
-// files in place (.js-replace-uvl), and a published dataset uploads a new
-// version (#js-new-version), which Zenodo publishes with a DOI of its own.
+// The files of the edit form's last step. A draft replaces one of its files
+// in place (.js-replace-uvl, uvlhub's name), and a published dataset uploads
+// a new version (#js-new-version), which Zenodo publishes with a DOI of its
+// own.
 // What the routes answer goes in as text.
 
 function say(element, message, tone) {

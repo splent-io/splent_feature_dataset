@@ -15,10 +15,17 @@ from splent_io.splent_feature_dataset.services import (
 )
 from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
 
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import upper
+from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
+    upper,
+    uvl_layer,
+)
 
 ZenodoService = upper("zenodo.services").ZenodoService
-FlamapyService = upper("flamapy.services").FlamapyService
+
+
+def _flamapy():
+    """The UVL layer's FlamapyService, uvl's or flamapy's (uvl_layer)."""
+    return uvl_layer("services", "flamapy.services").FlamapyService
 
 
 pytestmark = pytest.mark.integration
@@ -215,68 +222,6 @@ def test_download_all_dataset_route_passes_selected_formats_to_service():
     assert response.status_code == 200
     _, kwargs = p_zip_all.call_args
     assert kwargs["formats"] == ["uvl", "splot"]
-
-
-# --- flamapyIDE import flow ----------------------------------------------
-
-
-def test_import_dataset_route_renders_create_form_with_preloaded_file(
-    test_client, monkeypatch
-):
-    # The staged file goes to the upload zone the dataset.form.upload slot
-    # draws (hubfile's), not to a global of the page.
-    from splent_framework.hooks import template_hooks
-
-    monkeypatch.setattr(
-        template_hooks,
-        "_hooks",
-        {name: list(hooks) for name, hooks in template_hooks._hooks.items()},
-    )
-    template_hooks._hooks["dataset.form.upload"] = []
-    template_hooks.register_template_hook(
-        "dataset.form.upload",
-        lambda preloaded, upload_id=None: "".join(
-            f"<i>{item['name']}</i><b>{upload_id}</b>" for item in preloaded
-        ),
-    )
-    _login(test_client)
-    imported_file = {"name": "editor_model.uvl", "part": "1234", "size": 21}
-
-    with patch.object(
-        dataset_routes_edit,
-        "_import_remote_uvl",
-        return_value=("e" * 32, imported_file),
-    ) as mock_import:
-        response = test_client.get(
-            "/dataset/import/?import=https://www.uvlhub.io/doi/10.5281/zenodo.1/files/raw/editor_model.uvl"
-        )
-
-    assert response.status_code == 200
-    assert b"window.initialDropzoneFiles" not in response.data
-    assert b"<i>editor_model.uvl</i>" in response.data
-    # The upload it is staged in, which the form sends with it.
-    assert f"<b>{'e' * 32}</b>".encode() in response.data
-    mock_import.assert_called_once()
-    test_client.get("/logout", follow_redirects=True)
-
-
-def test_import_dataset_route_returns_400_when_remote_import_fails(test_client):
-    _login(test_client)
-
-    with patch.object(
-        dataset_routes_edit,
-        "_import_remote_uvl",
-        side_effect=DatasetMetadataValidationError(
-            "The imported resource must be a .uvl file."
-        ),
-    ):
-        response = test_client.get(
-            "/dataset/import/?import=https://www.uvlhub.io/doi/10.5281/zenodo.1/files/raw/model.txt"
-        )
-
-    assert response.status_code == 400
-    assert b"The imported resource must be a .uvl file." in response.data
-    test_client.get("/logout", follow_redirects=True)
 
 
 # --- flamapyIDE upload API ----------------------------------------------
@@ -713,7 +658,7 @@ def test_api_upload_session_path_skips_uvl_validation(test_client):
             "create_draft_from_uvl_import",
             return_value=(dataset, [MagicMock()]),
         ),
-        patch.object(FlamapyService, "check_uvl") as mock_check,
+        patch.object(_flamapy(), "check_uvl") as mock_check,
     ):
         response = test_client.post(
             "/api/v1/datasets/upload",
@@ -834,7 +779,7 @@ def test_api_upload_rejects_oversized_uvl(test_client):
     token = _api_token(test_client, ["write_dataset"])
     oversized = b"a" * (1024 * 1024 + 1)
 
-    with patch.object(FlamapyService, "check_uvl") as mock_check:
+    with patch.object(_flamapy(), "check_uvl") as mock_check:
         response = test_client.post(
             "/api/v1/datasets/upload",
             headers={"X-API-Key": token},
@@ -971,7 +916,7 @@ def test_api_new_version_rejects_oversized_uvl(test_client):
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
         patch.object(DataSetService, "create_new_version") as mock_create,
-        patch.object(FlamapyService, "check_uvl") as mock_check,
+        patch.object(_flamapy(), "check_uvl") as mock_check,
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -1296,7 +1241,9 @@ def test_unsynchronized_view_exposes_the_folder_of_each_file(test_client):
         DSMetaDataRepository,
     )
 
-    FeatureModelRepository = upper("featuremodel.repositories").FeatureModelRepository
+    FeatureModelRepository = uvl_layer(
+        "repositories", "featuremodel.repositories"
+    ).FeatureModelRepository
     HubfileRepository = upper("hubfile.repositories").HubfileRepository
 
     _login(test_client)

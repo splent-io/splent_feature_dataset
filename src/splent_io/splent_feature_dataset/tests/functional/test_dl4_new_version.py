@@ -2,9 +2,11 @@
 
 The new-version route accepted a Model.UVL (it lowered the name first) and
 featuremodel then skipped it (it did not), so the version was deposited at
-Zenodo with no file and a DOI nobody could take back. Every place asks
-is_uvl now, one case-insensitive answer, and a version that ends up with no
-file stops before Zenodo is called, its clone discarded.
+Zenodo with no file and a DOI nobody could take back. A version's file is
+staged as every file that comes in is, its type asked of hubfile's registry
+whatever the case of its extension, and a version that ends up with no file
+stops before Zenodo is called, its clone discarded. is_uvl, one
+case-insensitive answer, is the REST API's until it leaves with it (H7).
 """
 
 from io import BytesIO

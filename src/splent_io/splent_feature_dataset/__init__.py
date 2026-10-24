@@ -15,6 +15,7 @@ from splent_io.splent_feature_dataset.access import (
     FILE_ACCESS_OWNER,
     DatasetAccessPolicy,
 )
+from splent_io.splent_feature_dataset.downloads import download_formats
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -50,6 +51,9 @@ def init_feature(app):
     # features stacked on top.
     register_service(app, "DatasetAccessPolicy", DatasetAccessPolicy)
     register_file_access_resolver(FILE_ACCESS_OWNER, DatasetAccessPolicy().resolve)
+    # The formats of the download menus, a global: the menus are macros
+    # other templates import, which see no context (downloads.py).
+    app.add_template_global(download_formats, name="download_formats")
 
 
 def register_menus():

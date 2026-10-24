@@ -145,12 +145,15 @@ async function handleNextStep(stepperObj) {
 function refreshUploadStep() {
     const state = uploadState();
 
-    // A file may be a .zip of many models, so the nav counts files.
+    // A file may be a .zip of many models, so the nav counts files. What
+    // the hub's files are called comes with the form (data-files-noun).
     const summary = document.getElementById('step_2_summary');
     if (summary) {
+        const form = document.getElementById('stepper_upload_dataset');
+        const noun = (form && form.dataset.filesNoun) || 'files';
         summary.textContent = state.staged > 0
             ? `${state.staged} file${state.staged > 1 ? 's' : ''} uploaded`
-            : 'No UVL files uploaded yet';
+            : `No ${noun} uploaded yet`;
     }
 
     if (state.messages.length > 0) {

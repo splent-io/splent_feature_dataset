@@ -395,7 +395,7 @@ def download_all_dataset():
 
 def _render_dataset(dataset: DataSet, fair_meta=None):
     """The dataset page. Its file workbench comes from the features that own
-    the files (hubfile, featuremodel…) through the dataset.view.* hooks.
+    the files (hubfile, uvl…) through the dataset.view.* hooks.
 
     An administrator gets the withdrawal of a published dataset (DL-2)."""
     can_withdraw = dataset.is_published() and has_role(
@@ -497,7 +497,7 @@ def subdomain_index(doi):
         "doi_url": (
             f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None
         ),
-        "license_url": fair_metadata.CC_BY_40,
+        "license_url": fair_metadata.dataset_license().url,
         "zenodo_url": (
             f"https://zenodo.org/record/{meta.deposition_id}"
             if meta.deposition_id

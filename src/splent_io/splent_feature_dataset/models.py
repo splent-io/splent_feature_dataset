@@ -283,11 +283,12 @@ class DataSet(db.Model):
     )
 
     # Filled in by the features stacked on top: hubfile adds ``hubfiles`` (the
-    # files of the dataset) and featuremodel ``feature_models`` (one per UVL),
+    # files of the dataset) and uvl ``feature_models`` (one per UVL model),
     # both as backrefs, so this model never imports them.
 
-    # Kept here, on the datasets table: featuremodel updates it and the home
-    # and statistics rank by it.
+    # How many items the dataset holds, kept here, on the datasets table, by
+    # the file type that counts them (uvl counts its UVL models, the name
+    # uvlhub gave the column), and the home ranks by it (home.py).
     feature_model_count = db.Column(db.Integer, nullable=False, default=0)
 
     # Versioning / lineage: replacing a UVL on a published dataset creates a new

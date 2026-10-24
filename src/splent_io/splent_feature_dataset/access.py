@@ -1,7 +1,7 @@
 """Who may read a dataset, and who may change it (DS-2).
 
 One rule for every door: the dataset's pages and its download, the REST
-API, the files of hubfile, the formats of flamapy, the label of factlabel,
+API, the files of hubfile, the formats of uvl, the label of factlabel,
 the search index of explore and the figures of statistics. Each kept its
 own copy of it, reading "published" off the DOI, and hubfile's answered a
 stranger with a 403 that told them the draft existed.

@@ -1,14 +1,12 @@
-"""Which files are UVL models.
+"""Which files are UVL models, for the REST API v1 only. Deprecated.
 
-One answer for every place that asks: the upload, the import by URL, the
-API, a replaced file and a new version here, and hubfile, featuremodel and
-flamapy on top. They asked with endswith(".uvl") each, some lowering the
-name first and some not, so a model called Model.UVL passed the new-version
-check and was then skipped by featuremodel, and the new version reached
-Zenodo with no file in it (DL-4, UV-2).
-
-This is the UVL layer's, and leaves dataset with the rest of it when the
-uvl feature takes it over (H4).
+The uvl feature answers it for every other place (its artifact.is_uvl,
+which follows UVL_EXTENSIONS), since H4 took the UVL layer out of dataset.
+Two things still need this copy: the API v1, which is UVL-shaped by its
+contract (uvl_content, a model named after the title) and leaves this
+feature with dataset_api (H7), and hubfile 0.5.0, which imports it as it
+loads, so a product can pin this release before hubfile 0.6.0. It goes with
+the API.
 """
 
 import os

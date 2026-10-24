@@ -103,7 +103,8 @@ def _check_uvl_content(uvl_content: str, filename: str | None) -> str | None:
         check_path = os.path.join(check_dir, safe_name)
         with open(check_path, "w", encoding="utf-8", newline="\n") as check_file:
             check_file.write(uvl_content or "")
-        # flamapy validates; a product without it accepts the model unchecked.
+        # The UVL layer validates (uvl's FlamapyService); a product without it
+        # accepts the model unchecked.
         flamapy_service = _optional("FlamapyService")
         if flamapy_service is None:
             return None

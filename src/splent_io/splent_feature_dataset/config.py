@@ -4,31 +4,21 @@ dataset feature configuration.
 Injects environment variables into Flask app.config.
 Every value has a working default, so the feature needs no .env entry to run.
 
+[tool.splent.config_schema] in pyproject.toml declares the type of every
+key. A framework that reads it (1.22.0 and later) resolves them itself right
+after inject_config, over what this module wrote; an older one leaves them
+to this module.
+
 To regenerate from source code: splent feature:inject-config splent_feature_dataset
 """
 
 import os
 
-# Where a model may be imported from by URL (/dataset/import?import=<url>):
-# the flamapy IDE and GitHub's raw files, the two places the IDE hands over.
-DEFAULT_IMPORT_HOSTS = "ide.flamapy.org,raw.githubusercontent.com"
-DEFAULT_IMPORT_MAX_BYTES = 10 * 1024 * 1024
+#: The license every dataset is published under, as an SPDX identifier.
+DEFAULT_LICENSE = "CC-BY-4.0"
 
-
-def import_hosts(value) -> list[str]:
-    """The host names a comma separated DATASET_IMPORT_ALLOWED_HOSTS names
-    (a list is taken as it is), lower case and without blanks."""
-    items = value if isinstance(value, (list, tuple)) else str(value or "").split(",")
-    return [
-        str(item).strip().lower().rstrip(".") for item in items if str(item).strip()
-    ]
-
-
-def _int(value, default: int) -> int:
-    try:
-        return int(value or default)
-    except ValueError:
-        return default
+#: How the home page orders its top datasets (hooks.home_datasets).
+DEFAULT_HOME_ORDER = "newest"
 
 
 def inject_config(app):
@@ -48,16 +38,12 @@ def inject_config(app):
             # the PNG and JPG QR codes, for example media/logos/logo.png.
             # Empty draws none.
             "DATASET_QR_LOGO": os.getenv("DATASET_QR_LOGO", ""),
-            # The hosts a model may be imported from by URL, the flamapy IDE's
-            # way in. Any other host is refused, and so is a host that
-            # resolves to a private, loopback or link-local address, so the
-            # import cannot be pointed at the hub's own network (UV-1).
-            "DATASET_IMPORT_ALLOWED_HOSTS": import_hosts(
-                os.getenv("DATASET_IMPORT_ALLOWED_HOSTS", DEFAULT_IMPORT_HOSTS)
-            ),
-            # The most bytes an imported model may have.
-            "DATASET_IMPORT_MAX_BYTES": _int(
-                os.getenv("DATASET_IMPORT_MAX_BYTES", ""), DEFAULT_IMPORT_MAX_BYTES
-            ),
+            # The license of every dataset, which its FAIR metadata and its
+            # deposit name (fair_metadata.dataset_license).
+            "DATASET_LICENSE": os.getenv("DATASET_LICENSE", "") or DEFAULT_LICENSE,
+            # The datasets the home page puts first: the newest, those that
+            # hold the most files, or the best rated (with rating).
+            "DATASET_HOME_ORDER": os.getenv("DATASET_HOME_ORDER", "")
+            or DEFAULT_HOME_ORDER,
         }
     )
