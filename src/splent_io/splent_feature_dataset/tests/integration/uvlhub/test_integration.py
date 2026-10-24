@@ -1756,13 +1756,14 @@ def test_api_versions_reports_every_branch_of_a_split_lineage(test_client):
 def _link_orcid(orcid_id, email):
     """Register an ORCID as belonging to an account of this hub.
 
-    Mirrors what the ORCID OAuth flow leaves behind once a researcher has
-    signed in here at least once.
+    Mirrors what the ORCID sign-in leaves behind once a researcher has signed
+    in here at least once: since orcid 0.2 the iD is the account's ORCID
+    identity in identities' external_identity, and orcid keeps no table.
     """
     from splent_framework.db import db
     from splent_io.splent_feature_auth.models import User
 
-    Orcid = upper("orcid.models").Orcid
+    ExternalIdentity = upper("identities.models").ExternalIdentity
     UserProfile = upper("profile.models").UserProfile
 
     user = User.query.filter_by(email=email).first()
@@ -1775,8 +1776,13 @@ def _link_orcid(orcid_id, email):
         profile = UserProfile(user_id=user.id, name="Ada", surname="Lovelace")
         db.session.add(profile)
         db.session.commit()
-    if Orcid.query.filter_by(orcid_id=orcid_id).first() is None:
-        db.session.add(Orcid(orcid_id=orcid_id, profile_id=profile.id))
+    linked = ExternalIdentity.query.filter_by(
+        provider="orcid", provider_id=orcid_id
+    ).first()
+    if linked is None:
+        db.session.add(
+            ExternalIdentity(user_id=user.id, provider="orcid", provider_id=orcid_id)
+        )
         db.session.commit()
     return user
 
