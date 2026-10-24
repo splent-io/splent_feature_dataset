@@ -30,6 +30,9 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_PUBLISH_WAIT`   | `100` | Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Keep it under the worker's and the proxy's timeouts. A deployment's setting |
 | `DATASET_PUBLISH_MAX_IN_FLIGHT` | `3` | Publications of one account under way at once; one more is answered 429. `0` for no limit. A deployment's setting |
 | `DATASET_DEPOSIT_CONTENT` | `"sources"` | What a deposit carries: `sources`, the dataset's files, or `sources_and_derived`, also what is derived from them, waited for at most `DATASET_PUBLISH_WAIT` seconds |
+| `DATASET_PUBLISH_POLICY` | `"open"` | Who publishes (PB-8): `open`, any owner; `verified`, an owner whose address is confirmed; `curated`, that, and a review of the accounts the reviewer does not trust. `curated` needs a reviewer (curation), or the product does not start. See "Who publishes" |
+| `DATASET_PUBLISH_PAUSED` | `false` | Holds every publication, whatever the policy: a cutover. API v1 answers 423 `publication_paused`, the web sends the dataset to review. A deployment's setting |
+| `DATASET_PUBLISH_PAUSED_RETRY_AFTER` | `3600` | The seconds the Retry-After of a paused publication says. A deployment's setting |
 
 ```toml
 [tool.splent.config]
@@ -44,7 +47,9 @@ Each one has its type in `[tool.splent.config_schema]`, which
 resolves at boot. `DATASET_HOME_ORDER` has `uvl = true`: the SPL's model
 holds a node per order (`home_newest`, `home_most_items`, `home_most_rated`),
 the product's value selects one, and the model asks
-`home_most_rated => rating`. An order no feature of the product provides
+`home_most_rated => rating`. So has `DATASET_PUBLISH_POLICY`
+(`publish_open`, `publish_verified`, `publish_curated`), and the model asks
+`publish_curated => curation`. An order no feature of the product provides
 shows the newest, with a warning (`home.py`, whose `register_home_order` is
 how a feature provides one).
 
@@ -112,7 +117,7 @@ longer from its DOI.
 | Status | Means |
 |--------|-------|
 | `draft` | Being prepared. The upload and the edit form leave every dataset here |
-| `submitted`, `approved` | Sent to curation, and accepted there. Nothing enters them until curation exists |
+| `submitted`, `approved` | Sent to review by the hub's policy, and approved by a reviewer: then it is published. Rejected, or taken back by its owner, it is a draft again |
 | `publishing` | Its provider is minting the record: no second publication starts |
 | `published` | Public, with its identifier: a DOI, or the hub's own |
 | `sync_pending` | Published, with metadata changes the provider has not taken yet |
@@ -191,8 +196,41 @@ the provider first, so a record is never minted twice.
 product runs periodically (cron, every quarter of an hour): it completes
 the publications minted without the hub learning it, with their concept
 DOI, lets go of the drafts of those that stopped, sends the metadata
-changes that waited (`sync_pending`), and lists what it could not settle,
-exiting 1 when something is left.
+changes that waited (`sync_pending`), starts the publications a reviewer
+approved that could not start then (publication was paused), and lists what
+it could not settle, exiting 1 when something is left.
+
+### Who publishes (PB-8, D4)
+
+The orchestrator asks the hub's policy (`policy.py`) before anything
+reaches a provider, whatever asks for the publication.
+
+| `DATASET_PUBLISH_POLICY` | Who publishes |
+|--------------------------|---------------|
+| `open` | Any owner, as before. The web asks a `legacy_v2` account to confirm its address first; API v1 asks nothing of the address (CO-1) |
+| `verified` | An owner whose address is confirmed (auth's `email_verified_at`), on the web and in API v1 |
+| `curated` | As `verified`; and an owner the reviewer does not trust sends the dataset to review (`submitted`) instead |
+
+A dataset under review is published once a reviewer approves it
+(`DataSetService.approve_submission`), from `approved` and in the
+background, through the provider its owner chose; a rejection
+(`reject_submission`) takes it back to a draft, and so does its owner
+(`/datasets/<id>/cancel-submission`). While it waits nobody changes it:
+what is approved is what is published.
+
+The reviewer is a feature that implements `PublicationReviewer` and
+registers itself with `register_publication_reviewer` (curation): it says
+who is trusted and who reviews, and the accounts that review read what
+waits for review. It hears of a dataset sent to review, and of one taken
+back, through `dataset-submitted` and `dataset-submission-cancelled`. A
+product whose policy is `curated` and that declares no reviewer does not
+start, and a reviewer missing at a request refuses rather than publish.
+
+`DATASET_PUBLISH_PAUSED` holds every publication, for the cutover of a hub
+to a new version: API v1 answers 423 and changes nothing; the web sends the
+dataset to review when there is a reviewer, and refuses with a 423
+otherwise; and what a reviewer approves meanwhile waits, approved, until
+the reconciliation starts it once publication opens.
 
 ### API v1 (PB-2)
 
@@ -206,11 +244,19 @@ answers a publication under way, or a key still being processed; 429 an
 account with too many publications under way. The keys v1 always answered
 stay, and `pid`, `pid_scheme`, `provider` and `landing_url` follow them.
 
+What the hub's policy holds is a 423, nothing minted, with `error` and
+`code` naming why and `message` saying it for a person:
+`publication_paused` (with Retry-After, nothing changed: the frozen rows of
+the cutover), `email_unconfirmed`, `publication_under_review` (with
+`dataset_id`, `status` and `status_url`: published once a curator approves
+it) and `publication_review_unavailable`. A client reads it as a refusal,
+as it reads every 4xx. An open hub that is not paused never answers it.
+
 The upload, publish and new-version take an optional `Idempotency-Key`
 (`idempotency.py`): the same key and the same call get the first answer
 back for a day, with `Idempotent-Replayed: true`, and nothing runs again;
 the same key with another call is a 422. An answer that does not settle the
-call (a 503, a 202) keeps nothing, so the same key sent later answers how
+call (a 503, a 202, a 423) keeps nothing, so the same key sent later answers how
 the publication ended.
 
 ## Who may read, publish and delete a dataset
@@ -224,10 +270,11 @@ access for the files owned by `splent_feature_dataset`.
 
 - A published dataset that is public or anonymous is everyone's to read.
 - A draft, a publication under way or failed, or a dataset held for review
-  is its owner's and an administrator's.
+  is its owner's and an administrator's. One waiting for review is also
+  its reviewers' (the accounts the hub's reviewer says review).
 - A withdrawn dataset is an administrator's alone.
-- Only its owner changes a dataset, and not while it is being published or
-  once it is withdrawn.
+- Only its owner changes a dataset, and not while it is being published,
+  while it waits for review, or once it is withdrawn.
 
 Anyone else asking for a dataset, its files or what is derived from them
 is told it does not exist (404), and one who may read it but not change it
@@ -269,7 +316,9 @@ publisher; a client that asks for JSON-LD, Turtle, DataCite or JSON gets
 the same as JSON. Its QR, BibTeX and file pages answer the same status, its
 files are no longer served, and `dataset-withdrawn` lets the search index
 drop it. An administrator withdraws from the dataset page; an operator
-from the command line.
+from the command line. Its owner asks for it with curation, from the same
+page (the `dataset.view.actions` slot), and a curator decides from its
+queue; without curation, the owner asks an administrator.
 
 ```bash
 splent feature:dataset withdraw 42 --reason "Requested by its authors"
