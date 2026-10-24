@@ -4,6 +4,7 @@ import pytest
 from werkzeug.datastructures import MultiDict
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
+from splent_io.splent_feature_dataset.models import DatasetStatus, DatasetVisibility
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
@@ -20,6 +21,11 @@ pytestmark = pytest.mark.service
 
 def _mock_dataset_for_edit():
     dataset = MagicMock()
+    # A draft that names its authors, as the lifecycle reads it (DL-1).
+    dataset.status = DatasetStatus.DRAFT.value
+    dataset.visibility = DatasetVisibility.PUBLIC.value
+    dataset.get_status.return_value = DatasetStatus.DRAFT
+    dataset.get_visibility.return_value = DatasetVisibility.PUBLIC
     dataset.ds_meta_data = MagicMock()
     dataset.ds_meta_data.id = 1
     dataset.ds_meta_data.authors = []
@@ -93,10 +99,14 @@ def test_update_metadata_from_request_success():
     assert dataset.ds_meta_data.title == "Updated dataset"
     assert dataset.ds_meta_data.tags == "tag1,tag2"
     assert dataset.ds_meta_data.dataset_anonymous is True
+    assert dataset.visibility == "anonymous"
     assert dataset.ds_meta_data.publication_type.value == "datamanagementplan"
     assert len(dataset.ds_meta_data.authors) == 2
-    assert dataset.ds_meta_data.deposition_id == 101
-    assert dataset.ds_meta_data.dataset_doi == "10.5072/zenodo.101"
+    # An edit never publishes, whatever the type asks (DS-4): the draft
+    # becomes anonymous, and publishing is a step of its own.
+    zenodo_service.create_new_deposition.assert_not_called()
+    assert dataset.ds_meta_data.deposition_id is None
+    assert dataset.ds_meta_data.dataset_doi is None
     assert result == {"metadata_synced": True, "sync_deferred": False}
     service.repository.session.commit.assert_called_once()
 
@@ -369,43 +379,33 @@ def test_update_metadata_from_request_refuses_to_turn_a_published_dataset_into_a
     service.repository.session.rollback.assert_called_once()
 
 
-def test_update_metadata_from_request_unsynced_dataset_to_zenodo_publishes_and_sets_doi():
+def test_update_metadata_from_request_never_publishes_a_draft():
+    # Publishing mints a DOI nobody can take back, so an edit that asks for
+    # zenodo leaves the draft a draft (DS-4): publishing is a step of its own.
     service = DataSetService()
     service.repository.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     zenodo_service = MagicMock()
-    zenodo_service.create_new_deposition.return_value = {"id": 101}
-    zenodo_service.get_doi.return_value = "10.5072/zenodo.101"
-
-    with (
-        patch.object(service, "zip_dataset", return_value="C:\\tmp\\dataset_1.zip"),
-        patch(
-            "splent_io.splent_feature_dataset.services.os.path.exists",
-            return_value=True,
-        ),
-        patch("splent_io.splent_feature_dataset.services.shutil.rmtree"),
-    ):
-        form_data = MultiDict(
-            [
-                ("title", "Updated dataset"),
-                ("description", "Updated description"),
-                ("dataset_type", "zenodo"),
-            ]
-        )
-        service.update_metadata_from_request(
-            dataset, form_data, zenodo_service=zenodo_service
-        )
-
-    zenodo_service.upload_zip.assert_called_once_with(
-        dataset, 101, "C:\\tmp\\dataset_1.zip"
+    form_data = MultiDict(
+        [
+            ("title", "Updated dataset"),
+            ("description", "Updated description"),
+            ("dataset_type", "zenodo"),
+        ]
     )
-    zenodo_service.publish_deposition.assert_called_once_with(101)
-    assert dataset.ds_meta_data.dataset_doi == "10.5072/zenodo.101"
+    service.update_metadata_from_request(
+        dataset, form_data, zenodo_service=zenodo_service
+    )
+
+    zenodo_service.create_new_deposition.assert_not_called()
+    zenodo_service.publish_deposition.assert_not_called()
+    assert dataset.ds_meta_data.dataset_doi is None
     service.repository.session.commit.assert_called_once()
 
 
-def test_update_metadata_from_request_unsynced_dataset_to_zenodo_fails_when_unavailable():
+def test_update_metadata_from_request_of_a_draft_does_not_need_zenodo():
+    # Zenodo down, or not installed: a draft is edited all the same.
     service = DataSetService()
     service.repository.session = MagicMock()
     dataset = _mock_dataset_for_edit()
@@ -423,14 +423,12 @@ def test_update_metadata_from_request_unsynced_dataset_to_zenodo_fails_when_unav
         ]
     )
 
-    with pytest.raises(
-        DatasetMetadataUpdateError, match="Zenodo is currently unavailable"
-    ):
-        service.update_metadata_from_request(
-            dataset, form_data, zenodo_service=zenodo_service
-        )
+    result = service.update_metadata_from_request(
+        dataset, form_data, zenodo_service=None
+    )
 
-    service.repository.session.rollback.assert_called_once()
+    assert result == {"metadata_synced": True, "sync_deferred": False}
+    service.repository.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_without_type_preserves_synced_state():
@@ -833,8 +831,6 @@ def test_publishing_a_clone_stores_the_concept_doi_zenodo_actually_gave_it(
     )
     service = DataSetService()
     clone = service._clone_as_new_version(v1, owner)
-    clone.ds_meta_data.dataset_doi = None
-    clone.ds_meta_data.deposition_id = None
 
     zenodo = MagicMock()
     zenodo.create_new_deposition.return_value = {"id": 99}
@@ -848,7 +844,7 @@ def test_publishing_a_clone_stores_the_concept_doi_zenodo_actually_gave_it(
             return_value=False,
         ),
     ):
-        service._publish_dataset_to_zenodo(clone, zenodo)
+        service.publish(clone, zenodo)
 
     assert clone.ds_meta_data.dataset_doi == "10.5072/zenodo.99"
     assert clone.ds_meta_data.dataset_concept_doi == "10.5072/zenodo.98"
@@ -981,8 +977,10 @@ def test_resolve_and_store_concept_doi_leaves_the_column_null_when_unavailable(
 
 def test_publishing_stores_the_concept_doi(test_app, clean_database):
     _, (dataset,) = _make_lineage("concept-publish@example.com", versions=1)
+    # A draft, to publish.
     dataset.ds_meta_data.dataset_doi = None
     dataset.ds_meta_data.deposition_id = None
+    dataset.status = DatasetStatus.DRAFT.value
     service = DataSetService()
     zenodo = MagicMock()
     zenodo.create_new_deposition.return_value = {"id": 101}
@@ -996,7 +994,7 @@ def test_publishing_stores_the_concept_doi(test_app, clean_database):
             return_value=False,
         ),
     ):
-        service._publish_dataset_to_zenodo(dataset, zenodo)
+        service.publish(dataset, zenodo)
 
     assert dataset.ds_meta_data.dataset_doi == "10.5072/zenodo.101"
     assert dataset.ds_meta_data.dataset_concept_doi == "10.5072/zenodo.100"

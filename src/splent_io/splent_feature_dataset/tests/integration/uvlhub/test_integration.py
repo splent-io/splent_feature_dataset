@@ -29,7 +29,23 @@ def _mock_dataset_for_qr(dataset_id=1, doi="10.1234/test-doi"):
     dataset.id = dataset_id
     dataset.ds_meta_data = MagicMock()
     dataset.ds_meta_data.dataset_doi = doi
+    # The state the access policy reads (DS-2): published with its DOI.
+    _state(dataset, "published" if doi else "draft")
     return dataset
+
+
+def _state(dataset, status="published", visibility="public"):
+    """Give a mocked dataset the lifecycle the access policy reads."""
+    dataset.status = status
+    dataset.visibility = visibility
+    dataset.is_withdrawn.return_value = status == "withdrawn"
+    return dataset
+
+
+def _others_published(user_id):
+    """A published dataset of another account: readable, so changing it is
+    refused with a 403 (another account's draft is a 404, DS-2)."""
+    return _state(MagicMock(user_id=user_id))
 
 
 def _login(test_client):
@@ -43,10 +59,10 @@ def _login(test_client):
 # --- DOI landing page ----------------------------------------------------
 
 
-@patch("splent_io.splent_feature_dataset.services.DSMetaDataService.filter_by_doi")
+@patch("splent_io.splent_feature_dataset.services.DataSetService.find_by_doi")
 @patch("splent_io.splent_feature_dataset.services.DSViewRecordService.create_cookie")
-def test_subdomain_index_success(mock_create_cookie, mock_filter_by_doi, test_client):
-    mock_dataset = MagicMock()
+def test_subdomain_index_success(mock_create_cookie, mock_find_by_doi, test_client):
+    mock_dataset = _state(MagicMock())
     mock_dataset.ds_meta_data.title = "Test dataset"
     mock_dataset.ds_meta_data.description = "Test description"
     mock_dataset.ds_meta_data.dataset_doi = "10.1234/datafset1"
@@ -56,7 +72,7 @@ def test_subdomain_index_success(mock_create_cookie, mock_filter_by_doi, test_cl
     mock_dataset.ds_meta_data.authors = []
     mock_dataset.feature_models = []
     mock_dataset.created_at = datetime(2024, 1, 1)
-    mock_filter_by_doi.return_value = MagicMock(dataset=mock_dataset)
+    mock_find_by_doi.return_value = mock_dataset
     mock_create_cookie.return_value = "mock_cookie"
 
     response = test_client.get("/doi/10.1234/datafset1/")
@@ -115,13 +131,13 @@ def test_dataset_qr_by_doi_success():
     dataset = _mock_dataset_for_qr(dataset_id=9, doi="10.1234/dataset9")
     with (
         patch(
-            "splent_io.splent_feature_dataset.services.DSMetaDataService.filter_by_doi"
-        ) as mock_filter_by_doi,
+            "splent_io.splent_feature_dataset.services.DataSetService.find_by_doi"
+        ) as mock_find_by_doi,
         patch(
             "splent_io.splent_feature_dataset.routes._build_dataset_qr_response"
         ) as mock_build_qr,
     ):
-        mock_filter_by_doi.return_value = MagicMock(dataset=dataset)
+        mock_find_by_doi.return_value = dataset
         mock_build_qr.return_value = Response(
             b"qr-image", mimetype="image/png", status=200
         )
@@ -149,7 +165,7 @@ def test_dataset_qr_by_doi_not_found_returns_404():
 
 def test_download_dataset_route_passes_selected_formats_to_service():
     app = create_app("testing")
-    dataset = MagicMock()
+    dataset = _state(MagicMock())
     dataset.id = 5
 
     with app.test_request_context("/datasets/download/5?formats=uvl&formats=dimacs"):
@@ -327,7 +343,7 @@ def test_edit_metadata_requires_login(test_client):
 def test_edit_metadata_forbidden_for_non_owner(test_client):
     _login(test_client)
     with patch.object(
-        DataSetService, "get_or_404", return_value=MagicMock(user_id=999999)
+        DataSetService, "get_or_404", return_value=_others_published(999999)
     ):
         response = test_client.get("/dataset/edit/123")
     assert response.status_code == 403
@@ -397,7 +413,7 @@ def test_replace_hubfile_requires_login(test_client):
 def test_replace_hubfile_forbidden_for_non_owner(test_client):
     _login(test_client)
     with patch.object(
-        DataSetService, "get_or_404", return_value=MagicMock(user_id=999999)
+        DataSetService, "get_or_404", return_value=_others_published(999999)
     ):
         response = test_client.post("/dataset/1/hubfile/1/replace")
     assert response.status_code == 403
@@ -457,7 +473,7 @@ def test_new_version_requires_login(test_client):
 def test_new_version_forbidden_for_non_owner(test_client):
     _login(test_client)
     with patch.object(
-        DataSetService, "get_or_404", return_value=MagicMock(user_id=999999)
+        DataSetService, "get_or_404", return_value=_others_published(999999)
     ):
         response = test_client.post("/dataset/1/new-version")
     assert response.status_code == 403
@@ -521,7 +537,7 @@ def test_delete_dataset_requires_login(test_client):
 def test_delete_dataset_forbidden_for_non_owner(test_client):
     _login(test_client)
     with patch.object(
-        DataSetService, "get_or_404", return_value=MagicMock(user_id=999999)
+        DataSetService, "get_or_404", return_value=_others_published(999999)
     ):
         response = test_client.post("/dataset/delete/123")
     assert response.status_code == 403
@@ -1012,7 +1028,7 @@ def test_api_delete_dataset_forbidden_for_another_users_dataset(test_client):
     token = _api_token(test_client, ["write_dataset"], email="rival-delete@example.com")
 
     with patch.object(
-        DataSetService, "get_or_404", return_value=MagicMock(user_id=424242)
+        DataSetService, "get_or_404", return_value=_others_published(424242)
     ):
         response = test_client.delete(
             "/api/v1/datasets/1", headers={"X-API-Key": token}

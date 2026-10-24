@@ -238,10 +238,19 @@ def test_bibtex_download_and_content(test_client, make_user, make_dataset):
     assert by_doi.data == download.data
 
 
-def test_bibtex_needs_a_doi(test_client, make_user, make_dataset):
+def test_bibtex_needs_a_doi(test_client, make_user, make_dataset, login):
     _, dataset_id = _setup(test_client, make_user, make_dataset, doi=None)
+    login()
 
     assert test_client.get(f"/datasets/export-bibtex/{dataset_id}").status_code == 400
+
+
+def test_the_bibtex_of_someone_elses_draft_does_not_exist(
+    test_client, make_user, make_dataset
+):
+    _, dataset_id = _setup(test_client, make_user, make_dataset, doi=None)
+
+    assert test_client.get(f"/datasets/export-bibtex/{dataset_id}").status_code == 404
 
 
 def test_qr_codes(test_client, make_user, make_dataset):

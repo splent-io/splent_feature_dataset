@@ -20,18 +20,27 @@ from splent_framework.db import db
 from splent_framework.rich_text import is_safe_url, sanitize_html
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
-from sqlalchemy import and_, or_
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.datastructures import MultiDict
 from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.models import User
 from splent_io.splent_feature_dataset import storage
+from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
+from splent_io.splent_feature_dataset.errors import (  # noqa: F401 - named here too
+    DatasetMetadataUpdateError,
+    DatasetMetadataValidationError,
+    DatasetOwnershipError,
+    DatasetStateError,
+)
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
+from splent_io.splent_feature_dataset.lifecycle import DatasetLifecycle
 from splent_io.splent_feature_dataset.models import (
     DataSet,
+    DatasetStatus,
     DatasetTransferRequest,
     DatasetTransferStatus,
+    DatasetVisibility,
     DSDownloadRecord,
     DSMetaData,
     DSViewRecord,
@@ -46,6 +55,7 @@ from splent_io.splent_feature_dataset.repositories import (
     DSMetaDataRepository,
     DSViewRecordRepository,
 )
+from splent_io.splent_feature_dataset.uvl import is_uvl
 from splent_io.splent_feature_dataset.signals import (
     dataset_deleted,
     dataset_downloaded,
@@ -55,6 +65,10 @@ from splent_io.splent_feature_dataset.signals import (
 
 logger = logging.getLogger(__name__)
 ORCID_REGEX = re.compile(r"^\d{4}-\d{4}-\d{4}-\d{3}[0-9X]$")
+
+# The field of the edit form (or of an API edit) that confirms an anonymous
+# draft names its authors from now on (DS-3).
+CONFIRM_NAMED_FIELD = "confirm_named"
 
 # Upper bound for author lists accepted by the API. Author name/affiliation are
 # 120-char columns, so oversized payloads are rejected before any DB write.
@@ -91,18 +105,6 @@ def profile_author(profile) -> Optional[dict]:
         ),
         "orcid": (get_orcid() or "") if callable(get_orcid) else "",
     }
-
-
-class DatasetMetadataValidationError(Exception):
-    pass
-
-
-class DatasetMetadataUpdateError(Exception):
-    pass
-
-
-class DatasetOwnershipError(Exception):
-    """Raised when a dataset (or its lineage) cannot change owner."""
 
 
 # ── The features stacked on top ──────────────────────────────────────────────
@@ -174,23 +176,28 @@ class DataSetService(BaseService):
         )
 
     def paginate_readable_by(self, user, page: int = 1, per_page: int = 5):
-        """The datasets ``user`` may read, a page at a time: the published
-        ones and the user's own drafts (DataSet.can_be_read_by).
+        """The datasets ``user`` may read, a page at a time: the public ones
+        and the user's own (DatasetAccessPolicy).
 
         The API listed every dataset, other people's drafts with them (DS-2).
         """
-        published = and_(
-            DSMetaData.dataset_doi.isnot(None), DSMetaData.dataset_doi != ""
-        )
-        readable = (
-            or_(published, DataSet.user_id == user.id)
-            if getattr(user, "is_authenticated", False)
-            else published
-        )
         return (
-            DataSet.query.join(DSMetaData, DataSet.ds_meta_data_id == DSMetaData.id)
-            .filter(readable)
+            DataSet.query.filter(DatasetAccessPolicy().readable_clause(user))
             .order_by(DataSet.id)
+            .paginate(page=page, per_page=per_page, error_out=False)
+        )
+
+    def paginate_own_unpublished(self, user, page: int = 1, per_page: int = 5):
+        """``user``'s datasets that are not public yet: drafts, publications
+        under way or failed, a page at a time, newest first. What
+        /api/v1/me/datasets lists."""
+        public = [DatasetStatus.PUBLISHED.value, DatasetStatus.SYNC_PENDING.value]
+        return (
+            DataSet.query.filter(
+                DataSet.user_id == user.id,
+                DataSet.status.notin_([*public, DatasetStatus.WITHDRAWN.value]),
+            )
+            .order_by(DataSet.created_at.desc(), DataSet.id.desc())
             .paginate(page=page, per_page=per_page, error_out=False)
         )
 
@@ -203,6 +210,17 @@ class DataSetService(BaseService):
 
     def is_synchronized(self, dataset_id: int) -> bool:
         return self.repository.is_synchronized(dataset_id)
+
+    def is_public(self, dataset_id: int) -> bool:
+        """Whether anyone may read the dataset with this id (access.py)."""
+        return DatasetAccessPolicy.is_public(self.repository.get_by_id(dataset_id))
+
+    def find_by_doi(self, doi: str) -> Optional[DataSet]:
+        """The dataset ``doi`` names, or None, also for metadata a deletion
+        left without its dataset: every lookup by DOI goes through here, so
+        none of them reads through to a dataset that is not there (DL-2)."""
+        meta = self.dsmetadata_repository.filter_by_doi(doi)
+        return meta.dataset if meta is not None else None
 
     """
         Synchronised dataset
@@ -270,8 +288,18 @@ class DataSetService(BaseService):
         return dataset.all_versions()
 
     def mark_metadata_synced(self, dataset: DataSet) -> None:
-        dataset.ds_meta_data.metadata_synced = True
+        DatasetLifecycle().metadata_in_sync(dataset)
         self.repository.session.commit()
+
+    def set_visibility(
+        self, dataset: DataSet, visibility: DatasetVisibility, confirmed=False
+    ) -> bool:
+        """Change who ``dataset`` names, through the lifecycle, which refuses
+        it once published and asks for ``confirmed`` to name the authors of
+        an anonymous one."""
+        return DatasetLifecycle().set_visibility(
+            dataset, visibility, confirmed=confirmed
+        )
 
     def create_basic_dataset(self, user: User) -> DataSet:
         dataset = self.create(commit=False, user_id=user.id, ds_meta_data_id=None)
@@ -315,7 +343,7 @@ class DataSetService(BaseService):
 
         base_filename = filename or f"{clean_title}.uvl"
         safe_filename = secure_filename(base_filename) or "model.uvl"
-        if not safe_filename.lower().endswith(".uvl"):
+        if not is_uvl(safe_filename):
             safe_filename = f"{safe_filename}.uvl"
 
         temp_root = current_user.temp_folder()
@@ -700,9 +728,6 @@ class DataSetService(BaseService):
         )
         dataset.ds_meta_data.publication_doi = publication_doi
         dataset.ds_meta_data.tags = self._parse_tags_from_form(form_data)
-        dataset.ds_meta_data.dataset_anonymous = (
-            form_data.get("dataset_type", "draft") == "zenodo_anonymous"
-        )
 
         pub_type = form_data.get("publication_type")
         if not pub_type:
@@ -725,15 +750,18 @@ class DataSetService(BaseService):
 
     @staticmethod
     def _current_dataset_type(dataset: DataSet) -> str:
-        """The dataset_type that reflects a dataset's current published state.
+        """The dataset_type that reflects a dataset as it is.
 
-        Used as the default when editing so a request that omits dataset_type
-        never silently downgrades a synchronized dataset to draft (which would
-        clear its Zenodo DOI). Only an explicit dataset_type=draft downgrades.
+        The default when editing, so a request that omits dataset_type
+        changes neither the publication nor who the dataset names: a
+        published one stays zenodo or zenodo_anonymous, an anonymous draft
+        stays anonymous (zenodo_anonymous names that, before publication).
         """
         meta = dataset.ds_meta_data
+        if meta.dataset_anonymous:
+            return "zenodo_anonymous"
         if meta.dataset_doi:
-            return "zenodo_anonymous" if meta.dataset_anonymous else "zenodo"
+            return "zenodo"
         return "draft"
 
     @staticmethod
@@ -763,11 +791,7 @@ class DataSetService(BaseService):
                 "The file does not belong to this dataset."
             )
 
-        if not (
-            file_storage
-            and file_storage.filename
-            and file_storage.filename.lower().endswith(".uvl")
-        ):
+        if not (file_storage and is_uvl(file_storage.filename)):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
         hubfile_service = _required("HubfileService")
@@ -799,11 +823,7 @@ class DataSetService(BaseService):
                 "Only published datasets are versioned. Replace the file directly for drafts."
             )
         self._reject_if_superseded(dataset)
-        if not (
-            file_storage
-            and file_storage.filename
-            and file_storage.filename.lower().endswith(".uvl")
-        ):
+        if not (file_storage and is_uvl(file_storage.filename)):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
         # The clone is committed before Zenodo is touched (the file ingest needs
@@ -816,11 +836,21 @@ class DataSetService(BaseService):
         # called the clone is the only local trace of a real Zenodo record and
         # deleting it would strand that record forever.
         new_dataset = self._clone_as_new_version(dataset, current_user)
+        lifecycle = DatasetLifecycle()
         published = False
         new_deposition_id = None
         try:
             self._claim_sole_successor(dataset, new_dataset)
             self._attach_uvl_file(new_dataset, file_storage)
+            # Never a version with nothing in it: Zenodo is not called, and
+            # the clone goes (DL-4).
+            if not new_dataset.files():
+                raise DatasetMetadataValidationError(
+                    "The new version has no file: the UVL model could not be "
+                    "stored, so nothing was published."
+                )
+            lifecycle.start_publication(new_dataset)
+            self.repository.session.commit()
 
             new_deposition_id = zenodo_service.create_new_version_draft(
                 meta.deposition_id
@@ -835,7 +865,7 @@ class DataSetService(BaseService):
 
             new_metadata = zenodo_service.build_metadata(
                 new_dataset,
-                anonymous=bool(meta.dataset_anonymous),
+                anonymous=new_dataset.is_anonymous(),
                 version=new_dataset.dataset_version,
             )
             zenodo_service.update_draft_metadata(new_deposition_id, new_metadata)
@@ -846,7 +876,7 @@ class DataSetService(BaseService):
             # fail. Writing it first means a crash at any point leaves a row
             # that names the deposition, which is what makes reconciliation
             # possible at all.
-            new_dataset.ds_meta_data.deposition_id = new_deposition_id
+            lifecycle.record_deposition(new_dataset, new_deposition_id)
             self.repository.session.commit()
 
             zenodo_service.publish_deposition(new_deposition_id)
@@ -858,8 +888,7 @@ class DataSetService(BaseService):
                     "Zenodo did not return a DOI for the new version."
                 )
 
-            new_dataset.ds_meta_data.dataset_doi = new_doi
-            new_dataset.ds_meta_data.metadata_synced = True
+            lifecycle.publication_succeeded(new_dataset, new_doi)
             self.repository.session.commit()
         except Exception:
             if published:
@@ -954,16 +983,16 @@ class DataSetService(BaseService):
         try:
             self.repository.session.rollback()
             fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
-            if (
-                fresh is not None
-                and fresh.ds_meta_data
-                and not fresh.ds_meta_data.deposition_id
-                and deposition_id
-            ):
-                # The pre-publication commit is expected to have stored this
-                # already. Restore it if anything rolled it back, because
-                # losing it is what makes the record unreconcilable.
-                fresh.ds_meta_data.deposition_id = deposition_id
+            if fresh is not None and fresh.ds_meta_data:
+                if not fresh.ds_meta_data.deposition_id and deposition_id:
+                    # The pre-publication commit is expected to have stored
+                    # this already. Restore it if anything rolled it back,
+                    # because losing it is what makes the record
+                    # unreconcilable.
+                    DatasetLifecycle.record_deposition(fresh, deposition_id)
+                # Failed, with the deposition named: the state an operator
+                # reconciles from, and one nobody can publish twice.
+                DatasetLifecycle().publication_failed(fresh)
                 self.repository.session.commit()
         except Exception as exc:  # noqa: BLE001 - the original failure matters more
             self.repository.session.rollback()
@@ -1493,11 +1522,15 @@ class DataSetService(BaseService):
                 affiliation=author.affiliation,
                 orcid=author.orcid,
             )
+        # A draft until it is published, with the visibility of the version
+        # it comes from: a version cannot change who the record names.
         return self.repository.create(
             user_id=current_user.id,
             ds_meta_data_id=new_meta.id,
             dataset_version=(source.dataset_version or 1) + 1,
             dataset_origin_id=source.id,
+            status=DatasetStatus.DRAFT.value,
+            visibility=source.get_visibility().value,
         )
 
     def _attach_uvl_file(self, dataset: DataSet, file_storage) -> None:
@@ -1578,92 +1611,121 @@ class DataSetService(BaseService):
         )
         zenodo_service.update_deposition(deposition_id, metadata)
 
-    def _publish_dataset_to_zenodo(self, dataset: DataSet, zenodo_service) -> None:
-        anonymous = bool(dataset.ds_meta_data.dataset_anonymous)
-        deposition = zenodo_service.create_new_deposition(dataset, anonymous=anonymous)
-        deposition_id = deposition.get("id")
-        if not deposition_id:
-            raise DatasetMetadataUpdateError("Zenodo did not return a deposition id.")
+    def publish(self, dataset: DataSet, zenodo_service=None) -> str:
+        """Publish a draft at its publisher, and answer the DOI it got.
 
-        zip_path = self.zip_dataset(dataset)
-        try:
-            zenodo_service.upload_zip(dataset, deposition_id, zip_path)
-        finally:
-            if zip_path and os.path.exists(zip_path):
-                temp_dir = os.path.dirname(zip_path)
-                shutil.rmtree(temp_dir, ignore_errors=True)
+        The one way a dataset is published (DS-4): the web's publish step,
+        the API's and the retry of a failed publication all come here, never
+        an upload or an edit. The DOI is permanent, so the lifecycle refuses
+        a dataset that is already published or being published, and the
+        deposition id is committed as soon as the publisher gives it, the
+        handle that ties the two together if anything after it fails.
 
-        zenodo_service.publish_deposition(deposition_id)
-        doi = zenodo_service.get_doi(deposition_id)
-        if not doi:
-            raise DatasetMetadataUpdateError(
-                "Zenodo did not return a DOI after publishing."
-            )
-
-        dataset.ds_meta_data.deposition_id = deposition_id
-        dataset.ds_meta_data.dataset_doi = doi
-        self._set_concept_doi_from_zenodo(dataset, zenodo_service, deposition_id)
-
-    def _set_concept_doi_from_zenodo(
-        self, dataset: DataSet, zenodo_service, deposition_id: int
-    ) -> None:
-        """Read the concept DOI and stage it on the metadata being written.
-
-        Used inside flows that own their own commit, hence no commit here.
+        Whether the record names its authors is read from the dataset, never
+        from the request (DS-3).
         """
+        zenodo_service = zenodo_service or _required("ZenodoService")
+        lifecycle = DatasetLifecycle()
+        lifecycle.start_publication(dataset)
+        self.repository.session.commit()
         try:
-            concept_doi = zenodo_service.get_concept_doi(deposition_id)
-        except Exception as exc:  # noqa: BLE001 - the DOI is already minted, do not fail the publish
-            logger.warning(
-                "[ZENODO] Could not read the concept DOI of deposition %s: %s",
-                deposition_id,
-                exc,
+            deposition = zenodo_service.create_new_deposition(
+                dataset, anonymous=dataset.is_anonymous()
             )
-            return
-        if isinstance(concept_doi, str) and concept_doi.strip():
-            dataset.ds_meta_data.dataset_concept_doi = concept_doi.strip()
-
-    def _transition_dataset_state_if_needed(
-        self, dataset: DataSet, dataset_type: str, zenodo_service
-    ) -> None:
-        wants_sync = dataset_type in {"zenodo", "zenodo_anonymous"}
-        is_synced = bool(dataset.ds_meta_data.dataset_doi)
-
-        if not wants_sync:
-            if is_synced:
-                # Never published to draft: that wiped the DOI of a record
-                # that stays at its publisher for good (DS-4).
-                raise DatasetMetadataValidationError(
-                    "A published dataset cannot go back to draft."
+            deposition_id = deposition.get("id")
+            if not deposition_id:
+                raise DatasetMetadataUpdateError(
+                    "Zenodo did not return a deposition id."
                 )
-            dataset.ds_meta_data.deposition_id = None
-            dataset.ds_meta_data.metadata_synced = True
-            return
+            lifecycle.record_deposition(dataset, deposition_id)
+            self.repository.session.commit()
+            logger.info(f"[ZENODO] Deposition created with ID: {deposition_id}")
 
-        if zenodo_service is None:
-            raise DatasetMetadataUpdateError(
-                "Zenodo service is required to synchronize the dataset."
+            zip_path = self.zip_dataset(dataset)
+            try:
+                zenodo_service.upload_zip(dataset, deposition_id, zip_path)
+            finally:
+                if zip_path and os.path.exists(zip_path):
+                    shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
+
+            zenodo_service.publish_deposition(deposition_id)
+            doi = zenodo_service.get_doi(deposition_id)
+            if not doi:
+                raise DatasetMetadataUpdateError(
+                    "Zenodo did not return a DOI after publishing."
+                )
+            lifecycle.publication_succeeded(dataset, doi)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            self._mark_publication_failed(dataset)
+            raise
+
+        logger.info(f"[ZENODO] Dataset {dataset.id} published with DOI: {doi}")
+        # Concept DOI: the permanent handle of the lineage. Best effort, the
+        # record is already published if Zenodo does not return it.
+        self.resolve_and_store_concept_doi(dataset, zenodo_service, deposition_id)
+        dataset_published.send(current_app._get_current_object(), dataset=dataset)
+        return doi
+
+    def _mark_publication_failed(self, dataset: DataSet) -> None:
+        """Leave a publication that stopped half way as failed, so it can be
+        tried again. Never raises: the caller is propagating the failure."""
+        dataset_id = getattr(dataset, "id", None)
+        try:
+            fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
+            if fresh is not None:
+                DatasetLifecycle().publication_failed(fresh)
+                self.repository.session.commit()
+        except Exception as exc:  # noqa: BLE001 - the original failure matters more
+            self.repository.session.rollback()
+            logger.error(
+                "[ZENODO] Could not mark dataset %s as failed: %s", dataset_id, exc
             )
 
-        if is_synced:
-            self._sync_metadata_in_zenodo_if_needed(dataset, zenodo_service)
-            dataset.ds_meta_data.metadata_synced = True
-            return
+    @staticmethod
+    def _requested_visibility(dataset_type: str) -> DatasetVisibility:
+        """Who a dataset of this type names. Before publication the type is
+        only that: an upload or an edit never publishes (DS-4)."""
+        if dataset_type == "zenodo_anonymous":
+            return DatasetVisibility.ANONYMOUS
+        return DatasetVisibility.PUBLIC
 
-        self._publish_dataset_to_zenodo(dataset, zenodo_service)
-        dataset.ds_meta_data.metadata_synced = True
+    @staticmethod
+    def _confirms_naming(form_data) -> bool:
+        """Whether the request confirms that an anonymous draft names its
+        authors from now on (DS-3)."""
+        value = (form_data.get(CONFIRM_NAMED_FIELD) or "").strip().lower()
+        return value in {"1", "true", "yes", "on"}
 
     def update_metadata_from_request(
         self, dataset: DataSet, form_data, zenodo_service=None
     ) -> dict:
-        was_synchronized = bool(dataset.ds_meta_data.dataset_doi)
+        """Save the edit form (or an API edit) on ``dataset``.
+
+        Before publication the type says who the dataset names, and nothing
+        is published: that is a step of its own (publish). After it, the
+        type and the anonymity stay as they were published (DS-4), and the
+        new metadata goes to the publisher, or waits as sync_pending while
+        the publisher cannot be reached.
+        """
+        lifecycle = DatasetLifecycle()
+        was_published = bool(dataset.ds_meta_data.dataset_doi)
         sync_deferred = False
         try:
+            if dataset.get_status() in (
+                DatasetStatus.PUBLISHING,
+                DatasetStatus.WITHDRAWN,
+            ):
+                raise DatasetStateError(
+                    "This dataset cannot be edited: it is "
+                    f"{dataset.get_status().value}."
+                )
             current_type = self._current_dataset_type(dataset)
             dataset_type = self._get_requested_dataset_type(
                 form_data, default=current_type
             )
-            if was_synchronized and dataset_type != current_type:
+            if was_published and dataset_type != current_type:
                 # A published dataset has a DOI that cannot be taken back,
                 # and its record credits its authors, or nobody, for good.
                 # Going back to draft cleared the DOI, and switching the
@@ -1673,22 +1735,30 @@ class DataSetService(BaseService):
                     "it was published with: it cannot go back to draft, and "
                     "its anonymity cannot change."
                 )
+            if not was_published:
+                self.set_visibility(
+                    dataset,
+                    self._requested_visibility(dataset_type),
+                    confirmed=self._confirms_naming(form_data),
+                )
             self._apply_metadata_from_form(dataset, form_data)
             self._replace_authors_from_form(dataset, form_data)
-            try:
-                self._transition_dataset_state_if_needed(
-                    dataset, dataset_type, zenodo_service
-                )
-            except _zenodo_unavailable_errors() as exc:
-                if was_synchronized and dataset_type in {"zenodo", "zenodo_anonymous"}:
-                    dataset.ds_meta_data.metadata_synced = False
+            dataset.updated_at = datetime.now(pytz.utc)
+            if was_published:
+                if zenodo_service is None:
+                    raise DatasetMetadataUpdateError(
+                        "Zenodo service is required to synchronize the dataset."
+                    )
+                try:
+                    self._sync_metadata_in_zenodo_if_needed(dataset, zenodo_service)
+                    lifecycle.metadata_in_sync(dataset)
+                except _zenodo_unavailable_errors():
+                    lifecycle.metadata_out_of_sync(dataset)
                     sync_deferred = True
                     logger.warning(
                         "Zenodo unavailable while updating metadata for dataset %s. Changes saved locally.",
                         getattr(dataset, "id", "unknown"),
                     )
-                else:
-                    raise DatasetMetadataUpdateError(str(exc))
             self.repository.session.commit()
             return {
                 "metadata_synced": bool(dataset.ds_meta_data.metadata_synced),
@@ -1786,62 +1856,20 @@ class DataSetService(BaseService):
             current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
             raise DatasetMetadataUpdateError(f"Could not delete dataset: {str(exc)}")
 
-    def upload_to_zenodo(self, dataset, ds_meta, dataset_type, current_user):
-        """Upload the dataset to Zenodo (regular or anonymous); returns the DOI.
+    def upload_to_zenodo(
+        self, dataset, ds_meta=None, dataset_type=None, current_user=None
+    ):
+        """Publish ``dataset`` on Zenodo and answer the DOI (see publish).
 
-        Here so this feature can drive a publication through the zenodo
-        feature's service without importing it.
+        The name the routes and the features stacked on top call. The type
+        no longer decides the anonymity: the dataset does (DS-3), so
+        ``ds_meta`` and ``dataset_type`` are only kept for the callers that
+        still pass them. The temp folder of ``current_user`` goes after it.
         """
-        zenodo_service = _required("ZenodoService")
-        try:
-            anonymous = dataset_type == "zenodo_anonymous"
-            deposition = zenodo_service.create_new_deposition(
-                dataset, anonymous=anonymous
-            )
-            deposition_id = deposition.get("id")
-            logger.info(f"[ZENODO] Deposition created with ID: {deposition_id}")
-
-            # Persist deposition_id in DB
-            self.update_dsmetadata(ds_meta.id, deposition_id=deposition_id)
-
-            # Build ZIP
-            zip_path = self.zip_dataset(dataset)
-            logger.info(f"[ZENODO] Dataset zipped at path: {zip_path}")
-
-            # Upload ZIP
-            zenodo_service.upload_zip(dataset, deposition_id, zip_path)
-            logger.info(f"[ZENODO] ZIP uploaded for deposition {deposition_id}")
-
-            # Publish deposition
-            zenodo_service.publish_deposition(deposition_id)
-            doi = zenodo_service.get_doi(deposition_id)
-
-            if doi:
-                self.update_dsmetadata(ds_meta.id, dataset_doi=doi)
-                dataset = self.get_by_id(dataset.id)
-                logger.info(f"[ZENODO] Dataset {dataset.id} published with DOI: {doi}")
-                # Concept DOI: the permanent handle of the lineage. Best effort,
-                # the record is already published if Zenodo does not return it.
-                self.resolve_and_store_concept_doi(
-                    dataset, zenodo_service, deposition_id
-                )
-                dataset_published.send(
-                    current_app._get_current_object(), dataset=dataset
-                )
-            else:
-                logger.warning(
-                    f"[ZENODO] No DOI received for deposition {deposition_id}"
-                )
-
-            # Cleanup temporal
+        doi = self.publish(dataset)
+        if current_user is not None:
             shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
-
-            return doi
-
-        except Exception as exc:
-            db.session.rollback()
-            logger.exception(f"[ZENODO ERROR] {exc}")
-            raise
+        return doi
 
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         """Public landing URL of the dataset (/doi/<doi>).
@@ -1920,7 +1948,8 @@ class DataSetService(BaseService):
                         dataset_id = int(dataset_dir.split("_")[1])
                     except ValueError:
                         continue
-                    if not self.is_synchronized(dataset_id):
+                    # Only what anyone may read: no drafts, nothing withdrawn.
+                    if not self.is_public(dataset_id):
                         continue
 
                     for fmt in selected_formats:
@@ -2124,7 +2153,15 @@ class LocalDatasetService:
 
             # Create DataSet
             dataset = self.dataset_service.create(
-                commit=False, user_id=current_user.id, ds_meta_data_id=ds_meta.id
+                commit=False,
+                user_id=current_user.id,
+                ds_meta_data_id=ds_meta.id,
+                status=DatasetStatus.DRAFT.value,
+                visibility=(
+                    DatasetVisibility.ANONYMOUS
+                    if ds_meta.dataset_anonymous
+                    else DatasetVisibility.PUBLIC
+                ).value,
             )
             self.logger.info(f"[LOCAL] DataSet created with ID: {dataset.id}")
 

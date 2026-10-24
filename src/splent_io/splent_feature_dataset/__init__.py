@@ -8,8 +8,13 @@ from splent_framework.nav.menu_registry import (
     register_menu_item,
     register_menu_section,
 )
+from splent_framework.services.file_access import register_file_access_resolver
 from splent_framework.services.service_locator import register_service
 
+from splent_io.splent_feature_dataset.access import (
+    FILE_ACCESS_OWNER,
+    DatasetAccessPolicy,
+)
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -40,6 +45,11 @@ def init_feature(app):
     register_service(app, "DOIMappingService", DOIMappingService)
     register_service(app, "DSViewRecordService", DSViewRecordService)
     register_service(app, "DSDownloadRecordService", DSDownloadRecordService)
+    # Who may read a dataset and its files, one rule for every feature
+    # (access.py): on the framework's file access, and as a service for the
+    # features stacked on top.
+    register_service(app, "DatasetAccessPolicy", DatasetAccessPolicy)
+    register_file_access_resolver(FILE_ACCESS_OWNER, DatasetAccessPolicy().resolve)
 
 
 def register_menus():

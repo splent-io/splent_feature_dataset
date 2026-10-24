@@ -7,6 +7,7 @@ from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
 from sqlalchemy import desc
 
+from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.models import (
     Author,
     DataSet,
@@ -161,9 +162,9 @@ class DataSetRepository(BaseRepository):
     """
 
     def get_synchronized_datasets(self) -> List[DataSet]:
+        """Every public dataset, newest first."""
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.isnot(None))
+            self.model.query.filter(DatasetAccessPolicy.public_clause())
             .order_by(self.model.created_at.desc())
             .all()
         )
@@ -190,11 +191,8 @@ class DataSetRepository(BaseRepository):
         )
 
     def count_synchronized_datasets(self) -> int:
-        return (
-            self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.isnot(None))
-            .count()
-        )
+        """How many datasets are public."""
+        return self.model.query.filter(DatasetAccessPolicy.public_clause()).count()
 
     """
         Unsynchronised dataset
@@ -244,8 +242,7 @@ class DataSetRepository(BaseRepository):
 
     def latest_synchronized(self) -> List[DataSet]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.isnot(None))
+            self.model.query.filter(DatasetAccessPolicy.public_clause())
             .order_by(desc(self.model.id))
             .limit(5)
             .all()
@@ -253,8 +250,7 @@ class DataSetRepository(BaseRepository):
 
     def get_top_5_datasets_by_feature_model_count(self) -> List[DataSet]:
         return (
-            self.model.query.join(DSMetaData)
-            .filter(DSMetaData.dataset_doi.isnot(None))
+            self.model.query.filter(DatasetAccessPolicy.public_clause())
             .order_by(self.model.feature_model_count.desc())
             .order_by(desc(self.model.created_at))
             .limit(5)

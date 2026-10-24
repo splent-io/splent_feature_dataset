@@ -4,16 +4,15 @@ Regression tests for 04-plancha-uvlhub3.md §4.4 DS-2. A draft is its
 owner's, and an administrator's; a published dataset (one with a DOI) is
 everyone's. Anyone else asking for a draft is told it does not exist (404).
 
-The F0 patch, done here, covers the download and the REST API, which handed
-any draft to anyone: /datasets/download/<id> checked nothing, and the API
-listed and served other people's drafts. The rule lives in one place,
-DataSet.can_be_read_by.
+The F0 patch covered the download and the REST API, which handed any draft
+to anyone: /datasets/download/<id> checked nothing, and the API listed and
+served other people's drafts.
 
-The single access policy, DatasetAccessPolicy on the framework's file access
-with the states of DL-1, used by hubfile, flamapy, factlabel, explore and
-statistics instead of their own copies of the rule, and /api/v1/me/datasets
-for one's own drafts, are the rewrite of F5. Their tests are strict xfails:
-they turn green, and fail as XPASS, the day F5 delivers them.
+F5 put the rule in one place, DatasetAccessPolicy (access.py), on the
+framework's file access and on the states of DL-1. hubfile, flamapy,
+factlabel, explore and statistics ask it instead of keeping their own copies
+of the rule, and /api/v1/me/datasets lists one's own drafts apart.
+test_ds2_matrix.py walks every route through it.
 """
 
 import importlib
@@ -22,8 +21,6 @@ import os
 import pytest
 
 from splent_io.splent_feature_dataset.services import dataset_storage_dir
-
-F5 = "DS-2 (F5): the single access policy is not built yet"
 
 
 def _feature(name: str):
@@ -194,13 +191,12 @@ def test_the_api_answers_404_for_a_file_of_another_accounts_draft(
     assert response.status_code == 404
 
 
-# ── F5: one policy for every feature ─────────────────────────────────────────
+# ── One policy for every feature ─────────────────────────────────────────────
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=F5)
 def test_the_files_of_a_draft_answer_404_from_hubfile_too(test_client, stored_draft):
-    """hubfile keeps its own copy of the rule, and answers 403, which tells
-    the stranger the draft exists. Under the single policy it answers 404."""
+    """hubfile kept its own copy of the rule, and answered 403, which told
+    the stranger the draft existed. Under the single policy it answers 404."""
     from splent_framework.db import db
 
     Hubfile = _feature("hubfile.models").Hubfile
@@ -219,7 +215,6 @@ def test_the_files_of_a_draft_answer_404_from_hubfile_too(test_client, stored_dr
     assert test_client.get(f"/hubfiles/raw/{file_id}/secret.uvl").status_code == 404
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=F5)
 def test_a_single_access_policy_answers_for_datasets(test_client):
     """DatasetAccessPolicy, with can_read and can_write, registered on the
     framework's file access for the datasets."""
@@ -228,7 +223,6 @@ def test_a_single_access_policy_answers_for_datasets(test_client):
     assert "splent_feature_dataset" in file_access._resolvers
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=F5)
 def test_the_api_lists_ones_own_drafts_apart(test_client, stored_draft):
     response = test_client.get(
         "/api/v1/me/datasets",

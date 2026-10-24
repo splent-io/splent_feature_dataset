@@ -208,7 +208,7 @@ def test_zip_all_datasets_by_formats_only_includes_selected_format(
     ds11.joinpath("glencoe").mkdir(parents=True)
     ds11.joinpath("glencoe", "b.json").write_text("b", encoding="utf-8")
 
-    service.is_synchronized = MagicMock(side_effect=lambda dataset_id: dataset_id == 10)
+    service.is_public = MagicMock(side_effect=lambda dataset_id: dataset_id == 10)
 
     zip_path = tmp_path / "bulk.zip"
     service.zip_all_datasets_by_formats(str(zip_path), formats=["glencoe"])

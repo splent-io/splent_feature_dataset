@@ -27,7 +27,7 @@ from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
-from splent_io.splent_feature_dataset.decorators import is_dataset_owner
+from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.models import DataSet, public_authors
 
 logger = logging.getLogger(__name__)
@@ -39,7 +39,7 @@ def _plain_400(message: str):
 
 
 dataset_service = service_proxy("DataSetService")
-dsmetadata_service = service_proxy("DSMetaDataService")
+access = DatasetAccessPolicy()
 doi_mapping_service = service_proxy("DOIMappingService")
 ds_view_record_service = service_proxy("DSViewRecordService")
 ds_download_record_service = service_proxy("DSDownloadRecordService")
@@ -65,10 +65,8 @@ FORMATS_CHOSEN_FIELD = "formats_chosen"
 
 @dataset_bp.route("/datasets/download/<int:dataset_id>", methods=["GET"])
 def download_dataset(dataset_id):
-    dataset = dataset_service.get_or_404(dataset_id)
     # A draft is its owner's: anyone else is told it does not exist (DS-2).
-    if not dataset.can_be_read_by(current_user):
-        abort(404)
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
     selected_formats = request.args.getlist("formats")
     if not selected_formats:
         if request.args.get(FORMATS_CHOSEN_FIELD):
@@ -95,7 +93,7 @@ def download_dataset(dataset_id):
 
 @dataset_bp.route("/datasets/export-bibtex/<int:dataset_id>", methods=["GET"])
 def export_bibtex(dataset_id):
-    dataset = dataset_service.get_or_404(dataset_id)
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
 
     if not dataset.ds_meta_data.dataset_doi:
         abort(400, description="BibTeX export requires a dataset with DOI.")
@@ -115,7 +113,7 @@ def export_bibtex(dataset_id):
 @dataset_bp.route("/datasets/export-bibtex-content/<int:dataset_id>", methods=["GET"])
 def export_bibtex_content(dataset_id):
     """Get BibTeX content as JSON (for displaying in modal)."""
-    dataset = dataset_service.get_or_404(dataset_id)
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
 
     if not dataset.ds_meta_data.dataset_doi:
         abort(400, description="BibTeX export requires a dataset with DOI.")
@@ -129,10 +127,7 @@ def export_bibtex_content(dataset_id):
 @dataset_bp.route("/doi/<path:doi>/bibtex", methods=["GET"])
 @dataset_bp.route("/doi/<path:doi>/bibtex/", methods=["GET"])
 def export_bibtex_by_doi(doi):
-    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    if not ds_meta_data or not ds_meta_data.dataset:
-        abort(404, description="Dataset not found for the given DOI.")
-    dataset = ds_meta_data.dataset
+    dataset = access.by_doi_or_abort(doi)
 
     bibtex_content = _generate_bibtex(dataset)
 
@@ -347,7 +342,7 @@ def _parse_qr_params():
 @dataset_bp.route("/datasets/<int:dataset_id>/qr", methods=["GET"])
 @dataset_bp.route("/datasets/<int:dataset_id>/qr/", methods=["GET"])
 def dataset_qr_by_id(dataset_id):
-    dataset = dataset_service.get_or_404(dataset_id)
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
     fmt, download = _parse_qr_params()
     return _build_dataset_qr_response(dataset, fmt=fmt, download=download)
 
@@ -355,12 +350,9 @@ def dataset_qr_by_id(dataset_id):
 @dataset_bp.route("/doi/<path:doi>/qr", methods=["GET"])
 @dataset_bp.route("/doi/<path:doi>/qr/", methods=["GET"])
 def dataset_qr_by_doi(doi):
-    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    # Metadata a deletion left behind answers for no dataset (DL-2).
-    if not ds_meta_data or not ds_meta_data.dataset:
-        abort(404, description="Dataset not found for the given DOI.")
+    dataset = access.by_doi_or_abort(doi)
     fmt, download = _parse_qr_params()
-    return _build_dataset_qr_response(ds_meta_data.dataset, fmt=fmt, download=download)
+    return _build_dataset_qr_response(dataset, fmt=fmt, download=download)
 
 
 @dataset_bp.route("/datasets/download/all", methods=["GET"])
@@ -411,11 +403,14 @@ def subdomain_index(doi):
 
     # Look up the dataset by DOI. Metadata a deletion left behind, with no
     # dataset any more, answered with a 500 (DL-2).
-    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    if not ds_meta_data or not ds_meta_data.dataset:
+    dataset = dataset_service.find_by_doi(doi)
+    if dataset is None:
         abort(404)
+    # A withdrawn dataset leaves its tombstone at its DOI (DL-2).
+    if dataset.is_withdrawn():
+        return _tombstone(dataset)
+    access.readable_or_404(dataset)
 
-    dataset = ds_meta_data.dataset
     host_url = request.host_url
     publisher = fair_metadata.site_publisher(host_url)
     link_header = fair_metadata.build_link_header(dataset, host_url)
@@ -499,15 +494,68 @@ def subdomain_index(doi):
 
 @dataset_bp.route("/datasets/unsynchronized/<int:dataset_id>/", methods=["GET"])
 @login_required
-@is_dataset_owner
 def get_unsynchronized_dataset(dataset_id):
-    dataset = dataset_service.get_unsynchronized_dataset_by_user(
-        current_user.id, dataset_id
-    )
-    if not dataset:
+    """A dataset without a DOI, for whoever may read it: its owner and an
+    administrator (DS-2). One with a DOI has its page at the DOI."""
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
+    if dataset.is_synchronized():
         abort(404)
 
     return _render_dataset(dataset)
+
+
+def _citation(dataset: DataSet) -> str:
+    """How to cite ``dataset``: its authors (or Anonymous), year, title,
+    publisher and DOI, the citation a tombstone keeps."""
+    meta = dataset.ds_meta_data
+    names = [a.name.strip() for a in public_authors(dataset) if a.name]
+    year = (dataset.published_at or dataset.created_at).year
+    parts = [
+        f"{'; '.join(names) or 'Anonymous'} ({year}).",
+        f"{(meta.title or '').strip()}.",
+        f"{fair_metadata.site_publisher(request.host_url).name}.",
+    ]
+    if meta.dataset_doi:
+        parts.append(f"https://doi.org/{meta.dataset_doi}")
+    return " ".join(parts)
+
+
+def _tombstone(dataset: DataSet):
+    """What the DOI of a withdrawn dataset answers: 410, or 451 when the law
+    took it down, with its citation, why and when it went, and a link to the
+    record at its publisher (DL-2). JSON for a client that does not ask for
+    HTML."""
+    status = 451 if dataset.is_legally_withdrawn() else 410
+    meta = dataset.ds_meta_data
+    tombstone = {
+        "doi": meta.dataset_doi,
+        "doi_url": f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None,
+        "title": meta.title,
+        "citation": _citation(dataset),
+        "reason": dataset.withdrawal_reason,
+        "reason_label": dataset.withdrawal_label(),
+        "note": dataset.withdrawal_note,
+        "withdrawn_at": (
+            dataset.withdrawn_at.isoformat() if dataset.withdrawn_at else None
+        ),
+        "record_url": dataset.get_zenodo_url(),
+    }
+    best = request.accept_mimetypes.best_match(
+        ["text/html", "application/json"], default="text/html"
+    )
+    if best == "application/json":
+        resp = make_response({"error": "withdrawn", **tombstone}, status)
+    else:
+        resp = make_response(
+            render_template(
+                "dataset/tombstone.html", dataset=dataset, tombstone=tombstone
+            ),
+            status,
+        )
+    resp.headers["Vary"] = "Accept"
+    if tombstone["doi_url"]:
+        resp.headers["Link"] = f'<{tombstone["doi_url"]}>; rel="cite-as"'
+    return resp
 
 
 # ── /profile/summary: the user's profile and their datasets ─────────────────

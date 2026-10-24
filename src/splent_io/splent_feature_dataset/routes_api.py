@@ -26,6 +26,7 @@ from splent_io.splent_feature_apikeys.decorators import (
 )
 from splent_io.splent_feature_auth.models import User
 from splent_io.splent_feature_dataset import dataset_bp, sign_in_links
+from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import DataSet
 from splent_io.splent_feature_dataset.services import (
@@ -36,11 +37,11 @@ from splent_io.splent_feature_dataset.services import (
     _required,
 )
 from splent_io.splent_feature_dataset.signals import dataset_published
+from splent_io.splent_feature_dataset.uvl import is_uvl
 
 logger = logging.getLogger(__name__)
 
 dataset_service = service_proxy("DataSetService")
-dsmetadata_service = service_proxy("DSMetaDataService")
 
 
 def _announce_published(dataset):
@@ -48,10 +49,11 @@ def _announce_published(dataset):
 
 
 def _readable(dataset) -> bool:
-    """Whether the token's owner may read ``dataset``: a published one, or a
-    draft of their own. The read endpoints answer 404 otherwise, as for a
-    dataset that does not exist, so a draft's id gives nothing away (DS-2)."""
-    return dataset is not None and dataset.can_be_read_by(g.get("api_user"))
+    """Whether the token's owner may read ``dataset`` (DatasetAccessPolicy):
+    a public one, or one of their own. The read endpoints answer 404
+    otherwise, as for a dataset that does not exist, so a draft's id gives
+    nothing away (DS-2)."""
+    return DatasetAccessPolicy().can_read(dataset, g.get("api_user"))
 
 
 def _readable_lineage(dataset) -> list[DataSet]:
@@ -93,7 +95,7 @@ def _check_uvl_content(uvl_content: str, filename: str | None) -> str | None:
     safe_name = (
         secure_filename(os.path.basename(filename or "model.uvl")) or "model.uvl"
     )
-    if not safe_name.lower().endswith(".uvl"):
+    if not is_uvl(safe_name):
         safe_name = f"{safe_name}.uvl"
 
     check_dir = tempfile.mkdtemp(prefix="uvl_check_")
@@ -413,8 +415,10 @@ def api_publish_dataset(dataset_id):
 
     try:
         doi = dataset_service.upload_to_zenodo(
-            dataset, dataset.ds_meta_data, "zenodo", g.api_user
+            dataset, dataset.ds_meta_data, current_user=g.api_user
         )
+    except DatasetMetadataValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         logger.exception(f"[API PUBLISH ERROR] {exc}")
         return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
@@ -1127,11 +1131,15 @@ def api_dataset_by_doi(doi):
       404:
         description: No dataset with that DOI
     """
-    ds_meta_data = dsmetadata_service.filter_by_doi(doi)
-    if not ds_meta_data or not ds_meta_data.dataset:
+    dataset = dataset_service.find_by_doi(doi)
+    if dataset is not None and dataset.is_withdrawn():
+        # The DOI's tombstone (DL-2), in the API's own shape.
+        status = 451 if dataset.is_legally_withdrawn() else 410
+        return jsonify({"error": "Dataset withdrawn", "doi": doi}), status
+    if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
 
-    dataset = ds_meta_data.dataset
+    ds_meta_data = dataset.ds_meta_data
     lineage_payload = _api_lineage_payload(_readable_lineage(dataset))
 
     # Additive only: dataset_id, doi, title and files keep their meaning and
@@ -1337,6 +1345,52 @@ def api_list_datasets():
         g.get("api_user"), page=page, per_page=per_page
     )
     items = [ds.to_dict() for ds in pagination.items]
+
+    return jsonify(
+        {
+            "page": page,
+            "per_page": per_page,
+            "total": pagination.total,
+            "pages": pagination.pages,
+            "datasets": items,
+        }
+    )
+
+
+@dataset_bp.route("/api/v1/me/datasets", methods=["GET"])
+@require_token("read_dataset")
+def api_my_datasets():
+    """
+    List the datasets of the token's owner that are not public yet
+    ---
+    tags:
+      - Datasets
+    security:
+      - ApiKeyAuth: []
+    parameters:
+      - name: page
+        in: query
+        type: integer
+        description: Page number
+        required: false
+        default: 1
+    responses:
+      200:
+        description: >
+          The owner's drafts, publications under way and failed ones, newest
+          first, each as /api/v1/datasets/<id> answers it plus its status and
+          visibility. /api/v1/datasets lists what anyone may read.
+    """
+    page = request.args.get("page", 1, type=int)
+    per_page = 5
+
+    pagination = dataset_service.paginate_own_unpublished(
+        g.api_user, page=page, per_page=per_page
+    )
+    items = [
+        {**ds.to_dict(), "status": ds.status, "visibility": ds.visibility}
+        for ds in pagination.items
+    ]
 
     return jsonify(
         {

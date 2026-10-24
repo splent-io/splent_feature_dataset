@@ -9,9 +9,8 @@ The F0 patch, done here: DataSet.public_authors() is the one source of the
 authors every output names, and the upload records the anonymity when it
 creates the dataset.
 
-What F5 adds is a private field for the real authorship and a confirmation
-before an anonymous draft becomes a named one; both wait for the dataset's
-rewrite (DL-1, DL-5), so their test is a strict xfail.
+F5 adds a confirmation before an anonymous draft becomes a named one, and a
+private field for the real authorship, which no output reads.
 """
 
 import json
@@ -23,7 +22,6 @@ from splent_io.splent_feature_dataset import fair_metadata
 
 ADA = "Ada Lovelace"
 ORCID = "0000-0002-1825-0097"
-F5 = "DS-3 (F5): the private authorship and its confirmation are not built yet"
 
 
 @pytest.fixture
@@ -184,10 +182,9 @@ def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user)
         assert dataset.public_authors() == []
 
 
-# ── F5 ────────────────────────────────────────────────────────────────────────
+# ── Becoming a named dataset ─────────────────────────────────────────────────
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=F5)
 def test_naming_the_authors_of_an_anonymous_draft_asks_for_confirmation(
     test_client, make_user, make_dataset
 ):

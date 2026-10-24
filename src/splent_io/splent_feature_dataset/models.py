@@ -7,7 +7,7 @@ from flask import request
 from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
-from sqlalchemy import event
+from sqlalchemy import event, select
 
 from splent_framework.db import db
 
@@ -55,6 +55,65 @@ PUBLICATION_TYPE_LABELS = {
 }
 
 
+class DatasetStatus(str, Enum):
+    """Where a dataset is in its life (DL-1). lifecycle.py says which moves
+    are allowed, and makes them."""
+
+    DRAFT = "draft"
+    # Sent to curation, and accepted there: the states of a hub that reviews
+    # what it publishes (D4). Nothing enters them until curation exists.
+    SUBMITTED = "submitted"
+    APPROVED = "approved"
+    # Its publisher is minting the record: neither a draft any more, nor
+    # public yet.
+    PUBLISHING = "publishing"
+    PUBLISHED = "published"
+    # Published, with metadata changes the publisher has not taken yet.
+    SYNC_PENDING = "sync_pending"
+    # A publication that did not finish. It can be tried again.
+    FAILED = "failed"
+    # Published once, and taken down: its DOI answers with a tombstone.
+    WITHDRAWN = "withdrawn"
+
+
+class DatasetVisibility(str, Enum):
+    """Who a dataset names (DL-1, DS-3)."""
+
+    PUBLIC = "public"
+    # Nobody: the authors are kept apart, and no output names them.
+    ANONYMOUS = "anonymous"
+    # Held back until a curator has looked at it (D4).
+    RESTRICTED_PENDING_REVIEW = "restricted_pending_review"
+
+
+class WithdrawalReason(str, Enum):
+    """Why a published dataset was withdrawn, as the tombstone says it."""
+
+    AUTHOR_REQUEST = "author_request"
+    DUPLICATE = "duplicate"
+    WRONG_ATTRIBUTION = "wrong_attribution"
+    SPAM = "spam"
+    MALWARE = "malware"
+    # The two the law decides: the tombstone answers 451 for them.
+    COPYRIGHT = "copyright"
+    PERSONAL_DATA = "personal_data"
+
+
+LEGAL_WITHDRAWAL_REASONS = frozenset(
+    {WithdrawalReason.COPYRIGHT, WithdrawalReason.PERSONAL_DATA}
+)
+
+WITHDRAWAL_REASON_LABELS = {
+    WithdrawalReason.AUTHOR_REQUEST: "Withdrawn at the request of its authors",
+    WithdrawalReason.DUPLICATE: "Withdrawn as a duplicate of another record",
+    WithdrawalReason.WRONG_ATTRIBUTION: "Withdrawn because it credited the wrong authors",
+    WithdrawalReason.SPAM: "Withdrawn as spam",
+    WithdrawalReason.MALWARE: "Withdrawn because it carried harmful content",
+    WithdrawalReason.COPYRIGHT: "Withdrawn on a copyright claim",
+    WithdrawalReason.PERSONAL_DATA: "Withdrawn because it held personal data",
+}
+
+
 def public_authors(dataset) -> list:
     """The authors of ``dataset`` that may be shown: none when it is anonymous.
 
@@ -64,6 +123,8 @@ def public_authors(dataset) -> list:
     """
     meta = getattr(dataset, "ds_meta_data", None)
     if meta is None or getattr(meta, "dataset_anonymous", False):
+        return []
+    if getattr(dataset, "visibility", None) == DatasetVisibility.ANONYMOUS.value:
         return []
     return list(meta.authors or [])
 
@@ -133,6 +194,48 @@ class DataSet(db.Model):
     created_at = db.Column(
         db.DateTime, nullable=False, default=lambda: datetime.now(pytz.utc)
     )
+    updated_at = db.Column(
+        db.DateTime,
+        nullable=False,
+        default=lambda: datetime.now(pytz.utc),
+        onupdate=lambda: datetime.now(pytz.utc),
+    )
+
+    # The lifecycle (DL-1). lifecycle.py is the one place that moves a
+    # dataset from one state to another; a row inserted without them (a
+    # seeder, another feature's test) takes the ones its metadata implies,
+    # the rule the migration applied to the rows already there (see
+    # _state_from_metadata below).
+    status = db.Column(
+        db.String(20),
+        nullable=False,
+        default=DatasetStatus.DRAFT.value,
+        server_default=DatasetStatus.DRAFT.value,
+        index=True,
+    )
+    visibility = db.Column(
+        db.String(32),
+        nullable=False,
+        default=DatasetVisibility.PUBLIC.value,
+        server_default=DatasetVisibility.PUBLIC.value,
+    )
+    # The record at the publisher, whichever it is: Zenodo's deposition id
+    # today. ds_meta_data.deposition_id keeps the same value for what reads
+    # it there (the API, zenodo) until the publication providers of H6.
+    publisher_record_id = db.Column(db.String(255))
+    published_at = db.Column(db.DateTime)
+    # Set when it is withdrawn (DL-2): when, why, by whom, and the note the
+    # tombstone shows.
+    withdrawn_at = db.Column(db.DateTime)
+    withdrawal_reason = db.Column(db.String(32))
+    withdrawal_note = db.Column(db.String(500))
+    withdrawn_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "user.id", ondelete="SET NULL", name="fk_datasets_withdrawn_by_id_user"
+        ),
+        nullable=True,
+    )
 
     ds_meta_data = db.relationship(
         "DSMetaData", backref=db.backref("dataset", uselist=False)
@@ -143,7 +246,9 @@ class DataSet(db.Model):
     # database refuses to delete an account that still has published
     # datasets, naming the table, so the accounts screen can say why.
     user = db.relationship(
-        "User", backref=db.backref("data_sets", lazy=True, passive_deletes="all")
+        "User",
+        foreign_keys=[user_id],
+        backref=db.backref("data_sets", lazy=True, passive_deletes="all"),
     )
 
     # Filled in by the features stacked on top: hubfile adds ``hubfiles`` (the
@@ -162,10 +267,14 @@ class DataSet(db.Model):
     dataset_origin_id = db.Column(
         db.Integer, db.ForeignKey("datasets.id"), nullable=True
     )
+    # A version with successors cannot be deleted (DL-2): the database
+    # refuses it (InnoDB's foreign keys restrict by default), and
+    # passive_deletes keeps the ORM from emptying the successors' origin
+    # first, which turned version 2 into an original and broke the lineage.
     dataset_origin = db.relationship(
         "DataSet",
         remote_side=[id],
-        backref=db.backref("dataset_versions", lazy=True),
+        backref=db.backref("dataset_versions", lazy=True, passive_deletes="all"),
     )
 
     def version_root(self) -> "DataSet":
@@ -256,28 +365,46 @@ class DataSet(db.Model):
         return list(getattr(self, "hubfiles", None) or [])
 
     def is_synchronized(self) -> bool:
+        """Whether it has a DOI: published, out of sync with its publisher,
+        or withdrawn. Whether it may be shown is the access policy's
+        question (access.py), not this one."""
         return bool(self.ds_meta_data and self.ds_meta_data.dataset_doi)
 
+    def get_status(self) -> DatasetStatus:
+        return DatasetStatus(self.status or DatasetStatus.DRAFT.value)
+
+    def get_visibility(self) -> DatasetVisibility:
+        return DatasetVisibility(self.visibility or DatasetVisibility.PUBLIC.value)
+
+    def is_published(self) -> bool:
+        """Published, its metadata in step with its publisher or not."""
+        return self.get_status() in (
+            DatasetStatus.PUBLISHED,
+            DatasetStatus.SYNC_PENDING,
+        )
+
+    def is_withdrawn(self) -> bool:
+        return self.get_status() is DatasetStatus.WITHDRAWN
+
+    def is_legally_withdrawn(self) -> bool:
+        """Withdrawn for a reason the law decides: its tombstone is a 451."""
+        return self.is_withdrawn() and (
+            self.withdrawal_reason in {r.value for r in LEGAL_WITHDRAWAL_REASONS}
+        )
+
+    def withdrawal_label(self) -> str:
+        try:
+            return WITHDRAWAL_REASON_LABELS[WithdrawalReason(self.withdrawal_reason)]
+        except ValueError:
+            return "Withdrawn"
+
     def can_be_read_by(self, user) -> bool:
-        """Whether ``user`` may read this dataset: its download, its API
-        answers and whatever else asks.
+        """Whether ``user`` may read this dataset. The access policy's answer
+        (DatasetAccessPolicy.can_read), kept here for the callers that ask
+        the dataset."""
+        from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 
-        A published dataset (one with a DOI) is everyone's to read. A draft
-        is its owner's, and an administrator's. ``user`` is the signed-in
-        account, the owner of an API token or an anonymous visitor, and a
-        caller that cannot read a draft is told it does not exist (404), so
-        its id says nothing either.
-
-        This is the rule of today. The single access policy (DS-2), built on
-        the framework's file access and on the explicit states of DL-1,
-        replaces it in F5 and takes over the copies of it in hubfile,
-        flamapy and factlabel.
-        """
-        if self.is_synchronized():
-            return True
-        if user is None or not getattr(user, "is_authenticated", False):
-            return False
-        return self.user_id == user.id or getattr(user, "role", None) == "admin"
+        return DatasetAccessPolicy().can_read(self, user)
 
     def public_authors(self) -> list:
         """The authors every public output names: the page, the FAIR
@@ -324,7 +451,7 @@ class DataSet(db.Model):
         return doi  # fallback: return the full value if no "/doi" segment
 
     def is_anonymous(self) -> bool:
-        return self.ds_meta_data.dataset_anonymous
+        return self.get_visibility() is DatasetVisibility.ANONYMOUS
 
     def is_metadata_synchronized(self) -> bool:
         return bool(self.ds_meta_data.metadata_synced)
@@ -382,15 +509,25 @@ class DataSet(db.Model):
         return self.user_id == current_user.id
 
     def is_deletable(self) -> bool:
-        """Whether this dataset may be deleted: a draft always, a published
-        dataset never, whoever is asking (ownership is checked apart).
+        """Whether this dataset may be deleted: a draft always, whatever its
+        age, and nothing that was ever published, whoever is asking
+        (ownership is checked apart).
 
         Published datasets could be deleted within 30 days of their creation,
         and that left their DOI, permanent at the publisher, leading to a
-        dataset that no longer existed (DL-2). They are withdrawn instead, with
-        a tombstone at the DOI, once the lifecycle of F5 exists.
+        dataset that no longer existed (DL-2). They are withdrawn instead
+        (DataSetService.withdraw), and their DOI answers with a tombstone.
+        Nor does a dataset that is being published go, or a version others
+        were made from: deleting it would break their lineage.
         """
-        return not self.is_synchronized()
+        if self.is_synchronized() or self.dataset_versions:
+            return False
+        return self.get_status() in (
+            DatasetStatus.DRAFT,
+            DatasetStatus.SUBMITTED,
+            DatasetStatus.APPROVED,
+            DatasetStatus.FAILED,
+        )
 
     def can_be_deleted_by(self, user) -> bool:
         """Whether `user` is allowed to delete this dataset right now."""
@@ -519,3 +656,71 @@ def create_ds_metrics_on_metadata_create(mapper, connection, target):
         metrics = DSMetrics(number_of_features=0, number_of_models=0)
         db.session.add(metrics)
         target.ds_metrics = metrics
+
+
+def state_from_metadata(doi, metadata_synced, deposition_id, anonymous):
+    """The (status, visibility) a dataset's metadata implies, for a row that
+    predates the lifecycle (DL-1).
+
+    A DOI is a published dataset, out of sync when its metadata says so; a
+    deposition without a DOI is a publication that did not finish; anything
+    else is a draft. The migration that added the lifecycle (dataset0002)
+    applied this same rule, in SQL, to the rows already there.
+    """
+    if doi:
+        status = (
+            DatasetStatus.SYNC_PENDING
+            if metadata_synced is False
+            else DatasetStatus.PUBLISHED
+        )
+    elif deposition_id:
+        status = DatasetStatus.FAILED
+    else:
+        status = DatasetStatus.DRAFT
+    visibility = DatasetVisibility.ANONYMOUS if anonymous else DatasetVisibility.PUBLIC
+    return status, visibility
+
+
+@event.listens_for(DataSet, "before_insert")
+def _state_from_metadata(mapper, connection, target):
+    """Give a dataset inserted without its state the one its metadata says.
+
+    This feature always sets the state, through lifecycle.py. What does not
+    (a seeder, the tests of a feature stacked on top that build a published
+    dataset by giving it a DOI) gets the state the migration would have
+    given the row, so a DOI still reads as published there.
+    """
+    if target.status is not None and target.visibility is not None:
+        return
+    meta = target.__dict__.get("ds_meta_data")
+    if meta is not None:
+        values = (
+            meta.dataset_doi,
+            meta.metadata_synced,
+            meta.deposition_id,
+            meta.dataset_anonymous,
+        )
+    else:
+        table = DSMetaData.__table__
+        values = connection.execute(
+            select(
+                table.c.dataset_doi,
+                table.c.metadata_synced,
+                table.c.deposition_id,
+                table.c.dataset_anonymous,
+            ).where(table.c.id == target.ds_meta_data_id)
+        ).first() or (None, None, None, None)
+    doi, synced, deposition_id, anonymous = values
+    status, visibility = state_from_metadata(
+        doi, None if synced is None else bool(synced), deposition_id, anonymous
+    )
+    if target.status is None:
+        target.status = status.value
+        if status in (DatasetStatus.PUBLISHED, DatasetStatus.SYNC_PENDING):
+            target.published_at = (
+                target.published_at or target.created_at or datetime.now(pytz.utc)
+            )
+    if target.visibility is None:
+        target.visibility = visibility.value
+    if target.publisher_record_id is None and deposition_id:
+        target.publisher_record_id = str(deposition_id)

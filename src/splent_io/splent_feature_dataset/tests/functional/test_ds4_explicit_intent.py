@@ -11,19 +11,15 @@ The F0 patch, done here:
   wiped its DOI, and to change its anonymity once published, which rewrote
   who the record credits. The edit form no longer offers either.
 
-The upload form still publishes in the same request that creates the
-dataset when "Permanent upload" is chosen. Making the upload always create a
-draft, with publishing as a step of its own, belongs to the new upload flow
-and the publication policy of F5 (DL-14, PB-8), so its test is a strict
-xfail.
+F5: the upload always creates a draft, whatever type it asks for, and so
+does an edit; publishing is a step of its own, which the dialog's
+confirmation has to come with.
 """
 
 from unittest.mock import MagicMock, patch
 
 import pytest
 from werkzeug.datastructures import MultiDict
-
-F5 = "DS-4 (F5): the upload still publishes in the request that creates it"
 
 
 def _publish_mock():
@@ -57,11 +53,30 @@ def test_a_post_publishes_the_draft(test_client, make_user, make_dataset, login)
     with patch.object(
         DataSetService, "upload_to_zenodo", return_value="10.5072/zenodo.7"
     ) as upload:
-        response = test_client.post(f"/datasets/sync/{draft_id}")
+        response = test_client.post(f"/datasets/sync/{draft_id}", data={"confirm": "1"})
 
     assert response.status_code == 200
     assert response.get_json()["doi"] == "10.5072/zenodo.7"
     upload.assert_called_once()
+
+
+def test_a_post_without_the_confirmation_publishes_nothing(
+    test_client, make_user, make_dataset, login
+):
+    """The publish step's dialog sends its confirmation; a bare POST (a
+    script, a form somewhere else on the site) is refused."""
+    from splent_io.splent_feature_dataset.services import DataSetService
+
+    with test_client.application.app_context():
+        draft_id = make_dataset(make_user(), doi=None).id
+    login()
+
+    with patch.object(DataSetService, "upload_to_zenodo") as upload:
+        response = test_client.post(f"/datasets/sync/{draft_id}")
+
+    assert response.status_code == 400
+    assert "confirm" in response.get_json()["error"]
+    upload.assert_not_called()
 
 
 @pytest.mark.parametrize("dataset_type", ["draft", "zenodo_anonymous"])
@@ -138,10 +153,9 @@ def test_the_edit_form_of_a_published_dataset_offers_no_other_type(
     assert "disabled" not in current
 
 
-# ── F5 ────────────────────────────────────────────────────────────────────────
+# ── The upload creates a draft ───────────────────────────────────────────────
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=F5)
 def test_the_upload_creates_a_draft_even_when_asked_to_publish(test_client, login):
     """The form's "Permanent upload to Zenodo" publishes in the same request
     that creates the dataset. Under DS-4 the upload always creates a draft,

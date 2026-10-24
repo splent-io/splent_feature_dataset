@@ -36,6 +36,7 @@ from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.config import (
     DEFAULT_IMPORT_MAX_BYTES,
     import_hosts,
@@ -50,6 +51,7 @@ from splent_io.splent_feature_dataset.services import (
     _optional,
     _required,
 )
+from splent_io.splent_feature_dataset.uvl import is_uvl
 from splent_io.splent_feature_dataset.signals import dataset_published, dataset_updated
 
 logger = logging.getLogger(__name__)
@@ -57,6 +59,11 @@ logger = logging.getLogger(__name__)
 dataset_service = service_proxy("DataSetService")
 author_service = service_proxy("AuthorService")
 dsmetadata_service = service_proxy("DSMetaDataService")
+access = DatasetAccessPolicy()
+
+# The field the publish step's confirmation sends (DS-4): publishing mints a
+# DOI nobody can take back, so the request has to say it means it.
+CONFIRM_PUBLISH_FIELD = "confirm"
 
 
 def _clear_temp():
@@ -164,7 +171,7 @@ def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
         os.path.basename(urllib_parse.unquote(parsed_url.path)) or "imported_model.uvl"
     )
     safe_name = secure_filename(original_name) or "imported_model.uvl"
-    if not safe_name.lower().endswith(".uvl"):
+    if not is_uvl(safe_name):
         raise DatasetMetadataValidationError(
             "The imported resource must be a .uvl file."
         )
@@ -219,9 +226,13 @@ def create_dataset():
     form = DataSetForm()
 
     if request.method == "POST":
+        # The upload always creates a draft, whatever the type asks (DS-4):
+        # publishing mints a DOI nobody can take back, so it is a step of
+        # its own, with its confirmation (sync_dataset). Before publication
+        # the type only says whether the draft names its authors.
         dataset_type = request.form.get("dataset_type", "draft")
-
-        # 1. Create the local dataset
+        if dataset_type not in {"draft", "zenodo", "zenodo_anonymous"}:
+            return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
         try:
             local_service = LocalDatasetService(
                 dsmetadata_service,
@@ -230,59 +241,25 @@ def create_dataset():
                 _required("FeatureModelService"),
                 logger,
             )
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(
+            dataset, _ds_meta, _created_fms = local_service.create_local_dataset(
                 request.form, current_user
             )
         except Exception as exc:
             return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
 
-        # 2. Draft -> stop here
-        if dataset_type == "draft":
-            shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
-            return (
-                jsonify(
-                    {
-                        "message": "Dataset created locally (draft).",
-                        "dataset_id": dataset.id,
-                    }
-                ),
-                200,
-            )
-
-        # 3. Zenodo
-        if dataset_type in {"zenodo", "zenodo_anonymous"}:
-            try:
-                doi = dataset_service.upload_to_zenodo(
-                    dataset, ds_meta, dataset_type, current_user
-                )
-            except Exception as exc:
-                return (
-                    jsonify(
-                        {
-                            "error": (
-                                f"Dataset created locally (ID: {dataset.id}), "
-                                f"but Zenodo upload failed: {exc}"
-                            ),
-                            "dataset_id": dataset.id,
-                        }
+        shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
+        return (
+            jsonify(
+                {
+                    "message": (
+                        "Dataset created as a draft. Publish it from My "
+                        "datasets when it is ready."
                     ),
-                    200,
-                )
-
-            # 4. Indexing: explore listens to dataset-published, sent above.
-
-            return (
-                jsonify(
-                    {
-                        "message": "Dataset created and uploaded to Zenodo.",
-                        "dataset_id": dataset.id,
-                        "doi": doi,
-                    }
-                ),
-                200,
-            )
-
-        return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
+                    "dataset_id": dataset.id,
+                }
+            ),
+            200,
+        )
 
     _clear_temp()
     return render_template(
@@ -336,10 +313,8 @@ def import_dataset():
 @dataset_bp.route("/dataset/edit/<int:dataset_id>", methods=["GET", "POST"])
 @login_required
 def edit_metadata(dataset_id):
-    dataset = dataset_service.get_or_404(dataset_id)
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     form = DataSetForm()
-    if dataset.user_id != current_user.id:
-        abort(403)
 
     if request.method == "POST":
         is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
@@ -417,9 +392,7 @@ def edit_metadata(dataset_id):
 )
 @login_required
 def replace_hubfile(dataset_id, hubfile_id):
-    dataset = dataset_service.get_or_404(dataset_id)
-    if dataset.user_id != current_user.id:
-        abort(403)
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     try:
         dataset_service.replace_hubfile(dataset, hubfile_id, request.files.get("file"))
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
@@ -430,9 +403,7 @@ def replace_hubfile(dataset_id, hubfile_id):
 @dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["POST"])
 @login_required
 def new_dataset_version(dataset_id):
-    dataset = dataset_service.get_or_404(dataset_id)
-    if dataset.user_id != current_user.id:
-        abort(403)
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     try:
         new_dataset = dataset_service.create_new_version(
             dataset,
@@ -538,18 +509,42 @@ def retry_sync_dataset(dataset_id):
 def sync_dataset(dataset_id):
     """Publish a draft to Zenodo, which mints a DOI nobody can take back.
 
-    POST only, so it carries the form's CSRF token: as a GET, a link or an
-    image on any page published the visitor's draft (DS-4).
+    The publish step of DS-4, and the only way the web publishes. POST only,
+    so it carries the form's CSRF token (as a GET, a link or an image on any
+    page published the visitor's draft), and with the confirmation the
+    dialog sends, so nothing publishes by posting here unasked. The record
+    names the authors, or nobody, as the draft does.
     """
     dataset = dataset_service.get_or_404(dataset_id)
 
     if dataset.ds_meta_data.dataset_doi:
         return jsonify({"error": "Dataset already synchronized"}), 400
 
+    payload = request.get_json(silent=True) or request.form
+    if str(payload.get(CONFIRM_PUBLISH_FIELD) or "").lower() not in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }:
+        return (
+            jsonify(
+                {
+                    "error": (
+                        "Publishing mints a DOI that cannot be taken back: "
+                        "confirm that you want to publish this dataset."
+                    )
+                }
+            ),
+            400,
+        )
+
     try:
         doi = dataset_service.upload_to_zenodo(
-            dataset, dataset.ds_meta_data, "zenodo", current_user
+            dataset, dataset.ds_meta_data, current_user=current_user
         )
+    except DatasetMetadataValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
     except Exception as exc:
         logger.exception(f"[SYNC ERROR] {exc}")
         return jsonify({"error": f"Zenodo upload failed: {exc}"}), 400
@@ -566,7 +561,7 @@ def delete_dataset(dataset_id):
     good, and the deletion left a DOI pointing at nothing (DL-2). Withdrawing
     one, with a tombstone at its DOI, comes with the dataset lifecycle (F5).
     """
-    dataset = dataset_service.get_or_404(dataset_id)
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
 
     if dataset.user_id != current_user.id:
         abort(403)
@@ -574,7 +569,7 @@ def delete_dataset(dataset_id):
     if not dataset.is_deletable():
         flash(
             "This dataset cannot be deleted: it is published, and its DOI "
-            "has to keep leading to it.",
+            "has to keep leading to it. An administrator can withdraw it.",
             "danger",
         )
         return redirect(url_for("dataset.list_dataset"))
