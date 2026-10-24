@@ -93,11 +93,14 @@ def x_api_key_header(test_app, monkeypatch):
     APIKEYS_HEADER_ALIASES. The tests were written against that convention,
     so they name it themselves, and they offer every registered scope (the
     dataset ones included) whatever the product running the suite narrows
-    APIKEYS_SCOPES to.
+    APIKEYS_SCOPES to, with no cap on the tokens an account holds.
     """
     monkeypatch.setitem(test_app.config, "APIKEYS_HEADER_ALIASES", ["X-API-Key"])
     monkeypatch.setitem(test_app.config, "APIKEYS_SCOPES", [])
     monkeypatch.setitem(test_app.config, "APIKEYS_DEFAULT_SCOPES", [])
+    # They mint a token per call on the module's one account, more than the
+    # usable tokens apikeys 0.7 lets an account hold: no cap here.
+    monkeypatch.setitem(test_app.config, "APIKEYS_MAX_ACTIVE_TOKENS", 0)
 
 
 @pytest.fixture(scope="module")
