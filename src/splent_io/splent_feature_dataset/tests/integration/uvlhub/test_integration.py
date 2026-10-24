@@ -865,6 +865,7 @@ def test_api_new_version_success_returns_doi_and_files(test_client):
 def test_api_new_version_with_key_rejects_invalid_uvl(test_client):
     # Mirror of test_api_upload_with_key_rejects_invalid_uvl: the replacement
     # UVL must go through the synchronous flamapy check before any Zenodo call.
+    _flamapy()  # the check is the UVL layer's: skipped without it
     token = _api_token(test_client, ["write_dataset"])
     owned = MagicMock(user_id=_test_user_id(test_client))
 

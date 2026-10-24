@@ -562,7 +562,9 @@ def _uvl_upload(name="v2.uvl"):
     )
 
 
-def test_create_new_version_creates_linked_dataset(test_app, clean_database, provider):
+def test_create_new_version_creates_linked_dataset(
+    test_app, clean_database, provider, takes_any_file
+):
     owner, (old,) = _make_lineage("version@example.com", versions=1)
 
     new = DataSetService().create_new_version(old, _uvl_upload(), owner)
@@ -577,7 +579,7 @@ def test_create_new_version_creates_linked_dataset(test_app, clean_database, pro
     # A version of the record of the version before, at the same provider.
     assert provider.names() == ["new_version", "upload", "publish"]
     assert provider.calls[0][1] == old.publisher_record_id
-    assert "uvl/v2.uvl" in provider.records[draft]["files"]
+    assert any(name.endswith("/v2.uvl") for name in provider.records[draft]["files"])
 
 
 def test_create_new_version_refuses_a_dataset_that_is_already_superseded(
@@ -598,7 +600,7 @@ def test_create_new_version_refuses_a_dataset_that_is_already_superseded(
 
 
 def test_create_new_version_removes_the_clone_when_its_provider_fails(
-    test_app, clean_database, provider
+    test_app, clean_database, provider, takes_any_file
 ):
     # The clone is committed before the provider is called, so a failure has
     # to take it back out. An abandoned clone would sit in the lineage forever
@@ -622,7 +624,7 @@ def test_create_new_version_removes_the_clone_when_its_provider_fails(
 
 
 def test_create_new_version_keeps_the_clone_when_the_doi_read_fails_after_publishing(
-    test_app, clean_database, provider
+    test_app, clean_database, provider, takes_any_file
 ):
     # The publish step mints a permanent public DOI. Nothing after it may
     # delete the local row: the record holds the user's files and cannot be
@@ -655,7 +657,7 @@ def test_create_new_version_keeps_the_clone_when_the_doi_read_fails_after_publis
 
 
 def test_create_new_version_keeps_the_clone_when_its_provider_returns_no_doi_after_publishing(
-    test_app, clean_database, provider, monkeypatch
+    test_app, clean_database, provider, monkeypatch, takes_any_file
 ):
     # Same point of no return, reached through a record published without an
     # identifier instead of an exception.
@@ -678,7 +680,7 @@ def test_create_new_version_keeps_the_clone_when_its_provider_returns_no_doi_aft
 
 
 def test_create_new_version_records_the_deposition_before_publishing(
-    test_app, clean_database, provider, monkeypatch
+    test_app, clean_database, provider, monkeypatch, takes_any_file
 ):
     # The record id has to be committed before the irreversible call, not
     # after it. If the publish step itself dies mid-flight the caller cannot
@@ -878,7 +880,7 @@ def test_publishing_stores_the_concept_doi(
 
 
 def test_a_version_without_a_concept_doi_takes_the_lineages(
-    test_app, clean_database, provider, monkeypatch
+    test_app, clean_database, provider, monkeypatch, takes_any_file
 ):
     # The publication succeeded, so a provider that names no concept must not
     # lose the lineage: the version before has it.
@@ -902,7 +904,7 @@ def test_a_version_without_a_concept_doi_takes_the_lineages(
 
 
 def test_create_new_version_shares_the_concept_doi_with_its_origin(
-    test_app, clean_database, provider
+    test_app, clean_database, provider, takes_any_file
 ):
     owner, (old,) = _make_lineage("concept-version@example.com", versions=1)
 

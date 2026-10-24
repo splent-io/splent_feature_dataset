@@ -206,3 +206,11 @@ def provider(test_app, monkeypatch):
     monkeypatch.setitem(test_app.config, "DATASET_PUBLICATION_PROVIDER", "fake")
     FakeProvider.reset()
     return FakeProvider
+
+
+@pytest.fixture
+def takes_any_file(test_app, monkeypatch):
+    """A hub that takes a file of any kind (hubfile's generic type), so a
+    test that sends one is about what it tests, whatever file types the app
+    registers: uvl's in uvlhub, none in a neutral app."""
+    monkeypatch.setitem(test_app.config, "HUBFILE_FILE_EXTENSIONS", ["*"])
