@@ -36,23 +36,17 @@ from splent_io.splent_feature_dataset.models import (
     DSMetaData,
     DSViewRecord,
 )
-from splent_io.splent_feature_dataset.services import dataset_storage_dir
 
 
 @pytest.fixture
-def storage(tmp_path, monkeypatch):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    return tmp_path
+def stored(store_file, store):
+    """Give a dataset a model in the storage and return its folder there."""
 
+    def _stored(dataset):
+        store_file(dataset)
+        return str(store / "datasets" / str(dataset.id))
 
-def _stored(dataset):
-    """Give ``dataset`` a model on disk and return its folder."""
-    folder = dataset_storage_dir(dataset.user_id, dataset.id)
-    os.makedirs(os.path.join(folder, "uvl"))
-    with open(os.path.join(folder, "uvl", "m.uvl"), "w") as f:
-        f.write("features\n    Root")
-    return folder
+    return _stored
 
 
 def _records_of(model, user_id):
@@ -60,13 +54,13 @@ def _records_of(model, user_id):
 
 
 def test_an_account_with_drafts_goes_with_them(
-    test_client, make_user, make_dataset, storage
+    test_client, make_user, make_dataset, stored
 ):
     with test_client.application.app_context():
         user = make_user()
         draft = make_dataset(user, doi=None)
         user_id, draft_id, meta_id = user.id, draft.id, draft.ds_meta_data_id
-        folder = _stored(draft)
+        folder = stored(draft)
 
         AuthenticationService().delete_account(user)
 
@@ -78,7 +72,7 @@ def test_an_account_with_drafts_goes_with_them(
 
 
 def test_an_account_deleted_through_the_session_takes_its_drafts(
-    test_client, make_user, make_dataset, storage
+    test_client, make_user, make_dataset, stored
 ):
     """The admin panel's generic CRUD and the terminal delete the row with
     the session directly, and the drafts go all the same."""
@@ -182,13 +176,13 @@ def test_an_account_is_no_longer_named_as_the_api_publisher(
 
 
 def test_an_account_with_a_published_dataset_is_refused_whole(
-    test_client, make_user, make_dataset, storage
+    test_client, make_user, make_dataset, stored
 ):
     with test_client.application.app_context():
         user = make_user()
         published = make_dataset(user)
         draft = make_dataset(user, doi=None, title="Draft")
-        folder = _stored(draft)
+        folder = stored(draft)
         db.session.add(
             DSDownloadRecord(
                 user_id=user.id, dataset_id=published.id, download_cookie="d"

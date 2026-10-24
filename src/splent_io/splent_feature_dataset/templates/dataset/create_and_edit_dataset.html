@@ -130,10 +130,12 @@
                 {#- The zone that takes the files belongs to the feature that
                     stores them (hubfile), through the dataset.form.upload
                     slot. Its callbacks get the files already staged for this
-                    upload (an import from a URL), and the zone registers a
+                    upload (an import from a URL) and the upload they are in
+                    (none: the zone draws one), and the zone registers a
                     provider in the upload contract
-                    (assets/js/upload_contract.js), which the steps ask. -#}
-                {% set upload_zone %}{% for hook in get_template_hooks("dataset.form.upload") %}{{ hook(preloaded_temp_files | default([], true)) | safe }}{% endfor %}{% endset %}
+                    (assets/js/upload_contract.js), which the steps ask and
+                    whose manifest the form sends. -#}
+                {% set upload_zone %}{% for hook in get_template_hooks("dataset.form.upload") %}{{ hook(preloaded_temp_files | default([], true), upload_id=upload_id | default(none, true)) | safe }}{% endfor %}{% endset %}
                 {% if upload_zone | trim %}
                 <div class="dataset-upload-zone">{{ upload_zone }}</div>
                 {% else %}

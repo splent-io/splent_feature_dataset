@@ -173,10 +173,10 @@ splent feature:dataset purge 42
 `purge` takes only a withdrawn dataset: its files, and what was derived
 from them, go, and so do its description and tags, while its tombstone
 stays. A draft is deleted, whatever its age, with its metadata, authors
-and files, but not a version other versions were made from. The folders of
-a deleted draft and of a purged dataset go to the trash
-(`<PROTECTED_UPLOADS_DIR>/hubfile/trash/`) once the transaction commits, so
-a deletion that fails keeps them. Every lookup by DOI checks that the
+and files, but not a version other versions were made from. The files of
+a deleted draft and of a purged dataset go to hubfile's trash
+(`trash/` in its storage) once the transaction commits, so a deletion that
+fails keeps them. Every lookup by DOI checks that the
 dataset is there: metadata a deletion left behind answers 404, and the
 migration `dataset0004_orphan_metadata` removes what it left without a
 DOI.
@@ -187,27 +187,56 @@ dataset listens to auth's `user-deleting` and lets go of the account in the
 same transaction as its deletion. Its published datasets refuse the
 deletion, since a DOI is permanent, and the accounts screen offers
 deactivating. Its drafts go with their metadata, authors and files (the
-folders to the trash once the deletion is committed). Its visits and
+files to the trash once the deletion is committed). Its visits and
 downloads stay counted without it, it is no longer named as the API
 publisher of a dataset, and the transfer offers it made or received go.
 
+## Creating a dataset
+
+The upload form, the REST API and the import from flamapyIDE create a draft
+the same way, in `creation.py`, and either the whole of it is there or
+nothing is (DL-3).
+
+- `DatasetDraft` reads and checks what the dataset says of itself, with the
+  same rules wherever it comes from: the title as plain text, the
+  description cleaned, the publication DOI a DOI or an http(s) address,
+  the tags and the authors (`normalize_authors`, offline; the API also asks
+  that an ORCID has signed in to the hub, and caps the authors at 25), each
+  one no longer than its column. A field that does not fit is a 400 that
+  names it, before anything is written. The edit form checks the title,
+  the publication DOI and the tags the same way.
+- `CreateDataset` takes the files from hubfile's uploads: the parts of the
+  upload the form names (`upload_id` and `upload_parts[]`), or, for the API
+  and the import, the content handed over, staged in an upload of its own
+  in the same transaction. Each file was checked as its type asks when it
+  came in (hubfile's registry of file types: a UVL model that does not
+  parse is refused), so a refused ZIP leaves no draft behind.
+- One transaction makes the metadata, the dataset, its authors and its
+  files. A dataset needs at least one file of a type the hub takes. A
+  rollback takes the files away from the dataset and leaves the upload as
+  it was, so the form can be sent again.
+
+No page empties anything on a GET: the upload zone draws an upload of its
+own, and one left behind expires (hubfile's `uploads-cleanup`).
+
 ## Where the files live
 
-A dataset's files live in its own folder, whose layout this feature owns in
-`storage.py`.
+hubfile keeps them, under keys that name neither the owner nor the file
+(its `StorageService`, which this feature asks the service locator for).
+A download, the ZIP Zenodo gets and the ZIP of every dataset are its
+archives of the dataset's files, built from their rows, as uvlhub laid them
+out (`uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what flamapy
+derives); deleting a draft or purging a withdrawn dataset sends its files to
+the trash; and a transfer is the change of the owner, after moving any file
+still in its old owner's folder (the layout of hubfile 0.4) to its key, in
+the same transaction. Without hubfile a dataset has no files. That storage
+came in hubfile 0.5.0: `requires.features_optional` asks for that release
+when hubfile is there.
 
-```text
-<PROTECTED_UPLOADS_DIR>/hubfile/user_<owner>/dataset_<id>/<format>/<path>
-```
-
-Deleting a draft or purging a withdrawn dataset moves the folder to the
-trash, a download zips it and a transfer moves it to the new owner, with or
-without hubfile installed. Which files are UVL models is `uvl.is_uvl`'s
-answer, whatever the case of their extension, here and in the features on
-top; a new version that ends up with no file is never sent to Zenodo. The root
-keeps the name `hubfile` it had when hubfile owned the layout, so the files
-already stored are found where they are. hubfile writes the files and hands
-the same helpers on from `splent_feature_hubfile.storage`.
+Which files are UVL models is `uvl.is_uvl`'s answer for the API's names,
+whatever the case of their extension; which ones the hub takes is hubfile's
+registry's. A new version that ends up with no file is never sent to
+Zenodo.
 
 ## The features stacked on top
 
@@ -234,9 +263,9 @@ when the feature is missing.
 The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
 argument, those of `dataset.view.*` get the dataset, and those of
 `dataset.form.upload` get the files already staged for the upload (an
-import from a URL), as `[{name, serverFilename, size, uuid}]`. With nothing
-in `dataset.form.upload` the upload step says the site cannot take UVL
-files.
+import from a URL), as `[{name, part, size}]`, and `upload_id`, the upload
+they are in (None: the zone draws one). With nothing in
+`dataset.form.upload` the upload step says the site cannot take UVL files.
 
 ### The upload contract
 
@@ -260,8 +289,9 @@ saying what went wrong in an `error`. It answers `hasErrors()`, true while
 a file is `error` or `canceled`. Continue waits until there is a file and
 every file is `success`, and the form's error box lists the files that
 failed until they are removed. The files never travel with the form: the
-provider has staged them, and the upload route takes them from the user's
-staging folder.
+provider has staged them, and its `manifest()`, `{upload_id, parts}`, says
+which ones the dataset takes; the form sends them as `upload_id` and
+`upload_parts[]`, and the dataset takes those and nothing else.
 
 `requires.features_optional` names the features it uses when they are
 there and does without otherwise. orcid and signup add their sign-in and

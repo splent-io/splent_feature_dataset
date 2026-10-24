@@ -516,42 +516,39 @@ def test_replace_hubfile_requires_uvl_extension():
         service.replace_hubfile(dataset, 5, MagicMock(filename="a.txt"))
 
 
-def test_replace_hubfile_overwrites_content_and_resignals():
+def test_replace_hubfile_hands_the_new_content_to_hubfile_and_resignals(tmp_path):
+    from contextlib import contextmanager
+
     service = DataSetService()
     service.repository.session = MagicMock()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = None
     hubfile = MagicMock(id=5)
-    hubfile.get_full_path.return_value = "/data/uploads/user_1/dataset_1/uvl/m.uvl"
     dataset.files.return_value = [hubfile]  # hubfiles hang off the dataset here
     file_storage = MagicMock(filename="new_model.uvl")
 
-    # The hubfile feature is reached through the service locator; it computes
-    # the checksum and re-announces the file (hubfile-created) for the
-    # fact label and flamapy transforms.
+    # The hubfile feature is reached through the service locator: its storage
+    # lends a temporary folder, and its service checks the new content as the
+    # file's type asks, stores it under a key of its own and re-announces the
+    # file (hubfile-created) for the fact label and flamapy transforms.
+    @contextmanager
+    def temporary_dir():
+        yield str(tmp_path)
+
     hubfile_service = MagicMock()
-    hubfile_service.calculate_checksum.return_value = "abc123"
-    mock_send = hubfile_service.notify_changed
-    with (
-        patch("splent_io.splent_feature_dataset.services.os.makedirs"),
-        patch(
-            "splent_io.splent_feature_dataset.services.os.path.getsize",
-            return_value=123,
-        ),
-        patch(
-            "splent_io.splent_feature_dataset.services._required",
-            return_value=hubfile_service,
-        ),
+    storage = MagicMock(temporary_dir=temporary_dir)
+    located = {"HubfileService": hubfile_service, "StorageService": storage}
+    with patch(
+        "splent_io.splent_feature_dataset.services._required",
+        side_effect=located.__getitem__,
     ):
         result = service.replace_hubfile(dataset, 5, file_storage)
 
-    file_storage.save.assert_called_once_with(
-        "/data/uploads/user_1/dataset_1/uvl/m.uvl"
-    )
-    assert hubfile.checksum == "abc123"
-    assert hubfile.size == 123
+    path = str(tmp_path / "replacement")
+    file_storage.save.assert_called_once_with(path)
+    hubfile_service.replace_content.assert_called_once_with(hubfile, path)
     service.repository.session.commit.assert_called_once()
-    mock_send.assert_called_once()
+    hubfile_service.notify_changed.assert_called_once_with(hubfile)
     assert result is hubfile
 
 
@@ -1092,28 +1089,56 @@ def test_get_lineage_by_concept_doi_leaves_out_a_version_from_another_concept(
 # --- Ownership transfer ---------------------------------------------------
 
 
-def _dataset_dir(root, user_id, dataset_id):
-    import os
+def _store(root, dataset, name="model.uvl", content="features\n    Root\n"):
+    """A file of ``dataset`` under its key, through hubfile's service."""
+    from splent_framework.db import db
 
-    return os.path.join(
-        str(root), "protected", "hubfile", f"user_{user_id}", f"dataset_{dataset_id}"
+    source = root / f"source-{dataset.id}-{name}"
+    source.write_text(content)
+    with patch("splent_io.splent_feature_hubfile.tasks.run_task"):
+        hubfile = (
+            upper("hubfile.services")
+            .HubfileService()
+            .create_from_file(dataset.id, str(source))
+        )
+        db.session.commit()
+    return hubfile
+
+
+def _legacy(root, owner_id, dataset, name="legacy.uvl", content="features\n    Old\n"):
+    """A file as hubfile 0.4 left it, in its owner's folder, and its row
+    without a key."""
+    import hashlib
+
+    from splent_framework.db import db
+
+    folder = (
+        root / "protected" / "hubfile" / f"user_{owner_id}" / f"dataset_{dataset.id}"
     )
+    (folder / "uvl").mkdir(parents=True, exist_ok=True)
+    (folder / "uvl" / name).write_text(content)
+    row = upper("hubfile.models").Hubfile(
+        name=name,
+        checksum=hashlib.sha256(content.encode()).hexdigest(),
+        size=len(content.encode()),
+        dataset_id=dataset.id,
+        artifact_type="uvl",
+    )
+    db.session.add(row)
+    db.session.commit()
+    return row, folder
 
 
-def _seed_storage(root, user_id, dataset_id, content="features\n    Root"):
-    import os
-
-    uvl_dir = os.path.join(_dataset_dir(root, user_id, dataset_id), "uvl")
-    os.makedirs(uvl_dir, exist_ok=True)
-    with open(os.path.join(uvl_dir, "model.uvl"), "w", encoding="utf-8") as handle:
-        handle.write(content)
+def _readable(hubfile):
+    return upper("hubfile.storage").StorageService().read_text(hubfile)
 
 
-def test_transfer_ownership_moves_the_whole_lineage_and_its_files(
+def test_transfer_ownership_moves_the_whole_lineage_and_keeps_its_files(
     test_app, clean_database, tmp_path, monkeypatch
 ):
-    import os
-
+    """A file is kept by a key that does not name its owner, so the transfer
+    is the UPDATE of the owner and a stored file stays where it is. A file
+    still in its old owner's folder (hubfile 0.4) goes to its key first."""
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
@@ -1122,23 +1147,19 @@ def test_transfer_ownership_moves_the_whole_lineage_and_its_files(
     service_account = UserRepository().create(
         email="transfer-to@example.com", password="pw-123456"
     )
-    _seed_storage(tmp_path, owner.id, v1.id)
-    _seed_storage(tmp_path, owner.id, v2.id)
+    stored = _store(tmp_path, v1)
+    key = stored.storage_key
+    old, folder = _legacy(tmp_path, owner.id, v2)
 
     lineage = DataSetService().transfer_ownership(v2, service_account)
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
     assert v1.user_id == service_account.id
     assert v2.user_id == service_account.id
-    for dataset in (v1, v2):
-        assert os.path.isdir(_dataset_dir(tmp_path, service_account.id, dataset.id))
-        assert not os.path.exists(_dataset_dir(tmp_path, owner.id, dataset.id))
-    # Files stay reachable: the stored path follows the new owner.
-    assert os.path.exists(
-        os.path.join(
-            _dataset_dir(tmp_path, service_account.id, v1.id), "uvl", "model.uvl"
-        )
-    )
+    assert stored.storage_key == key and _readable(stored) == "features\n    Root\n"
+    assert old.storage_key == f"datasets/{v2.id}/src/{old.id}"
+    assert _readable(old) == "features\n    Old\n"
+    assert not (folder / "uvl" / "legacy.uvl").exists()
 
 
 def test_transfer_ownership_works_without_files_on_disk(
@@ -1198,8 +1219,6 @@ def test_transfer_ownership_moves_every_branch_of_a_split_lineage(
     # branch would leave published versions, each with a permanent DOI, behind
     # with the previous owner, and neither account could version the record
     # afterwards.
-    import os
-
     from splent_io.splent_feature_auth.repositories import UserRepository
     from splent_io.splent_feature_dataset.models import PublicationType
     from splent_io.splent_feature_dataset.repositories import (
@@ -1231,16 +1250,14 @@ def test_transfer_ownership_moves_every_branch_of_a_split_lineage(
 
     branch_a = child("10.5072/zenodo.201")
     branch_b = child("10.5072/zenodo.202")
-    for dataset in (v1, branch_a, branch_b):
-        _seed_storage(tmp_path, owner.id, dataset.id)
+    files = [_store(tmp_path, dataset) for dataset in (v1, branch_a, branch_b)]
 
     moved = DataSetService().transfer_ownership(branch_b, target)
 
     assert [dataset.id for dataset in moved] == [v1.id, branch_a.id, branch_b.id]
     for dataset in (v1, branch_a, branch_b):
         assert dataset.user_id == target.id
-        assert os.path.isdir(_dataset_dir(tmp_path, target.id, dataset.id))
-        assert not os.path.exists(_dataset_dir(tmp_path, owner.id, dataset.id))
+    assert all(_readable(hubfile) == "features\n    Root\n" for hubfile in files)
 
 
 # --- Ownership transfer consent -------------------------------------------
@@ -1401,10 +1418,13 @@ def test_a_cancelled_offer_can_no_longer_be_accepted(
     assert v1.user_id == owner.id
 
 
-def test_transfer_ownership_restores_the_files_it_moved_when_it_fails(
+def test_transfer_ownership_puts_back_the_files_it_moved_when_it_fails(
     test_app, clean_database, tmp_path, monkeypatch
 ):
-    import os
+    """The files of the old layout move to their keys in the transaction of
+    the transfer, and go back with it if it rolls back: half a lineage is
+    never left behind, nor a file where its row does not say."""
+    from splent_framework.db import db
 
     from splent_io.splent_feature_auth.repositories import UserRepository
 
@@ -1414,17 +1434,16 @@ def test_transfer_ownership_restores_the_files_it_moved_when_it_fails(
     target = UserRepository().create(
         email="transfer-rollback-to@example.com", password="pw-123456"
     )
-    _seed_storage(tmp_path, owner.id, v1.id)
-    _seed_storage(tmp_path, owner.id, v2.id)
-    # The target already holds a directory for the second version: half a
-    # lineage must never be left behind, so the first move is undone.
-    os.makedirs(_dataset_dir(tmp_path, target.id, v2.id))
+    old, folder = _legacy(tmp_path, owner.id, v1)
+    old_id = old.id
 
-    with pytest.raises(DatasetOwnershipError, match="already has storage"):
-        DataSetService().transfer_ownership(v1, target)
+    with patch.object(db.session, "commit", side_effect=RuntimeError("down")):
+        with pytest.raises(RuntimeError, match="down"):
+            DataSetService().transfer_ownership(v1, target)
 
-    assert os.path.isdir(_dataset_dir(tmp_path, owner.id, v1.id))
-    assert os.path.isdir(_dataset_dir(tmp_path, owner.id, v2.id))
+    db.session.expire_all()
+    assert (folder / "uvl" / "legacy.uvl").exists()
+    assert db.session.get(upper("hubfile.models").Hubfile, old_id).storage_key is None
     assert v1.user_id == owner.id
     assert v2.user_id == owner.id
 

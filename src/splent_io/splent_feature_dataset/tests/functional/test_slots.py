@@ -3,7 +3,8 @@
 - dataset.home.actions, under the top datasets of the home page, where
   explore puts its "Explore more datasets" link,
 - dataset.form.upload, the upload step of the upload form, where hubfile
-  draws its dropzone; it gets the files the import from a URL staged,
+  draws its dropzone; it gets the files the import from a URL staged, and
+  the upload they are in,
 - dataset.form.scripts, ahead of this feature's bundle on the upload and
   edit form, where hubfile puts the bundle of its dropzone.
 
@@ -131,9 +132,9 @@ def test_the_upload_contract_comes_before_the_slot(
 # ── dataset.form.upload ──────────────────────────────────────────────────────
 
 
-def _zone(preloaded):
+def _zone(preloaded, upload_id=None):
     names = ",".join(item["name"] for item in preloaded)
-    return f'<div id="zone">{len(preloaded)}:{names}</div>'
+    return f'<div id="zone">{len(preloaded)}:{names}:{upload_id}</div>'
 
 
 def test_the_upload_step_draws_what_the_slot_holds(
@@ -144,7 +145,8 @@ def test_the_upload_step_draws_what_the_slot_holds(
 
     body = _upload_page(test_client, make_user, login)
 
-    assert '<div class="dataset-upload-zone"><div id="zone">0:</div></div>' in body
+    # No upload yet: the zone draws one of its own.
+    assert '<div class="dataset-upload-zone"><div id="zone">0::None</div></div>' in body
     assert "no way to take UVL files" not in body
 
 
@@ -168,13 +170,12 @@ def test_the_import_hands_the_staged_file_to_the_upload_slot(
 
     staged = {
         "name": "pizza.uvl",
-        "serverFilename": "abc_pizza.uvl",
+        "part": "abc",
         "size": 12,
-        "uuid": "abc",
         "sourceUrl": "https://example.org/pizza.uvl",
     }
     monkeypatch.setattr(
-        routes_edit, "_import_remote_uvl_to_temp", lambda url, user: staged
+        routes_edit, "_import_remote_uvl", lambda url, user: ("f" * 32, staged)
     )
     slots["dataset.form.upload"] = []
     register_template_hook("dataset.form.upload", _zone)
@@ -185,7 +186,7 @@ def test_the_import_hands_the_staged_file_to_the_upload_slot(
     response = test_client.get("/dataset/import?import=https://example.org/pizza.uvl")
 
     assert response.status_code == 200
-    assert '<div id="zone">1:pizza.uvl</div>' in response.data.decode()
+    assert f'<div id="zone">1:pizza.uvl:{"f" * 32}</div>' in response.data.decode()
 
 
 def test_the_edit_form_draws_no_upload_zone(

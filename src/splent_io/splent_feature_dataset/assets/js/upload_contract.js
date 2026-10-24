@@ -10,7 +10,7 @@
  * registry is there before any provider's script runs. It is a plain
  * script, not a module, served as it is, so it is not in the webpack bundle.
  *
- * A provider is an object with two methods:
+ * A provider is an object with two methods, and a third the form sends:
  *
  *   files()      -> [{ name, status, message }], one per file it holds, in
  *                   order. status is text, one of STATUSES: 'queued' (not
@@ -18,6 +18,10 @@
  *                   ready for the dataset), 'error' or 'canceled'. message
  *                   says what went wrong, for an 'error'.
  *   hasErrors()  -> true while a file is 'error' or 'canceled'.
+ *   manifest()   -> { upload_id, parts }, the upload the files are staged
+ *                   in and the ones the dataset takes, in order. The form
+ *                   sends them as upload_id and upload_parts[], and the
+ *                   dataset takes those files and nothing else.
  *
  * It calls SPLENT.dataset.uploads.register(provider) once it can answer,
  * which sends READY ('dataset:upload-ready') on the document, and

@@ -156,39 +156,37 @@ def test_the_edit_form_of_a_published_dataset_offers_no_other_type(
 # ── The upload creates a draft ───────────────────────────────────────────────
 
 
-def test_the_upload_creates_a_draft_even_when_asked_to_publish(test_client, login):
+def test_the_upload_creates_a_draft_even_when_asked_to_publish(
+    test_client, login, stage
+):
     """The form's "Permanent upload to Zenodo" publishes in the same request
     that creates the dataset. Under DS-4 the upload always creates a draft,
     and publishing is a step of its own."""
     from splent_io.splent_feature_auth.repositories import UserRepository
-    from splent_io.splent_feature_dataset.services import (
-        DataSetService,
-        LocalDatasetService,
-    )
+    from splent_io.splent_feature_dataset.models import DataSet
+    from splent_io.splent_feature_dataset.services import DataSetService
 
     with test_client.application.app_context():
-        UserRepository().create(
+        user = UserRepository().create(
             email="ada@example.com", password="secret-123456", active=True
         )
+        upload_id, parts = stage(user)
     login()
-    created = MagicMock(id=1)
-    with (
-        patch.object(
-            LocalDatasetService,
-            "create_local_dataset",
-            return_value=(created, MagicMock(), []),
-        ),
-        patch.object(
-            DataSetService, "upload_to_zenodo", return_value="10.5072/zenodo.7"
-        ) as upload,
-        patch(
-            "splent_io.splent_feature_dataset.routes_edit._required",
-            return_value=MagicMock(),
-        ),
-    ):
-        test_client.post(
+    with patch.object(
+        DataSetService, "upload_to_zenodo", return_value="10.5072/zenodo.7"
+    ) as upload:
+        response = test_client.post(
             "/datasets/upload",
-            data={"title": "t", "description": "d", "dataset_type": "zenodo"},
+            data={
+                "title": "t",
+                "description": "d",
+                "dataset_type": "zenodo",
+                "upload_id": upload_id,
+                "upload_parts[]": parts,
+            },
         )
 
+    assert response.status_code == 200, response.get_data(as_text=True)
     upload.assert_not_called()
+    with test_client.application.app_context():
+        assert DataSet.query.one().status == "draft"

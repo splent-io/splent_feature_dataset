@@ -4,7 +4,6 @@ import os
 import re
 import shutil
 import sys
-import tempfile
 import unicodedata
 import uuid
 import zipfile
@@ -21,11 +20,9 @@ from splent_framework.rich_text import is_safe_url, sanitize_html
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
 from sqlalchemy.exc import SQLAlchemyError
-from werkzeug.datastructures import MultiDict
 from werkzeug.utils import secure_filename
 
 from splent_io.splent_feature_auth.models import User
-from splent_io.splent_feature_dataset import storage
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.errors import (  # noqa: F401 - named here too
     DatasetMetadataUpdateError,
@@ -155,15 +152,27 @@ def _zenodo_unavailable_errors() -> tuple:
     return (error,) if error else ()
 
 
-def dataset_storage_dir(user_id: int, dataset_id: int) -> str:
-    """Where a dataset's files live, one folder per format (uvl, glencoe…).
+def _files():
+    """hubfile's StorageService, which keeps a dataset's files by key and
+    knows how to archive them and send them to the trash; None when the
+    product has no hubfile, and so no files, or there is no app to ask."""
+    try:
+        return _optional("StorageService")
+    except RuntimeError:
+        return None
 
-    The layout is this feature's own (storage.py).
-    """
-    return storage.dataset_dir(user_id, dataset_id)
+
+def _upload_error() -> tuple:
+    """hubfile's UploadError, what a refused file raises, caught without
+    importing it (an empty tuple without hubfile)."""
+    uploads = _optional("UploadSessionService")
+    error = getattr(uploads, "UploadError", None)
+    return (error,) if error else ()
 
 
 class DataSetService(BaseService):
+    # The archive's folders when hubfile does not say (it does: its file
+    # types and their derived formats, StorageService.archive_formats).
     AVAILABLE_DOWNLOAD_FORMATS = ("uvl", "glencoe", "dimacs", "splot")
 
     def __init__(self):
@@ -327,7 +336,8 @@ class DataSetService(BaseService):
         authors: Optional[List[dict]] = None,
         api_publisher: Optional[User] = None,
     ) -> tuple[DataSet, list]:
-        """Create a draft dataset from raw UVL content.
+        """Create a draft dataset from raw UVL content (the API's upload and
+        flamapyIDE's), in one transaction (creation.py).
 
         ``authors`` is optional. When given (already normalized by
         ``normalize_authors``) it becomes the dataset credit, which lets a
@@ -338,83 +348,41 @@ class DataSetService(BaseService):
         ``api_publisher`` is the account whose API key made the request. It is
         recorded on the metadata so a credit given to somebody else stays
         traceable back to whoever made the claim.
+
+        The model is checked as every file that comes in is (hubfile's file
+        types): one that does not parse is refused, and leaves no draft.
         """
-        clean_title = self._sanitize_person_field(title)
-        if not clean_title:
-            raise DatasetMetadataValidationError("Title is required.")
+        from splent_io.splent_feature_dataset.creation import (
+            CreateDataset,
+            DatasetDraft,
+        )
 
         if not (uvl_content or "").strip():
             raise DatasetMetadataValidationError("UVL content is required.")
+        if authors is None:
+            author = profile_author(getattr(current_user, "profile", None))
+            authors = [author] if author else []
 
-        # create_local_dataset cleans the description as well. It is cleaned
-        # here first so that one with nothing left after cleaning gets the
-        # default text instead of an empty body.
-        clean_description = (
-            self.sanitize_description(description) or "Imported from flamapyIDE."
+        draft = DatasetDraft.build(
+            title=title,
+            description=description,
+            authors=authors,
+            default_description="Imported from flamapyIDE.",
+            max_authors=MAX_API_AUTHORS,
         )
-
-        base_filename = filename or f"{clean_title}.uvl"
+        base_filename = filename or f"{draft.title}.uvl"
         safe_filename = secure_filename(base_filename) or "model.uvl"
         if not is_uvl(safe_filename):
             safe_filename = f"{safe_filename}.uvl"
 
-        temp_root = current_user.temp_folder()
-        os.makedirs(temp_root, exist_ok=True)
-        import_dir = tempfile.mkdtemp(prefix="flamapy_", dir=temp_root)
-        import_path = os.path.join(import_dir, safe_filename)
-
-        try:
-            with open(
-                import_path, "w", encoding="utf-8", newline="\n"
-            ) as imported_file:
-                imported_file.write(uvl_content)
-
-            import_form = MultiDict(
-                [
-                    ("title", clean_title),
-                    ("description", clean_description),
-                    ("publication_type", ""),
-                    ("publication_doi", ""),
-                ]
-            )
-            if authors:
-                for index, author in enumerate(authors):
-                    import_form.add(f"authors[{index}][name]", author["name"])
-                    import_form.add(
-                        f"authors[{index}][affiliation]",
-                        author.get("affiliation") or "",
-                    )
-                    import_form.add(
-                        f"authors[{index}][orcid]", author.get("orcid") or ""
-                    )
-            else:
-                author = profile_author(getattr(current_user, "profile", None))
-                if author:
-                    import_form.add("authors[0][name]", author["name"])
-                    import_form.add("authors[0][affiliation]", author["affiliation"])
-                    import_form.add("authors[0][orcid]", author["orcid"])
-
-            local_service = LocalDatasetService(
-                dsmetadata_service=DSMetaDataService(),
-                dataset_service=self,
-                author_service=AuthorService(),
-                feature_model_service=_required("FeatureModelService"),
-                logger=logger,
-            )
-            dataset, ds_meta, created_fms = local_service.create_local_dataset(
-                import_form,
-                current_user,
-                temp_root=import_dir,
-            )
-            if api_publisher is not None:
-                ds_meta.api_publisher_user_id = api_publisher.id
-                self.repository.session.commit()
-            return dataset, created_fms
-        except Exception:
-            self.repository.session.rollback()
-            raise
-        finally:
-            shutil.rmtree(import_dir, ignore_errors=True)
+        dataset = CreateDataset().from_content(
+            current_user,
+            draft,
+            safe_filename,
+            uvl_content.encode("utf-8"),
+            api_publisher=api_publisher,
+        )
+        return dataset, list(getattr(dataset, "feature_models", None) or [])
 
     def _normalize_text(self, value: str) -> str:
         return " ".join((value or "").strip().lower().split())
@@ -650,7 +618,10 @@ class DataSetService(BaseService):
         )
 
     def normalize_authors(
-        self, raw_authors, verify_orcid_ownership: bool = True
+        self,
+        raw_authors,
+        verify_orcid_ownership: bool = True,
+        max_authors: Optional[int] = MAX_API_AUTHORS,
     ) -> List[dict]:
         """Validate and clean author data coming from an API client.
 
@@ -668,9 +639,9 @@ class DataSetService(BaseService):
             raise DatasetMetadataValidationError(
                 "The authors field must be a list of author objects."
             )
-        if len(raw_authors) > MAX_API_AUTHORS:
+        if max_authors is not None and len(raw_authors) > max_authors:
             raise DatasetMetadataValidationError(
-                f"Too many authors (max {MAX_API_AUTHORS})."
+                f"Too many authors (max {max_authors})."
             )
 
         authors = []
@@ -731,15 +702,23 @@ class DataSetService(BaseService):
         return authors
 
     def _apply_metadata_from_form(self, dataset: DataSet, form_data) -> None:
-        # Checked before anything changes, so a refused address leaves the
-        # dataset as it was.
-        publication_doi = self.clean_publication_doi(form_data.get("publication_doi"))
-        dataset.ds_meta_data.title = form_data.get("title", "").strip()
+        # Checked before anything changes, with the rules of a new dataset
+        # (creation.py), so a refused field leaves the dataset as it was.
+        from splent_io.splent_feature_dataset.creation import (
+            clean_publication_doi,
+            clean_tags,
+            clean_title,
+        )
+
+        publication_doi = clean_publication_doi(form_data.get("publication_doi"))
+        title = clean_title(form_data.get("title", ""))
+        tags = clean_tags(self._parse_tags_from_form(form_data).split(","))
+        dataset.ds_meta_data.title = title
         dataset.ds_meta_data.description = self.sanitize_description(
             form_data.get("description", "")
         )
         dataset.ds_meta_data.publication_doi = publication_doi
-        dataset.ds_meta_data.tags = self._parse_tags_from_form(form_data)
+        dataset.ds_meta_data.tags = ",".join(tags)
 
         pub_type = form_data.get("publication_type")
         if not pub_type:
@@ -806,14 +785,19 @@ class DataSetService(BaseService):
         if not (file_storage and is_uvl(file_storage.filename)):
             raise DatasetMetadataValidationError("A .uvl file is required.")
 
+        # The new content is checked as the file's type asks, and goes
+        # under a key of its own: the old one stays until this commits.
         hubfile_service = _required("HubfileService")
-        dest_path = hubfile.get_full_path()
-        os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-        file_storage.save(dest_path)
-
-        hubfile.checksum = hubfile_service.calculate_checksum(dest_path)
-        hubfile.size = os.path.getsize(dest_path)
-        self.repository.session.commit()
+        files = _required("StorageService")
+        with files.temporary_dir() as folder:
+            path = os.path.join(folder, "replacement")
+            file_storage.save(path)
+            try:
+                hubfile_service.replace_content(hubfile, path)
+                self.repository.session.commit()
+            except _upload_error() as exc:
+                self.repository.session.rollback()
+                raise DatasetMetadataValidationError(str(exc))
 
         # Re-run the domain processing the creation signal would have triggered,
         # now against the replaced content (fact label + flamapy transform).
@@ -858,7 +842,7 @@ class DataSetService(BaseService):
         new_deposition_id = None
         try:
             self._claim_sole_successor(dataset, new_dataset)
-            self._attach_uvl_file(new_dataset, file_storage)
+            self._attach_uvl_file(new_dataset, file_storage, current_user)
             # Never a version with nothing in it: Zenodo is not called, and
             # the clone goes (DL-4).
             if not new_dataset.files():
@@ -1044,7 +1028,6 @@ class DataSetService(BaseService):
         object here would answer about values that no longer exist.
         """
         dataset_id = getattr(dataset, "id", None)
-        owner_id = getattr(dataset, "user_id", None)
         try:
             self.repository.session.rollback()
             fresh = self.repository.get_by_id(dataset_id) if dataset_id else None
@@ -1063,6 +1046,9 @@ class DataSetService(BaseService):
                 )
                 return
             meta = fresh.ds_meta_data
+            files = _files()
+            if files is not None:
+                files.discard_dataset(fresh)
             self.repository.session.delete(fresh)
             if meta is not None:
                 self.repository.session.delete(meta)
@@ -1079,11 +1065,6 @@ class DataSetService(BaseService):
                 exc,
             )
             return
-
-        if dataset_id and owner_id:
-            shutil.rmtree(
-                self._dataset_storage_dir(owner_id, dataset_id), ignore_errors=True
-            )
 
     """
         Concept DOI (Zenodo lineage identifier)
@@ -1226,10 +1207,6 @@ class DataSetService(BaseService):
     """
         Ownership
     """
-
-    @staticmethod
-    def _dataset_storage_dir(user_id: int, dataset_id: int) -> str:
-        return dataset_storage_dir(user_id, dataset_id)
 
     def request_ownership_transfer(
         self,
@@ -1457,10 +1434,14 @@ class DataSetService(BaseService):
         """Move a dataset and its whole version lineage to another account.
 
         The lineage moves as a unit on purpose. Versioning requires owning the
-        node being versioned, and every file lives under
-        ``uploads/user_<owner>/dataset_<id>``, so moving a single node would
-        scatter one logical record across two accounts and leave the rest of
-        the chain unversionable by either of them.
+        node being versioned, so moving a single node would scatter one
+        logical record across two accounts and leave the rest of the chain
+        unversionable by either of them.
+
+        A file is kept by a key that does not name its owner (hubfile's
+        storage), so the move is the UPDATE of the owner. A file still in
+        the folder of its old owner (the layout of hubfile 0.4) goes to its
+        key first, in the same transaction.
 
         Returns the moved lineage, oldest first.
         """
@@ -1471,27 +1452,15 @@ class DataSetService(BaseService):
             dataset, lineage, previous_owner, new_owner
         )
 
-        moved_directories = []
+        files = _files()
         try:
             for version in lineage:
-                source_dir = self._dataset_storage_dir(previous_owner_id, version.id)
-                target_dir = self._dataset_storage_dir(new_owner.id, version.id)
-                if not os.path.isdir(source_dir):
-                    continue
-                if os.path.exists(target_dir):
-                    raise DatasetOwnershipError(
-                        f"The target account already has storage for dataset {version.id}."
-                    )
-                os.makedirs(os.path.dirname(target_dir), exist_ok=True)
-                shutil.move(source_dir, target_dir)
-                moved_directories.append((source_dir, target_dir))
-
-            for version in lineage:
+                if files is not None:
+                    files.settle_dataset(version)
                 version.user_id = new_owner.id
             self.repository.session.commit()
         except Exception:
             self.repository.session.rollback()
-            self._undo_directory_moves(moved_directories)
             raise
 
         logger.info(
@@ -1501,18 +1470,6 @@ class DataSetService(BaseService):
             new_owner.id,
         )
         return lineage
-
-    @staticmethod
-    def _undo_directory_moves(moved_directories) -> None:
-        for source_dir, target_dir in reversed(moved_directories):
-            try:
-                shutil.move(target_dir, source_dir)
-            except OSError as exc:  # noqa: PERF203 - best effort, the original error matters more
-                logger.error(
-                    "[TRANSFER] Could not restore %s after a failed transfer: %s",
-                    source_dir,
-                    exc,
-                )
 
     def _clone_as_new_version(self, source: DataSet, current_user) -> DataSet:
         src = source.ds_meta_data
@@ -1551,19 +1508,18 @@ class DataSetService(BaseService):
             visibility=source.get_visibility().value,
         )
 
-    def _attach_uvl_file(self, dataset: DataSet, file_storage) -> None:
-        stage_dir = tempfile.mkdtemp()
+    def _attach_uvl_file(self, dataset: DataSet, file_storage, user) -> None:
+        """The new version's model, staged and checked as every file that
+        comes in is (hubfile's uploads), then added to ``dataset``."""
+        uploads = _required("UploadSessionService")
         try:
-            file_storage.save(
-                os.path.join(stage_dir, secure_filename(file_storage.filename))
-            )
-            created = _required("FeatureModelService").create_from_uvl_files(
-                dataset, base_dir=stage_dir
-            )
-            dataset.feature_model_count = len(created)
+            upload = uploads.open(user)
+            staged = uploads.stage_stream(upload, "version", file_storage)
+            uploads.ingest(dataset, upload, staged)
             self.repository.session.commit()
-        finally:
-            shutil.rmtree(stage_dir, ignore_errors=True)
+        except uploads.UploadError as exc:
+            self.repository.session.rollback()
+            raise DatasetMetadataValidationError(str(exc))
 
     def _replace_authors_from_form(self, dataset: DataSet, form_data) -> None:
         """Replace the authors with the form's, checked. Those of an
@@ -1808,18 +1764,13 @@ class DataSetService(BaseService):
         return self.dsmetadata_repository.update(id, **kwargs)
 
     def zip_dataset(self, dataset: DataSet) -> str:
-        dataset_dir = dataset_storage_dir(dataset.user_id, dataset.id)
-
-        temp_dir = tempfile.mkdtemp()
-        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
-
+        """The ZIP the publisher gets, dataset_<id>.zip: every file of the
+        dataset in its folder (uvl/<relative path>) and what was derived from
+        it, from hubfile's storage. The caller removes its folder."""
+        files = _required("StorageService")
+        zip_path = files.temporary_file(f"dataset_{dataset.id}.zip")
         with ZipFile(zip_path, "w") as zipf:
-            for subdir, _, files in os.walk(dataset_dir):
-                for file in files:
-                    full_path = os.path.join(subdir, file)
-                    relative_path = os.path.relpath(full_path, dataset_dir)
-                    zipf.write(full_path, arcname=relative_path)
-
+            files.write_archive(zipf, dataset)
         return zip_path
 
     def delete_dataset(self, dataset: DataSet) -> None:
@@ -1839,10 +1790,9 @@ class DataSetService(BaseService):
             )
 
         try:
-            # The storage root is the same one the files were written to.
-            storage.discard_after_commit(
-                db.session(), dataset_storage_dir(user_id, dataset_id)
-            )
+            files = _files()
+            if files is not None:
+                files.discard_dataset(dataset)
 
             # Delete view and download records for all hubfiles in this dataset
             hubfile_service = _optional("HubfileService")
@@ -1964,9 +1914,9 @@ class DataSetService(BaseService):
             dataset.ds_meta_data.description = ""
             dataset.ds_meta_data.tags = ""
             dataset.updated_at = datetime.now(pytz.utc)
-            storage.discard_after_commit(
-                session(), dataset_storage_dir(dataset.user_id, dataset.id)
-            )
+            files = _files()
+            if files is not None:
+                files.discard_dataset(dataset)
             session.commit()
         except Exception:
             session.rollback()
@@ -1980,13 +1930,10 @@ class DataSetService(BaseService):
 
         The name the routes and the features stacked on top call. The type
         no longer decides the anonymity: the dataset does (DS-3), so
-        ``ds_meta`` and ``dataset_type`` are only kept for the callers that
-        still pass them. The temp folder of ``current_user`` goes after it.
+        ``ds_meta``, ``dataset_type`` and ``current_user`` are only kept for
+        the callers that still pass them.
         """
-        doi = self.publish(dataset)
-        if current_user is not None:
-            shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
-        return doi
+        return self.publish(dataset)
 
     def get_uvlhub_doi(self, dataset: DataSet) -> str:
         """Public landing URL of the dataset (/doi/<doi>).
@@ -2017,98 +1964,69 @@ class DataSetService(BaseService):
         server = config.get("SERVER_NAME") or os.getenv("SERVER_NAME") or "localhost"
         return f"{scheme}://{server}/doi/{doi}"
 
-    def resolve_download_formats(self, formats: Optional[List[str]]) -> List[str]:
-        if formats is None:
+    def available_download_formats(self) -> List[str]:
+        files = _files()
+        if files is None:
             return list(self.AVAILABLE_DOWNLOAD_FORMATS)
+        return files.archive_formats()
+
+    def resolve_download_formats(self, formats: Optional[List[str]]) -> List[str]:
+        available = self.available_download_formats()
+        if formats is None:
+            return available
 
         normalized_formats = [
             fmt.strip().lower() for fmt in formats if fmt and fmt.strip()
         ]
-        invalid_formats = sorted(
-            set(normalized_formats) - set(self.AVAILABLE_DOWNLOAD_FORMATS)
-        )
+        invalid_formats = sorted(set(normalized_formats) - set(available))
         if invalid_formats:
             raise ValueError(f"Invalid format(s): {', '.join(invalid_formats)}")
 
-        selected_formats = [
-            fmt for fmt in self.AVAILABLE_DOWNLOAD_FORMATS if fmt in normalized_formats
-        ]
+        selected_formats = [fmt for fmt in available if fmt in normalized_formats]
         if not selected_formats:
             raise ValueError("No download formats selected.")
 
         return selected_formats
 
     def zip_all_datasets(self, zip_path: str):
-        self.zip_all_datasets_by_formats(zip_path, self.AVAILABLE_DOWNLOAD_FORMATS)
+        self.zip_all_datasets_by_formats(zip_path, None)
 
     def zip_all_datasets_by_formats(
         self, zip_path: str, formats: Optional[List[str]] = None
     ):
+        """Every dataset anyone may read, in the ZIP at ``zip_path``, each one
+        under dataset_<id>/ as its own archive lays it out: no drafts and
+        nothing withdrawn (DatasetAccessPolicy)."""
         selected_formats = self.resolve_download_formats(formats)
-        uploads = storage.storage_root()
+        files = _files()
         with zipfile.ZipFile(zip_path, "w") as zipf:
-            if not os.path.isdir(uploads):
+            if files is None:
                 return
-            for user_dir in os.listdir(uploads):
-                user_path = os.path.join(uploads, user_dir)
-                if not (os.path.isdir(user_path) and user_dir.startswith("user_")):
-                    continue
-
-                for dataset_dir in os.listdir(user_path):
-                    dataset_path = os.path.join(user_path, dataset_dir)
-                    if not (
-                        os.path.isdir(dataset_path)
-                        and dataset_dir.startswith("dataset_")
-                    ):
-                        continue
-                    try:
-                        dataset_id = int(dataset_dir.split("_")[1])
-                    except ValueError:
-                        continue
-                    # Only what anyone may read: no drafts, nothing withdrawn.
-                    if not self.is_public(dataset_id):
-                        continue
-
-                    for fmt in selected_formats:
-                        format_path = os.path.join(dataset_path, fmt)
-                        if not os.path.isdir(format_path):
-                            continue
-
-                        for subdir, _, files in os.walk(format_path):
-                            for file in files:
-                                full_path = os.path.join(subdir, file)
-                                relative_path = os.path.relpath(full_path, format_path)
-                                zipf.write(
-                                    full_path,
-                                    arcname=os.path.join(
-                                        dataset_dir, fmt, relative_path
-                                    ),
-                                )
+            public = (
+                DataSet.query.filter(DatasetAccessPolicy.public_clause())
+                .order_by(DataSet.id)
+                .all()
+            )
+            for dataset in public:
+                files.write_archive(
+                    zipf, dataset, selected_formats, prefix=f"dataset_{dataset.id}/"
+                )
 
     def zip_from_storage(self, dataset, formats: Optional[List[str]] = None):
-        dataset_base_path = dataset_storage_dir(dataset.user_id, dataset.id)
+        """The ZIP of ``dataset`` a visitor downloads, with the ``formats``
+        asked for (every one when None), or None when it would be empty. The
+        caller removes its folder once it is sent."""
         selected_formats = self.resolve_download_formats(formats)
+        files = _files()
+        if files is None:
+            return None
 
-        temp_dir = tempfile.mkdtemp()
-        zip_path = os.path.join(temp_dir, f"dataset_{dataset.id}.zip")
-        written_files = 0
-
+        zip_path = files.temporary_file(f"dataset_{dataset.id}.zip")
         with zipfile.ZipFile(zip_path, "w") as zipf:
-            for fmt in selected_formats:
-                format_path = os.path.join(dataset_base_path, fmt)
-                if not os.path.isdir(format_path):
-                    continue
-
-                for subdir, _, files in os.walk(format_path):
-                    for filename in files:
-                        file_path = os.path.join(subdir, filename)
-                        arcname = os.path.join(
-                            fmt, os.path.relpath(file_path, format_path)
-                        )
-                        zipf.write(file_path, arcname=arcname)
-                        written_files += 1
+            written_files = files.write_archive(zipf, dataset, selected_formats)
 
         if written_files == 0:
+            shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
             current_app.logger.warning(
                 f"[ZIP] No files found for selected formats in dataset {dataset.id}"
             )
@@ -2212,123 +2130,3 @@ class SizeService:
             return f"{round(size / (1024**2), 2)} MB"
         else:
             return f"{round(size / (1024**3), 2)} GB"
-
-
-class LocalDatasetService:
-    def __init__(
-        self,
-        dsmetadata_service,
-        dataset_service,
-        author_service,
-        feature_model_service,
-        logger,
-    ):
-        self.dsmetadata_service = dsmetadata_service
-        self.dataset_service = dataset_service
-        self.author_service = author_service
-        self.feature_model_service = feature_model_service
-        self.logger = logger
-
-    def create_local_dataset(self, form, current_user, temp_root: str = None):
-        try:
-            title = form.get("title")
-            # The web upload and the API both land here, so this is where a
-            # new dataset's description is cleaned and its publication DOI
-            # checked, before anything is written.
-            description = self.dataset_service.sanitize_description(
-                form.get("description")
-            )
-            publication_type_id = form.get("publication_type")
-            publication_doi = self.dataset_service.clean_publication_doi(
-                form.get("publication_doi")
-            )
-            tags = form.getlist("tags[]")
-
-            self.logger.info(
-                f"[LOCAL] Metadata - title: {title}, description: {description}, "
-                f"publication_type_id: {publication_type_id}, publication_doi: {publication_doi}, tags: {tags}"
-            )
-
-            publication_type = (
-                PublicationType(publication_type_id) if publication_type_id else None
-            )
-
-            # Create DSMetaData. An anonymous upload is anonymous from the
-            # start: the page, the FAIR metadata and the API read it from
-            # here, and they named its authors while only the edit form set
-            # the flag (DS-3).
-            ds_meta = self.dsmetadata_service.create(
-                title=title,
-                description=description,
-                publication_type=publication_type,
-                publication_doi=publication_doi,
-                tags=",".join(tags) if tags else "",
-                metadata_synced=True,
-                dataset_anonymous=form.get("dataset_type") == "zenodo_anonymous",
-            )
-            self.logger.info(f"[LOCAL] DSMetaData created with ID: {ds_meta.id}")
-
-            # Create DataSet
-            dataset = self.dataset_service.create(
-                commit=False,
-                user_id=current_user.id,
-                ds_meta_data_id=ds_meta.id,
-                status=DatasetStatus.DRAFT.value,
-                visibility=(
-                    DatasetVisibility.ANONYMOUS
-                    if ds_meta.dataset_anonymous
-                    else DatasetVisibility.PUBLIC
-                ).value,
-            )
-            self.logger.info(f"[LOCAL] DataSet created with ID: {dataset.id}")
-
-            # Create authors. Those of an anonymous dataset are its private
-            # authorship, which no output reads (DS-3).
-            concealed = []
-            i = 0
-            while True:
-                name = form.get(f"authors[{i}][name]")
-                if not name:
-                    break
-                affiliation = form.get(f"authors[{i}][affiliation]")
-                orcid = form.get(f"authors[{i}][orcid]")
-
-                if ds_meta.dataset_anonymous:
-                    concealed.append(
-                        {"name": name, "affiliation": affiliation, "orcid": orcid}
-                    )
-                else:
-                    self.author_service.create(
-                        ds_meta_data_id=ds_meta.id,
-                        name=name,
-                        affiliation=affiliation,
-                        orcid=orcid,
-                    )
-                self.logger.info(
-                    f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}"
-                )
-                i += 1
-            if concealed:
-                ds_meta.private_authors = concealed
-
-            # Commit to DB
-            db.session.commit()
-            self.logger.info(f"[LOCAL] Dataset {dataset.id} committed to DB")
-
-            ingest = _required("UploadIngestService")
-            ingest_root = temp_root or current_user.temp_folder()
-            stage_dir, staged_uvls = ingest.prepare_uvls(ingest_root)
-            self.logger.info(f"[LOCAL] {len(staged_uvls)} UVLs listos en {stage_dir}")
-
-            created_fms = self.feature_model_service.create_from_uvl_files(
-                dataset, base_dir=stage_dir
-            )
-            dataset.feature_model_count = len(created_fms)
-            db.session.commit()
-
-            return dataset, ds_meta, created_fms
-
-        except Exception as exc:
-            db.session.rollback()
-            self.logger.exception(f"[LOCAL ERROR] {exc}")
-            raise

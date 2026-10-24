@@ -16,11 +16,8 @@ test_ds2_matrix.py walks every route through it.
 """
 
 import importlib
-import os
 
 import pytest
-
-from splent_io.splent_feature_dataset.services import dataset_storage_dir
 
 
 def _feature(name: str):
@@ -37,18 +34,13 @@ def _token(user, scopes=("read_dataset",)):
 
 
 @pytest.fixture
-def stored_draft(test_client, make_user, make_dataset, tmp_path, monkeypatch):
+def stored_draft(test_client, make_user, make_dataset, store_file):
     """Ada's draft, with a model in its storage, and Grace, who is not Ada."""
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     with test_client.application.app_context():
         ada = make_user()
         grace = make_user("grace@example.com")
         draft = make_dataset(ada, doi=None, title="Ada's draft")
-        folder = os.path.join(dataset_storage_dir(ada.id, draft.id), "uvl")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "secret.uvl"), "w") as f:
-            f.write("features\n    Secret")
+        store_file(draft, name="secret.uvl", content="features\n    Secret")
         return {
             "draft_id": draft.id,
             "ada_token": _token(ada),
@@ -98,17 +90,12 @@ def test_an_administrator_downloads_any_draft(test_client, stored_draft, login):
 
 
 def test_anyone_downloads_a_published_dataset(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, store_file
 ):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     with test_client.application.app_context():
         ada = make_user()
         published = make_dataset(ada)
-        folder = os.path.join(dataset_storage_dir(ada.id, published.id), "uvl")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "m.uvl"), "w") as f:
-            f.write("features")
+        store_file(published, content="features")
         published_id = published.id
 
     assert test_client.get(f"/datasets/download/{published_id}").status_code == 200

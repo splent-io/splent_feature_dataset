@@ -1,11 +1,11 @@
 """Dataset services against a real database: listings, lineage, DOI
 mappings, storage zips and the view/download signals."""
 
-import os
-import sys
 import zipfile
+from unittest.mock import patch
 
 from splent_framework.db import db
+from splent_framework.services.service_locator import service_proxy
 
 from splent_io.splent_feature_dataset.models import DOIMapping
 from splent_io.splent_feature_dataset.services import (
@@ -13,7 +13,6 @@ from splent_io.splent_feature_dataset.services import (
     DOIMappingService,
     DSDownloadRecordService,
     DSViewRecordService,
-    dataset_storage_dir,
 )
 from splent_io.splent_feature_dataset.signals import (
     dataset_downloaded,
@@ -85,38 +84,36 @@ def test_a_superseded_doi_maps_to_its_replacement(clean_database):
 
 
 def test_zip_from_storage_takes_the_selected_formats(
-    clean_database, make_user, make_dataset, tmp_path, monkeypatch
+    clean_database, make_user, make_dataset, store_file
 ):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    """The ZIP comes from the dataset's files, hubfile's rows, each in the
+    folder of its format, and nothing else lying in the storage."""
     user = make_user()
     dataset = make_dataset(user)
-    base = dataset_storage_dir(user.id, dataset.id)
-    for fmt, name in [("uvl", "model.uvl"), ("splot", "model.sxfm")]:
-        os.makedirs(os.path.join(base, fmt, "sub"), exist_ok=True)
-        with open(os.path.join(base, fmt, "sub", name), "w") as f:
-            f.write("features")
+    with patch("splent_io.splent_feature_hubfile.tasks.run_task"):
+        hubfile = store_file(dataset, name="model.uvl", directory="sub")
+    with service_proxy("StorageService").writing_derived(hubfile, "splot") as path:
+        open(path, "w").write("<splot/>")
 
     zip_path = DataSetService().zip_from_storage(dataset, formats=["uvl"])
+    both = DataSetService().zip_from_storage(dataset, formats=["uvl", "splot"])
 
     with zipfile.ZipFile(zip_path) as zf:
         assert zf.namelist() == ["uvl/sub/model.uvl"]
+    with zipfile.ZipFile(both) as zf:
+        assert zf.namelist() == ["uvl/sub/model.uvl", "splot/sub/model.splx"]
     assert DataSetService().zip_from_storage(dataset, formats=["dimacs"]) is None
 
 
 def test_zip_of_all_datasets_skips_unpublished_ones(
-    clean_database, make_user, make_dataset, tmp_path, monkeypatch
+    clean_database, make_user, make_dataset, store_file, tmp_path
 ):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     user = make_user()
     published = make_dataset(user)
     local = make_dataset(user, doi=None)
-    for dataset in (published, local):
-        folder = os.path.join(dataset_storage_dir(user.id, dataset.id), "uvl")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "m.uvl"), "w") as f:
-            f.write("features")
+    with patch("splent_io.splent_feature_hubfile.tasks.run_task"):
+        for dataset in (published, local):
+            store_file(dataset)
 
     zip_path = str(tmp_path / "all.zip")
     DataSetService().zip_all_datasets_by_formats(zip_path)
@@ -125,37 +122,22 @@ def test_zip_of_all_datasets_skips_unpublished_ones(
         assert zf.namelist() == [f"dataset_{published.id}/uvl/m.uvl"]
 
 
-def test_the_zips_find_the_files_without_hubfile(
+def test_without_hubfile_a_dataset_has_no_files_to_zip(
     clean_database, make_user, make_dataset, tmp_path, monkeypatch
 ):
-    """The zips read the folders this feature lays out, so they work in a
-    product without hubfile. None in sys.modules makes importing it fail."""
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    monkeypatch.setitem(sys.modules, "splent_io.splent_feature_hubfile", None)
-    monkeypatch.setitem(sys.modules, "splent_io.splent_feature_hubfile.storage", None)
-    user = make_user()
-    dataset = make_dataset(user)
-    folder = os.path.join(
-        str(tmp_path),
-        "protected",
-        "hubfile",
-        f"user_{user.id}",
-        f"dataset_{dataset.id}",
-        "uvl",
-    )
-    os.makedirs(folder)
-    with open(os.path.join(folder, "m.uvl"), "w") as f:
-        f.write("features")
+    """hubfile keeps the files (its StorageService): a product without it has
+    none, and its ZIPs are empty instead of failing."""
+    from splent_io.splent_feature_dataset import services
 
-    one = DataSetService().zip_from_storage(dataset, formats=["uvl"])
+    monkeypatch.setattr(services, "_files", lambda: None)
+    dataset = make_dataset(make_user())
+
     every = str(tmp_path / "all.zip")
     DataSetService().zip_all_datasets_by_formats(every, formats=["uvl"])
 
-    with zipfile.ZipFile(one) as zf:
-        assert zf.namelist() == ["uvl/m.uvl"]
+    assert DataSetService().zip_from_storage(dataset, formats=["uvl"]) is None
     with zipfile.ZipFile(every) as zf:
-        assert zf.namelist() == [f"dataset_{dataset.id}/uvl/m.uvl"]
+        assert zf.namelist() == []
 
 
 def test_a_view_is_announced_once_per_visitor(

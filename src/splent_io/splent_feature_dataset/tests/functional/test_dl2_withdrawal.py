@@ -188,22 +188,16 @@ def test_every_route_of_its_doi_answers_gone(
 
 
 def test_a_withdrawn_dataset_is_served_to_nobody_but_an_administrator(
-    test_client, make_user, make_dataset, login, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, login, store_file
 ):
     from splent_framework.db import db
     from splent_io.splent_feature_auth.models import User
 
-    from splent_io.splent_feature_dataset.services import dataset_storage_dir
+    from splent_io.splent_feature_dataset.models import DataSet
 
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     dataset_id = _withdrawn(test_client, make_user, make_dataset)
     with test_client.application.app_context():
-        owner_id = User.query.first().id
-    folder = os.path.join(dataset_storage_dir(owner_id, dataset_id), "uvl")
-    os.makedirs(folder)
-    with open(os.path.join(folder, "m.uvl"), "w") as f:
-        f.write("features")
+        store_file(db.session.get(DataSet, dataset_id), content="features")
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
     login()
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
@@ -343,24 +337,19 @@ def test_nobody_else_withdraws_and_nobody_else_is_offered_to(
 
 
 def test_the_command_withdraws_and_purges(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, store_file, store
 ):
     from click.testing import CliRunner
 
     from splent_io.splent_feature_dataset import commands
     from splent_io.splent_feature_dataset.models import DataSet
-    from splent_io.splent_feature_dataset.services import dataset_storage_dir
-    from splent_io.splent_feature_dataset.storage import trash_root
 
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     runner = CliRunner()
     with test_client.application.app_context():
         dataset = make_dataset(make_user())
-        folder = os.path.join(dataset_storage_dir(dataset.user_id, dataset.id), "uvl")
-        os.makedirs(folder)
-        with open(os.path.join(folder, "m.uvl"), "w") as f:
-            f.write("features")
+        store_file(dataset, content="features")
+        folder = store / "datasets" / str(dataset.id)
+        assert folder.is_dir()
 
         refused = runner.invoke(commands.purge, [str(dataset.id), "--yes"])
         assert refused.exit_code != 0
@@ -386,7 +375,7 @@ def test_the_command_withdraws_and_purges(
         assert purged.status == "withdrawn"
         assert purged.ds_meta_data.description == ""
         assert not os.path.exists(folder)
-        assert os.listdir(trash_root())
+        assert os.listdir(store / "trash")
 
     # The tombstone is still there, with the citation.
     response = test_client.get("/doi/10.1234/test1/")
@@ -398,7 +387,7 @@ def test_the_command_withdraws_and_purges(
 
 
 def test_a_deleted_drafts_files_go_to_the_trash_once_committed(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, store_file, store
 ):
     from unittest.mock import patch
 
@@ -407,16 +396,12 @@ def test_a_deleted_drafts_files_go_to_the_trash_once_committed(
     from splent_io.splent_feature_dataset.services import (
         DatasetMetadataUpdateError,
         DataSetService,
-        dataset_storage_dir,
     )
-    from splent_io.splent_feature_dataset.storage import trash_root
 
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     with test_client.application.app_context():
         draft = make_dataset(make_user(), doi=None)
-        folder = dataset_storage_dir(draft.user_id, draft.id)
-        os.makedirs(os.path.join(folder, "uvl"))
+        store_file(draft)
+        folder = store / "datasets" / str(draft.id)
 
         # A deletion whose commit fails keeps the files.
         with patch.object(db.session, "commit", side_effect=RuntimeError("down")):
@@ -427,7 +412,7 @@ def test_a_deleted_drafts_files_go_to_the_trash_once_committed(
         DataSetService().delete_dataset(draft)
 
         assert not os.path.exists(folder)
-        [trashed] = os.listdir(trash_root())
+        [trashed] = os.listdir(store / "trash")
         assert trashed.endswith(f"_dataset_{draft.id}")
 
 

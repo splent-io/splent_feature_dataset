@@ -57,7 +57,7 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 
 [tool.splent.contract.requires]
 features = ["apikeys", "auth>=1.23.0"]
-features_optional = ["orcid", "profile", "public", "signup"]
+features_optional = ["hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
 env_vars = ["DATASET_CATALOG_URL", "DATASET_IMPORT_ALLOWED_HOSTS", "DATASET_IMPORT_MAX_BYTES", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["user-deleting"]
 

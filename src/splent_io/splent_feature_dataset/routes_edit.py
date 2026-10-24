@@ -2,15 +2,14 @@
 edit metadata, replace a draft's UVL, publish a new version, publish to
 Zenodo (sync, retry), delete, and the TinyMCE runtime the forms load.
 
-The UVL files go through featuremodel and hubfile, publication through
-zenodo: features stacked on top of this one, reached through the service
-locator (see services._optional), never imported.
+The files go through hubfile (its uploads and its storage), publication
+through zenodo: features stacked on top of this one, reached through the
+service locator (see services._optional), never imported.
 """
 
 import ipaddress
 import logging
 import os
-import shutil
 import socket
 import time
 import uuid
@@ -31,6 +30,7 @@ from flask import (
 )
 from flask_login import current_user
 from splent_framework.blueprints.base_blueprint import is_build_only
+from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
@@ -45,6 +45,7 @@ from splent_io.splent_feature_dataset.config import (
     DEFAULT_IMPORT_MAX_BYTES,
     import_hosts,
 )
+from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
@@ -52,7 +53,6 @@ from splent_io.splent_feature_dataset.services import (
     CONFIRM_NAMED_FIELD,
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
-    LocalDatasetService,
     _optional,
     _required,
 )
@@ -62,20 +62,11 @@ from splent_io.splent_feature_dataset.signals import dataset_published, dataset_
 logger = logging.getLogger(__name__)
 
 dataset_service = service_proxy("DataSetService")
-author_service = service_proxy("AuthorService")
-dsmetadata_service = service_proxy("DSMetaDataService")
 access = DatasetAccessPolicy()
 
 # The field the publish step's confirmation sends (DS-4): publishing mints a
 # DOI nobody can take back, so the request has to say it means it.
 CONFIRM_PUBLISH_FIELD = "confirm"
-
-
-def _clear_temp():
-    """Empty the user's upload staging folder (hubfile's), when installed."""
-    hubfile_service = _optional("HubfileService")
-    if hubfile_service is not None:
-        hubfile_service.clear_temp()
 
 
 def _announce_update(dataset):
@@ -163,7 +154,10 @@ def _fetch_remote_uvl(url: str, max_bytes: int) -> bytes:
     return b"".join(chunks)
 
 
-def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
+def _import_remote_uvl(import_url: str, user) -> tuple[str, dict]:
+    """Fetch the model at ``import_url`` and stage it in an upload of its
+    own (hubfile's uploads), checked as every file that comes in is.
+    Answers the upload and the file as the upload zone shows it."""
     normalized_url = (import_url or "").strip()
     if not normalized_url:
         raise DatasetMetadataValidationError("Missing import URL.")
@@ -206,21 +200,22 @@ def _import_remote_uvl_to_temp(import_url: str, user) -> dict:
             "The imported UVL file must be UTF-8 encoded."
         ) from exc
 
-    temp_root = user.temp_folder()
-    shutil.rmtree(temp_root, ignore_errors=True)
-    os.makedirs(temp_root, exist_ok=True)
+    uploads = _required("UploadSessionService")
+    part = uuid.uuid4().hex
+    try:
+        upload = uploads.open(user)
+        staged = uploads.stage_bytes(
+            upload, part, safe_name, decoded_content.encode("utf-8")
+        )
+        db.session.commit()
+    except uploads.UploadError as exc:
+        db.session.rollback()
+        raise DatasetMetadataValidationError(str(exc)) from exc
 
-    import_uuid = str(uuid.uuid4())
-    server_filename = f"{import_uuid}_{safe_name}"
-    temp_path = os.path.join(temp_root, server_filename)
-    with open(temp_path, "w", encoding="utf-8", newline="\n") as imported_file:
-        imported_file.write(decoded_content)
-
-    return {
+    return upload.id, {
         "name": safe_name,
-        "serverFilename": server_filename,
-        "size": os.path.getsize(temp_path),
-        "uuid": import_uuid,
+        "part": part,
+        "size": sum(file.size for file in staged),
         "sourceUrl": normalized_url,
     }
 
@@ -235,24 +230,26 @@ def create_dataset():
         # publishing mints a DOI nobody can take back, so it is a step of
         # its own, with its confirmation (sync_dataset). Before publication
         # the type only says whether the draft names its authors.
+        #
+        # The draft, its authors and the files of the upload the form names
+        # are made in one transaction, or none of them is (creation.py).
         dataset_type = request.form.get("dataset_type", "draft")
         if dataset_type not in {"draft", "zenodo", "zenodo_anonymous"}:
             return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
         try:
-            local_service = LocalDatasetService(
-                dsmetadata_service,
-                dataset_service,
-                author_service,
-                _required("FeatureModelService"),
-                logger,
+            draft = DatasetDraft.from_form(request.form)
+            dataset = CreateDataset().from_upload(
+                current_user,
+                draft,
+                request.form.get("upload_id"),
+                request.form.getlist("upload_parts[]"),
             )
-            dataset, _ds_meta, _created_fms = local_service.create_local_dataset(
-                request.form, current_user
-            )
+        except DatasetMetadataValidationError as exc:
+            return jsonify({"error": str(exc)}), 400
         except Exception as exc:
+            logger.exception("[CREATE DATASET] Unexpected error creating a dataset")
             return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
 
-        shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
         return (
             jsonify(
                 {
@@ -266,7 +263,8 @@ def create_dataset():
             200,
         )
 
-    _clear_temp()
+    # Nothing is emptied here: the zone draws an upload of its own, and one
+    # left behind expires (hubfile's uploads-cleanup).
     return render_template(
         "dataset/create_and_edit_dataset.html", form=form, preloaded_temp_files=[]
     )
@@ -279,16 +277,14 @@ def import_dataset():
     form = DataSetForm()
     import_url = (request.args.get("import") or "").strip()
     preloaded_temp_files = []
+    upload_id = None
     import_error = None
     status_code = 200
 
     if import_url:
-        shutil.rmtree(current_user.temp_folder(), ignore_errors=True)
-        os.makedirs(current_user.temp_folder(), exist_ok=True)
         try:
-            preloaded_temp_files.append(
-                _import_remote_uvl_to_temp(import_url, current_user)
-            )
+            upload_id, imported = _import_remote_uvl(import_url, current_user)
+            preloaded_temp_files.append(imported)
         except DatasetMetadataValidationError as exc:
             logger.warning(
                 "[DATASET IMPORT] Validation error importing %s: %s", import_url, exc
@@ -301,14 +297,13 @@ def import_dataset():
             )
             import_error = f"Unexpected error importing dataset: {exc}"
             status_code = 400
-    else:
-        _clear_temp()
 
     return (
         render_template(
             "dataset/create_and_edit_dataset.html",
             form=form,
             preloaded_temp_files=preloaded_temp_files,
+            upload_id=upload_id,
             import_error=import_error,
         ),
         status_code,

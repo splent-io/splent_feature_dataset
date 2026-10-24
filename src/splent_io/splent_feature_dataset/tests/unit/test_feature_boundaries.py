@@ -68,18 +68,17 @@ def test_the_code_names_no_feature_it_does_not_require():
 
 def test_the_feature_works_without_hubfile(tmp_path):
     """None in sys.modules makes every import of hubfile fail, as in a
-    product without it. Every module still imports, and the storage paths
-    are the ones hubfile wrote to."""
+    product without it. Every module still imports, and a dataset has no
+    storage to keep files in: hubfile owns it (its StorageService)."""
     code = (
         "import sys\n"
         "sys.modules['splent_io.splent_feature_hubfile'] = None\n"
         "import splent_io.splent_feature_dataset\n"
         "from splent_io.splent_feature_dataset import (\n"
-        "    hooks, models, routes, routes_api, routes_edit, seeders, services,\n"
-        "    storage,\n"
+        "    creation, hooks, models, routes, routes_api, routes_edit, seeders,\n"
+        "    services,\n"
         ")\n"
-        "print(storage.storage_root())\n"
-        "print(services.dataset_storage_dir(7, 9))\n"
+        "print(services._files())\n"
     )
     env = {**os.environ, "PROTECTED_UPLOADS_DIR": str(tmp_path)}
 
@@ -92,7 +91,4 @@ def test_the_feature_works_without_hubfile(tmp_path):
     )
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split() == [
-        os.path.join(str(tmp_path), "hubfile"),
-        os.path.join(str(tmp_path), "hubfile", "user_7", "dataset_9"),
-    ]
+    assert result.stdout.split() == ["None"]

@@ -4,7 +4,6 @@ summary and what the feature adds to the layout and the home."""
 
 import io
 import json
-import os
 import re
 
 import pytest
@@ -15,8 +14,7 @@ from splent_framework.hooks.template_hooks import (
     register_template_hook,
 )
 
-from splent_io.splent_feature_dataset.models import DOIMapping
-from splent_io.splent_feature_dataset.services import dataset_storage_dir
+from splent_io.splent_feature_dataset.models import DataSet, DOIMapping
 
 
 def _setup(test_client, make_user, make_dataset, **kwargs):
@@ -312,32 +310,28 @@ def test_qr_needs_a_doi(test_client, make_user, make_dataset):
 
 
 def test_download_of_a_dataset_without_files_is_404(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, storage
 ):
     # An empty storage: the product's own uploads may hold files for this id.
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     _, dataset_id = _setup(test_client, make_user, make_dataset)
 
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
 
 
 def test_download_zips_the_stored_files(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, store_file, store
 ):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    user_id, dataset_id = _setup(test_client, make_user, make_dataset)
-    folder = os.path.join(dataset_storage_dir(user_id, dataset_id), "uvl")
-    os.makedirs(folder)
-    with open(os.path.join(folder, "m.uvl"), "w") as f:
-        f.write("features")
+    _, dataset_id = _setup(test_client, make_user, make_dataset)
+    with test_client.application.app_context():
+        store_file(db.session.get(DataSet, dataset_id), content="features")
 
     response = test_client.get(f"/datasets/download/{dataset_id}?formats=uvl")
 
     assert response.status_code == 200
     assert response.mimetype == "application/zip"
     assert "download_cookie=" in response.headers["Set-Cookie"]
+    # The ZIP was a temporary of the storage, and it is gone once opened.
+    assert not (store / "tmp").exists() or not list((store / "tmp").iterdir())
 
 
 def test_download_rejects_unknown_formats(test_client, make_user, make_dataset):
@@ -621,15 +615,11 @@ def test_the_home_download_menu_needs_no_menu_script(
 
 
 def test_the_home_download_form_downloads_the_ticked_formats(
-    test_client, make_user, make_dataset, tmp_path, monkeypatch
+    test_client, make_user, make_dataset, store_file
 ):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
     user_id, dataset_id = _setup(test_client, make_user, make_dataset)
-    folder = os.path.join(dataset_storage_dir(user_id, dataset_id), "uvl")
-    os.makedirs(folder)
-    with open(os.path.join(folder, "m.uvl"), "w") as f:
-        f.write("features")
+    with test_client.application.app_context():
+        store_file(db.session.get(DataSet, dataset_id), content="features")
 
     html = _home_section(test_client)
     action = re.search(r'<form[^>]*action="([^"]+)"', html).group(1)

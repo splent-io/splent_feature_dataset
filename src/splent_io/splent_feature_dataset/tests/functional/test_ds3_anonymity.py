@@ -136,20 +136,9 @@ def test_a_named_dataset_still_names_its_authors(test_client, make_user, make_da
 # ── The anonymity is recorded when the dataset is created ────────────────────
 
 
-def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user):
-    from unittest.mock import MagicMock
+def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user, stage):
+    from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
 
-    from splent_io.splent_feature_dataset.services import (
-        AuthorService,
-        DataSetService,
-        DSMetaDataService,
-        LocalDatasetService,
-    )
-
-    ingest = MagicMock()
-    ingest.prepare_uvls.return_value = ("/nowhere", [])
-    feature_models = MagicMock()
-    feature_models.create_from_uvl_files.return_value = []
     form = MultiDict(
         [
             ("title", "Under review"),
@@ -161,31 +150,19 @@ def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user)
 
     with test_client.application.app_context():
         user = make_user()
-        service = LocalDatasetService(
-            DSMetaDataService(),
-            DataSetService(),
-            AuthorService(),
-            feature_models,
-            MagicMock(),
+        upload_id, parts = stage(user)
+        dataset = CreateDataset().from_upload(
+            user, DatasetDraft.from_form(form), upload_id, parts
         )
-        from unittest.mock import patch
-
-        with patch(
-            "splent_io.splent_feature_dataset.services._required",
-            return_value=ingest,
-        ):
-            dataset, meta, _ = service.create_local_dataset(
-                form, user, temp_root="/nowhere"
-            )
+        meta = dataset.ds_meta_data
 
         assert meta.dataset_anonymous is True
         assert dataset.visibility == "anonymous"
         assert dataset.public_authors() == []
-        # Who wrote it is kept, apart from every output (DS-3).
+        # Who wrote it is kept, apart from every output (DS-3), checked as
+        # every author is.
         assert meta.authors == []
-        assert meta.private_authors == [
-            {"name": ADA, "affiliation": None, "orcid": None}
-        ]
+        assert meta.private_authors == [{"name": ADA, "affiliation": "", "orcid": ""}]
 
 
 # ── Becoming a named dataset ─────────────────────────────────────────────────

@@ -10,13 +10,15 @@ The F0 patch, done here: only the hosts in DATASET_IMPORT_ALLOWED_HOSTS
 resolves to a private, loopback or link-local address, no redirects, and at
 most DATASET_IMPORT_MAX_BYTES.
 
-The import still fetches on a GET, which empties the upload staging too.
-Taking it to a POST with CSRF, behind the framework's safe fetch (FW-2), in
-the uvl feature, is the rewrite of F5: strict xfail.
+The model it fetches is staged in an upload of its own (hubfile's), checked
+as every file that comes in is, and nothing is emptied. The import still
+fetches on a GET. Taking it to a POST with CSRF, behind the framework's
+safe fetch (FW-2), in the uvl feature, is the rewrite of F5: strict xfail.
 """
 
 import io
 import urllib.error
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,6 +28,7 @@ from splent_io.splent_feature_dataset.services import DatasetMetadataValidationE
 
 F5 = "UV-1 (F5): the import still fetches on a GET"
 RAW = "https://raw.githubusercontent.com/acme/models/main/model.uvl"
+VALID_UVL = "features\n    Pizza\n        optional\n            Cheese\n"
 
 
 def _resolving_to(*addresses):
@@ -37,10 +40,10 @@ def _resolving_to(*addresses):
 
 
 @pytest.fixture
-def user(tmp_path):
-    user = MagicMock()
-    user.temp_folder.return_value = str(tmp_path / "temp")
-    return user
+def user(test_client, make_user, storage):
+    """An account, by its id: the import stages in an upload of its own."""
+    with test_client.application.app_context():
+        return SimpleNamespace(id=make_user().id)
 
 
 @pytest.mark.parametrize(
@@ -59,7 +62,7 @@ def test_a_host_off_the_allowlist_is_refused_before_any_fetch(test_client, user,
         patch.object(routes_edit, "_fetch_remote_uvl") as fetch,
         pytest.raises(DatasetMetadataValidationError),
     ):
-        routes_edit._import_remote_uvl_to_temp(url, user)
+        routes_edit._import_remote_uvl(url, user)
 
     fetch.assert_not_called()
 
@@ -77,7 +80,7 @@ def test_an_allowed_host_that_resolves_to_a_private_address_is_refused(
         patch.object(routes_edit, "_fetch_remote_uvl") as fetch,
         pytest.raises(DatasetMetadataValidationError, match="not public"),
     ):
-        routes_edit._import_remote_uvl_to_temp(RAW, user)
+        routes_edit._import_remote_uvl(RAW, user)
 
     fetch.assert_not_called()
 
@@ -87,12 +90,13 @@ def test_an_allowed_public_host_is_imported(test_client, user):
         test_client.application.app_context(),
         _resolving_to("185.199.108.133"),
         patch.object(
-            routes_edit, "_fetch_remote_uvl", return_value=b"features\n    Root"
+            routes_edit, "_fetch_remote_uvl", return_value=VALID_UVL.encode()
         ) as fetch,
     ):
-        imported = routes_edit._import_remote_uvl_to_temp(RAW, user)
+        upload_id, imported = routes_edit._import_remote_uvl(RAW, user)
 
     assert imported["name"] == "model.uvl"
+    assert len(upload_id) == 32 and imported["part"]
     fetch.assert_called_once()
     assert (
         fetch.call_args.args[1]
@@ -109,11 +113,11 @@ def test_the_allowlist_is_a_setting(test_client, user, monkeypatch):
     with (
         test_client.application.app_context(),
         _resolving_to("93.184.216.34"),
-        patch.object(routes_edit, "_fetch_remote_uvl", return_value=b"features"),
+        patch.object(routes_edit, "_fetch_remote_uvl", return_value=VALID_UVL.encode()),
     ):
-        routes_edit._import_remote_uvl_to_temp("https://models.example.org/m.uvl", user)
+        routes_edit._import_remote_uvl("https://models.example.org/m.uvl", user)
         with pytest.raises(DatasetMetadataValidationError):
-            routes_edit._import_remote_uvl_to_temp(RAW, user)
+            routes_edit._import_remote_uvl(RAW, user)
 
 
 class _Body(io.BytesIO):
@@ -161,7 +165,7 @@ def test_an_http_error_reads_as_a_message(test_client, user):
         patch.object(routes_edit, "_fetch_remote_uvl", side_effect=error),
         pytest.raises(DatasetMetadataValidationError, match="HTTP 404"),
     ):
-        routes_edit._import_remote_uvl_to_temp(RAW, user)
+        routes_edit._import_remote_uvl(RAW, user)
 
 
 # ── F5 ────────────────────────────────────────────────────────────────────────
@@ -175,14 +179,9 @@ def test_a_get_of_the_import_page_fetches_nothing(test_client, make_user, login)
         make_user()
     login()
 
-    staged = {
-        "name": "model.uvl",
-        "serverFilename": "1234_model.uvl",
-        "size": 8,
-        "uuid": "1234",
-    }
+    staged = {"name": "model.uvl", "part": "1234", "size": 8}
     with patch.object(
-        routes_edit, "_import_remote_uvl_to_temp", return_value=staged
+        routes_edit, "_import_remote_uvl", return_value=("a" * 32, staged)
     ) as fetch:
         test_client.get(f"/dataset/import?import={RAW}")
 

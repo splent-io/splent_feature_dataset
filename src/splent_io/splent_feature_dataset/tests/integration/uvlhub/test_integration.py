@@ -235,18 +235,17 @@ def test_import_dataset_route_renders_create_form_with_preloaded_file(
     template_hooks._hooks["dataset.form.upload"] = []
     template_hooks.register_template_hook(
         "dataset.form.upload",
-        lambda preloaded: "".join(f"<i>{item['name']}</i>" for item in preloaded),
+        lambda preloaded, upload_id=None: "".join(
+            f"<i>{item['name']}</i><b>{upload_id}</b>" for item in preloaded
+        ),
     )
     _login(test_client)
-    imported_file = {
-        "name": "editor_model.uvl",
-        "serverFilename": "1234_editor_model.uvl",
-        "size": 21,
-        "uuid": "1234",
-    }
+    imported_file = {"name": "editor_model.uvl", "part": "1234", "size": 21}
 
     with patch.object(
-        dataset_routes_edit, "_import_remote_uvl_to_temp", return_value=imported_file
+        dataset_routes_edit,
+        "_import_remote_uvl",
+        return_value=("e" * 32, imported_file),
     ) as mock_import:
         response = test_client.get(
             "/dataset/import/?import=https://www.uvlhub.io/doi/10.5281/zenodo.1/files/raw/editor_model.uvl"
@@ -255,6 +254,8 @@ def test_import_dataset_route_renders_create_form_with_preloaded_file(
     assert response.status_code == 200
     assert b"window.initialDropzoneFiles" not in response.data
     assert b"<i>editor_model.uvl</i>" in response.data
+    # The upload it is staged in, which the form sends with it.
+    assert f"<b>{'e' * 32}</b>".encode() in response.data
     mock_import.assert_called_once()
     test_client.get("/logout", follow_redirects=True)
 
@@ -264,7 +265,7 @@ def test_import_dataset_route_returns_400_when_remote_import_fails(test_client):
 
     with patch.object(
         dataset_routes_edit,
-        "_import_remote_uvl_to_temp",
+        "_import_remote_uvl",
         side_effect=DatasetMetadataValidationError(
             "The imported resource must be a .uvl file."
         ),

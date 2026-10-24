@@ -4,10 +4,24 @@ import { findDuplicateAuthor } from './authors.js';
 import { formConfig } from './config.js';
 import { hideError, showError } from './errors.js';
 
+// The upload provider (hubfile's zone), through the contract.
+function uploadProvider() {
+    const registry = window.SPLENT && window.SPLENT.dataset ? window.SPLENT.dataset.uploads : null;
+    return registry ? registry.provider() : null;
+}
+
 // The form's fields as the upload and the edit routes read them. The files
-// are not among them: the upload provider has staged them on the server.
-function buildFormData() {
+// are not among them: the upload provider has staged them on the server,
+// and the form names the ones the dataset takes, its manifest.
+function buildFormData(isEdit) {
     const formData = new FormData();
+
+    const provider = uploadProvider();
+    if (!isEdit && provider && typeof provider.manifest === 'function') {
+        const manifest = provider.manifest();
+        formData.append("upload_id", manifest.upload_id || '');
+        (manifest.parts || []).forEach(part => formData.append("upload_parts[]", part));
+    }
 
     // Dataset type
     const datasetType = document.querySelector('input[name="dataset_type"]:checked')?.value || 'draft';
@@ -80,7 +94,7 @@ export function initializeSubmit() {
         try {
             const response = await fetch(config.submitUrl, {
                 method: "POST",
-                body: buildFormData(),
+                body: buildFormData(config.isEdit),
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
             });
 

@@ -13,7 +13,6 @@ reaches a script a browser would run, an event handler or a javascript:
 address, and the ordinary formatting is still there.
 """
 
-import os
 import re
 from html.parser import HTMLParser
 
@@ -305,27 +304,13 @@ def test_a_description_loses_its_scripts_and_their_text():
     assert '<img src="/static/photo.png" alt="A photo">' in cleaned
 
 
-@pytest.fixture
-def storage(tmp_path, monkeypatch):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    monkeypatch.setenv("UPLOADS_DIR", str(tmp_path / "uploads"))
-    return tmp_path
-
-
-def _stage_uvl(test_client, email="ada@example.com"):
-    """Put a UVL file where the upload form leaves the ones it receives."""
+def _upload(test_client, stage, **fields):
+    """Send the upload form, with a model staged the way the zone stages it."""
     from splent_io.splent_feature_auth.models import User
 
     with test_client.application.app_context():
-        folder = User.query.filter_by(email=email).one().temp_folder()
-    os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(folder, "model.uvl"), "w") as uvl:
-        uvl.write("features\n    Root\n")
-
-
-def _upload(test_client, **fields):
-    _stage_uvl(test_client)
+        user = User.query.filter_by(email="ada@example.com").one()
+        upload_id, parts = stage(user)
     data = {
         "dataset_type": "draft",
         "title": "Uploaded dataset",
@@ -335,6 +320,8 @@ def _upload(test_client, **fields):
         "authors[0][name]": "Ada Lovelace",
         "authors[0][affiliation]": "Analytical Engine",
         "authors[0][orcid]": "",
+        "upload_id": upload_id,
+        "upload_parts[]": parts,
     }
     data.update(fields)
     return test_client.post("/datasets/upload", data=data)
@@ -347,13 +334,13 @@ def _stored(test_client, title):
 
 
 def test_the_upload_cleans_the_description_it_stores(
-    test_client, make_user, login, storage
+    test_client, make_user, login, stage
 ):
     with test_client.application.app_context():
         make_user()
     login()
 
-    response = _upload(test_client, description=DESCRIPTION)
+    response = _upload(test_client, stage, description=DESCRIPTION)
 
     assert response.status_code == 200, response.get_data(as_text=True)
     description, _ = _stored(test_client, "Uploaded dataset")
@@ -364,25 +351,25 @@ def test_the_upload_cleans_the_description_it_stores(
 
 
 def test_the_upload_refuses_a_javascript_publication_doi(
-    test_client, make_user, login, storage
+    test_client, make_user, login, stage
 ):
     with test_client.application.app_context():
         make_user()
     login()
 
-    response = _upload(test_client, publication_doi="javascript:alert(1)")
+    response = _upload(test_client, stage, publication_doi="javascript:alert(1)")
 
     assert response.status_code == 400
     assert "The publication DOI must be a DOI" in response.get_json()["error"]
     assert _stored(test_client, "Uploaded dataset") is None
 
 
-def test_the_upload_keeps_a_bare_doi(test_client, make_user, login, storage):
+def test_the_upload_keeps_a_bare_doi(test_client, make_user, login, stage):
     with test_client.application.app_context():
         make_user()
     login()
 
-    response = _upload(test_client, publication_doi=" 10.1000/xyz ")
+    response = _upload(test_client, stage, publication_doi=" 10.1000/xyz ")
 
     assert response.status_code == 200, response.get_data(as_text=True)
     assert _stored(test_client, "Uploaded dataset")[1] == "10.1000/xyz"

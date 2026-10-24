@@ -1698,11 +1698,8 @@ def api_file_raw(file_id):
     if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
-    file_path = file.get_full_path()
-
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
-            content = f.read()
+        content = _required("StorageService").read_text(file)
         return content, 200, {"Content-Type": "text/plain; charset=utf-8"}
     except Exception as e:
         return jsonify({"error": str(e)}), 500

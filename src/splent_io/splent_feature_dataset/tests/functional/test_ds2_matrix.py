@@ -11,12 +11,10 @@ page that needs an account sends a visitor to sign in.
 """
 
 import importlib
-import os
 from unittest.mock import patch
 
 import pytest
 
-from splent_io.splent_feature_dataset.services import dataset_storage_dir
 
 STATES = ("published", "draft", "withdrawn")
 CALLERS = ("visitor", "stranger", "owner", "admin")
@@ -56,16 +54,14 @@ def _writable(state, caller):
 
 
 @pytest.fixture
-def world(test_client, make_user, make_dataset, tmp_path, monkeypatch):
+def world(test_client, make_user, make_dataset, store_file):
     """The three datasets, one file each, and the four callers' tokens."""
     from splent_framework.db import db
+    from splent_framework.services.service_locator import service_proxy
     from splent_io.splent_feature_apikeys.services import ApiTokenService
 
     from splent_io.splent_feature_dataset.services import DataSetService
 
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    HubfileService = _feature("hubfile.services").HubfileService
     with test_client.application.app_context():
         users = {caller: make_user(email) for caller, email in EMAILS.items()}
         users["admin"].role = "admin"
@@ -77,15 +73,16 @@ def world(test_client, make_user, make_dataset, tmp_path, monkeypatch):
             "withdrawn": make_dataset(owner, doi="10.1234/gone", title="Gone"),
         }
         files = {}
+        storage = service_proxy("StorageService")
         with patch("splent_io.splent_feature_hubfile.tasks.run_task"):
             for state, dataset in datasets.items():
-                folder = os.path.join(dataset_storage_dir(owner.id, dataset.id), "uvl")
-                os.makedirs(folder)
-                path = os.path.join(folder, "m.uvl")
-                with open(path, "w") as f:
-                    f.write("features\n    Root")
-                files[state] = HubfileService().create_from_file(dataset.id, path).id
-            db.session.commit()
+                hubfile = store_file(dataset)
+                files[state] = hubfile.id
+                # flamapy's exports, as its task leaves them.
+                for fmt in ("glencoe", "dimacs", "splot"):
+                    with storage.writing_derived(hubfile, fmt) as path:
+                        with open(path, "w") as f:
+                            f.write("p cnf 1 0")
         DataSetService().withdraw(datasets["withdrawn"], "Taken down")
         tokens = {
             caller: ApiTokenService().mint(user, "test", ["read_dataset"], 30)[1]
@@ -95,7 +92,6 @@ def world(test_client, make_user, make_dataset, tmp_path, monkeypatch):
             "datasets": {state: d.id for state, d in datasets.items()},
             "files": files,
             "tokens": tokens,
-            "derived": str(tmp_path / "m.cnf"),
         }
 
 
@@ -146,12 +142,8 @@ def test_every_web_route_answers_as_the_policy_says(
 ):
     if caller != "visitor":
         login(EMAILS[caller])
-    with open(world["derived"], "w") as f:
-        f.write("p cnf 1 0")
-    flamapy = _feature("flamapy.services").FlamapyService
     factlabel = _feature("factlabel.services").FactlabelService
     with (
-        patch.object(flamapy, "transformed_file_path", return_value=world["derived"]),
         patch.object(factlabel, "parse_factlabel", return_value={"name": "m.uvl"}),
         patch.object(factlabel, "record_view"),
     ):

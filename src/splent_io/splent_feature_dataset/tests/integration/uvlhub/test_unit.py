@@ -17,7 +17,10 @@ from splent_io.splent_feature_dataset.services import (
 )
 from splent_io.splent_feature_dataset import routes_api as dataset_routes_api
 from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
+from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
+    create_app,
+    upper,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -163,87 +166,63 @@ def test_resolve_download_formats_rejects_empty_selection():
         DataSetService().resolve_download_formats(["   "])
 
 
-def test_zip_from_storage_filters_files_by_selected_formats(tmp_path, monkeypatch):
+def test_zip_from_storage_asks_the_storage_for_the_selected_formats(tmp_path):
+    """The ZIP is the storage's archive of the dataset (hubfile's, by key),
+    with the formats asked for in their canonical order."""
     service = DataSetService()
-    dataset = MagicMock()
-    dataset.user_id = 42
-    dataset.id = 99
+    dataset = MagicMock(id=99)
+    storage = MagicMock()
+    storage.archive_formats.return_value = ["uvl", "glencoe", "dimacs", "splot"]
+    storage.temporary_file.return_value = str(tmp_path / "dataset_99.zip")
+    asked = []
 
-    base = tmp_path / "protected" / "hubfile" / "user_42" / "dataset_99"
-    (base / "uvl").mkdir(parents=True)
-    (base / "glencoe").mkdir(parents=True)
-    (base / "dimacs").mkdir(parents=True)
-    (base / "uvl" / "model.uvl").write_text("uvl", encoding="utf-8")
-    (base / "glencoe" / "model.json").write_text("json", encoding="utf-8")
-    (base / "dimacs" / "model.cnf").write_text("cnf", encoding="utf-8")
+    def write_archive(archive, archived, formats, prefix=""):
+        asked.append((archived, formats))
+        archive.writestr("uvl/model.uvl", "uvl")
+        return 1
 
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    storage.write_archive.side_effect = write_archive
+    with patch(
+        "splent_io.splent_feature_dataset.services._files", return_value=storage
+    ):
+        zip_path = service.zip_from_storage(dataset, formats=["dimacs", "uvl"])
+        with pytest.raises(ValueError, match="Invalid format"):
+            service.zip_from_storage(dataset, formats=["pdf"])
 
-    zip_path = service.zip_from_storage(dataset, formats=["uvl", "dimacs"])
-
+    assert asked == [(dataset, ["uvl", "dimacs"])]
     with zipfile.ZipFile(zip_path, "r") as zipf:
-        names = set(zipf.namelist())
-    assert "uvl/model.uvl" in names
-    assert "dimacs/model.cnf" in names
-    assert "glencoe/model.json" not in names
+        assert zipf.namelist() == ["uvl/model.uvl"]
 
 
-def test_zip_all_datasets_by_formats_only_includes_selected_format(
-    tmp_path, monkeypatch
+def test_import_remote_uvl_stages_the_file_in_an_upload(
+    test_client, tmp_path, monkeypatch
 ):
-    service = DataSetService()
-    monkeypatch.chdir(tmp_path)
-    # The port reads the storage root from WORKING_DIR, not from the cwd.
+    from splent_io.splent_feature_auth.models import User
+
     monkeypatch.setenv("WORKING_DIR", str(tmp_path))
     monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-
-    ds10 = tmp_path / "protected" / "hubfile" / "user_1" / "dataset_10"
-    ds10.joinpath("uvl").mkdir(parents=True)
-    ds10.joinpath("glencoe").mkdir(parents=True)
-    ds10.joinpath("uvl", "a.uvl").write_text("a", encoding="utf-8")
-    ds10.joinpath("glencoe", "a.json").write_text("a", encoding="utf-8")
-
-    ds11 = tmp_path / "protected" / "hubfile" / "user_1" / "dataset_11"
-    ds11.joinpath("glencoe").mkdir(parents=True)
-    ds11.joinpath("glencoe", "b.json").write_text("b", encoding="utf-8")
-
-    service.is_public = MagicMock(side_effect=lambda dataset_id: dataset_id == 10)
-
-    zip_path = tmp_path / "bulk.zip"
-    service.zip_all_datasets_by_formats(str(zip_path), formats=["glencoe"])
-
-    with zipfile.ZipFile(zip_path, "r") as zipf:
-        names = set(zipf.namelist())
-    assert "dataset_10/glencoe/a.json" in names
-    assert "dataset_10/uvl/a.uvl" not in names
-    assert not any(name.startswith("dataset_11/") for name in names)
-
-
-def test_import_remote_uvl_to_temp_downloads_file(tmp_path):
-    user = MagicMock()
-    user.temp_folder.return_value = str(tmp_path / "temp")
     public = [(None, None, None, "", ("185.199.108.133", 443))]
+    model = b"features\n    Editor\n        optional\n            Plugins\n"
 
     with (
         create_app().app_context(),
         patch.object(dataset_routes_edit.socket, "getaddrinfo", return_value=public),
-        patch.object(
-            dataset_routes_edit,
-            "_fetch_remote_uvl",
-            return_value=b"features\n    Root",
-        ),
+        patch.object(dataset_routes_edit, "_fetch_remote_uvl", return_value=model),
     ):
-        imported_file = dataset_routes_edit._import_remote_uvl_to_temp(
+        user = User.query.filter_by(email="test@example.com").one()
+        upload_id, imported_file = dataset_routes_edit._import_remote_uvl(
             "https://raw.githubusercontent.com/acme/models/main/editor_model.uvl",
             user,
         )
+        upload = upper("hubfile.uploads").UploadSessionService().owned(user, upload_id)
+        [staged] = upload.files
 
     assert imported_file["name"] == "editor_model.uvl"
-    assert imported_file["serverFilename"].endswith("_editor_model.uvl")
-    saved_path = tmp_path / "temp" / imported_file["serverFilename"]
-    assert saved_path.exists()
-    assert saved_path.read_text(encoding="utf-8") == "features\n    Root"
+    assert imported_file["part"] == staged.part
+    assert staged.name == "editor_model.uvl"
+    assert (
+        tmp_path / "protected" / "hubfile" / staged.storage_key
+    ).read_bytes() == model
 
 
 # --- Optional author data on the API upload ------------------------------

@@ -89,9 +89,15 @@ def download_dataset(dataset_id):
 
     user_cookie = ds_download_record_service.create_cookie(dataset)
 
-    resp = make_response(
-        send_file(zip_path, as_attachment=True, mimetype="application/zip")
-    )
+    # A temporary of the storage. send_file opens it right away, so its
+    # folder goes now and the download is not cut short; one a crash leaves
+    # behind expires with the other temporaries.
+    try:
+        resp = make_response(
+            send_file(zip_path, as_attachment=True, mimetype="application/zip")
+        )
+    finally:
+        shutil.rmtree(os.path.dirname(zip_path), ignore_errors=True)
     resp.set_cookie("download_cookie", user_cookie)
     return resp
 

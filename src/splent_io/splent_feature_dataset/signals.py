@@ -59,11 +59,7 @@ def forget_the_account(sender, user, session, **kwargs):
         DSMetaData,
         DSViewRecord,
     )
-    from splent_io.splent_feature_dataset.services import (
-        _optional,
-        dataset_storage_dir,
-    )
-    from splent_io.splent_feature_dataset.storage import discard_after_commit
+    from splent_io.splent_feature_dataset.services import _files, _optional
 
     drafts = [
         dataset
@@ -81,8 +77,10 @@ def forget_the_account(sender, user, session, **kwargs):
         for model in (DSViewRecord, DSDownloadRecord):
             for record in session.query(model).filter(model.dataset_id.in_(draft_ids)):
                 session.delete(record)
+        files = _files()
         for draft in drafts:
-            discard_after_commit(session, dataset_storage_dir(draft.user_id, draft.id))
+            if files is not None:
+                files.discard_dataset(draft, session)
             meta = draft.ds_meta_data
             session.delete(draft)
             if meta is not None:
