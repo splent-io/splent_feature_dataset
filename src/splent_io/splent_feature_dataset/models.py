@@ -138,8 +138,13 @@ class DataSet(db.Model):
         "DSMetaData", backref=db.backref("dataset", uselist=False)
     )
     # auth's User does not know datasets, so the relationship (data_sets on
-    # User, user on DataSet) is declared from this side.
-    user = db.relationship("User", backref=db.backref("data_sets", lazy=True))
+    # User, user on DataSet) is declared from this side. Deleting an account
+    # never empties user_id: the drafts go first (signals.py), and the
+    # database refuses to delete an account that still has published
+    # datasets, naming the table, so the accounts screen can say why.
+    user = db.relationship(
+        "User", backref=db.backref("data_sets", lazy=True, passive_deletes="all")
+    )
 
     # Filled in by the features stacked on top: hubfile adds ``hubfiles`` (the
     # files of the dataset) and featuremodel ``feature_models`` (one per UVL),

@@ -55,7 +55,7 @@ docker     = []
 features = ["apikeys", "auth"]
 features_optional = ["orcid", "profile", "public", "signup"]
 env_vars = ["DATASET_CATALOG_URL", "DATASET_IMPORT_ALLOWED_HOSTS", "DATASET_IMPORT_MAX_BYTES", "DATASET_PUBLISHER_NAME", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
-signals  = []
+signals  = ["user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService"]
