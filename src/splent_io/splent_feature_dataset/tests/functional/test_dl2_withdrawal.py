@@ -176,10 +176,9 @@ def test_a_client_that_asks_for_json_gets_the_tombstone_as_json(
     [
         ("/doi/10.1234/test1/qr/", 410),
         ("/doi/10.1234/test1/bibtex/", 410),
-        ("/doi/10.1234/test1/files/raw/model.uvl/", 410),
-        ("/doi/10.1234/test1/files/model.uvl", 410),
     ],
 )
+# The file pages of the DOI are hubfile's, and hubfile tests them.
 def test_every_route_of_its_doi_answers_gone(
     test_client, make_user, make_dataset, path, status
 ):
