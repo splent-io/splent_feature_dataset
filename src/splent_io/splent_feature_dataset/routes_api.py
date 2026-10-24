@@ -47,6 +47,22 @@ def _announce_published(dataset):
     dataset_published.send(current_app._get_current_object(), dataset=dataset)
 
 
+def _readable(dataset) -> bool:
+    """Whether the token's owner may read ``dataset``: a published one, or a
+    draft of their own. The read endpoints answer 404 otherwise, as for a
+    dataset that does not exist, so a draft's id gives nothing away (DS-2)."""
+    return dataset is not None and dataset.can_be_read_by(g.get("api_user"))
+
+
+def _readable_lineage(dataset) -> list[DataSet]:
+    """The versions of ``dataset``'s lineage the token's owner may read."""
+    return [
+        version
+        for version in dataset_service.get_lineage(dataset)
+        if _readable(version)
+    ]
+
+
 def _sign_in_required_payload() -> tuple[dict, int]:
     """What the upload answers a caller with neither a session nor a token:
     the pages where they can sign in, and sign up when the product has
@@ -1016,6 +1032,9 @@ def api_delete_dataset(dataset_id):
     """
     dataset = dataset_service.get_or_404(dataset_id)
 
+    if not _readable(dataset):
+        return jsonify({"error": "Dataset not found"}), 404
+
     if dataset.user_id != g.api_user.id:
         return jsonify({"error": "Forbidden: you don't own this dataset"}), 403
 
@@ -1114,8 +1133,7 @@ def api_dataset_by_doi(doi):
         return jsonify({"error": "Dataset not found"}), 404
 
     dataset = ds_meta_data.dataset
-    lineage = dataset_service.get_lineage(dataset)
-    lineage_payload = _api_lineage_payload(lineage)
+    lineage_payload = _api_lineage_payload(_readable_lineage(dataset))
 
     # Additive only: dataset_id, doi, title and files keep their meaning and
     # position so existing clients are unaffected.
@@ -1213,10 +1231,10 @@ def api_dataset_versions(dataset_id):
         description: Dataset not found
     """
     dataset = dataset_service.get_by_id(dataset_id)
-    if not dataset:
+    if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
 
-    payload = _api_lineage_payload(dataset_service.get_lineage(dataset))
+    payload = _api_lineage_payload(_readable_lineage(dataset))
     payload["dataset_id"] = dataset.id
     return jsonify(payload)
 
@@ -1278,7 +1296,11 @@ def api_dataset_lineage_by_concept_doi(concept_doi):
       404:
         description: No lineage with that concept DOI
     """
-    lineage = dataset_service.get_lineage_by_concept_doi(concept_doi)
+    lineage = [
+        version
+        for version in dataset_service.get_lineage_by_concept_doi(concept_doi)
+        if _readable(version)
+    ]
     if not lineage:
         return jsonify({"error": "Dataset not found"}), 404
 
@@ -1312,7 +1334,9 @@ def api_list_datasets():
     page = request.args.get("page", 1, type=int)
     per_page = 5
 
-    pagination = dataset_service.paginate(page=page, per_page=per_page)
+    pagination = dataset_service.paginate_readable_by(
+        g.get("api_user"), page=page, per_page=per_page
+    )
     items = [ds.to_dict() for ds in pagination.items]
 
     return jsonify(
@@ -1368,7 +1392,7 @@ def api_dataset_detail(dataset_id):
         description: Dataset not found
     """
     dataset = dataset_service.get_by_id(dataset_id)
-    if not dataset:
+    if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
     return jsonify(dataset.to_dict())
 
@@ -1431,7 +1455,7 @@ def api_dataset_summary(dataset_id):
         description: Dataset not found
     """
     dataset = dataset_service.get_by_id(dataset_id)
-    if not dataset:
+    if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
 
     return jsonify(
@@ -1511,7 +1535,7 @@ def api_list_files(dataset_id):
         description: Dataset not found
     """
     dataset = dataset_service.get_by_id(dataset_id)
-    if not dataset:
+    if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
 
     all_files = dataset.files()
@@ -1578,7 +1602,7 @@ def api_file_detail(file_id):
         description: File not found
     """
     file = _required("HubfileService").get_by_id(file_id)
-    if not file:
+    if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
     return jsonify(file.to_dict())
@@ -1618,7 +1642,7 @@ def api_file_raw(file_id):
         description: Error reading file from disk
     """
     file = _required("HubfileService").get_by_id(file_id)
-    if not file:
+    if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
     file_path = file.get_full_path()
@@ -1696,7 +1720,7 @@ def api_file_metadata(file_id):
         description: File not found or metadata not available
     """
     file = _required("HubfileService").get_by_id(file_id)
-    if not file:
+    if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
     # A feature model may have no metadata of its own (fm_meta_data), and then

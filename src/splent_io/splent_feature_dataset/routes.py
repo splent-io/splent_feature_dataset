@@ -66,6 +66,9 @@ FORMATS_CHOSEN_FIELD = "formats_chosen"
 @dataset_bp.route("/datasets/download/<int:dataset_id>", methods=["GET"])
 def download_dataset(dataset_id):
     dataset = dataset_service.get_or_404(dataset_id)
+    # A draft is its owner's: anyone else is told it does not exist (DS-2).
+    if not dataset.can_be_read_by(current_user):
+        abort(404)
     selected_formats = request.args.getlist("formats")
     if not selected_formats:
         if request.args.get(FORMATS_CHOSEN_FIELD):

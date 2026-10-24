@@ -20,6 +20,7 @@ from splent_framework.db import db
 from splent_framework.rich_text import is_safe_url, sanitize_html
 from splent_framework.services.BaseService import BaseService
 from splent_framework.services.service_locator import service_proxy
+from sqlalchemy import and_, or_
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.datastructures import MultiDict
 from werkzeug.utils import secure_filename
@@ -170,6 +171,27 @@ class DataSetService(BaseService):
     def paginate(self, page: int = 1, per_page: int = 5):
         return self.repository.model.query.paginate(
             page=page, per_page=per_page, error_out=False
+        )
+
+    def paginate_readable_by(self, user, page: int = 1, per_page: int = 5):
+        """The datasets ``user`` may read, a page at a time: the published
+        ones and the user's own drafts (DataSet.can_be_read_by).
+
+        The API listed every dataset, other people's drafts with them (DS-2).
+        """
+        published = and_(
+            DSMetaData.dataset_doi.isnot(None), DSMetaData.dataset_doi != ""
+        )
+        readable = (
+            or_(published, DataSet.user_id == user.id)
+            if getattr(user, "is_authenticated", False)
+            else published
+        )
+        return (
+            DataSet.query.join(DSMetaData, DataSet.ds_meta_data_id == DSMetaData.id)
+            .filter(readable)
+            .order_by(DataSet.id)
+            .paginate(page=page, per_page=per_page, error_out=False)
         )
 
     def paginate_user_datasets(self, user_id, page: int = 1, per_page: int = 5):

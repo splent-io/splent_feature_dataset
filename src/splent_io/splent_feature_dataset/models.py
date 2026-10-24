@@ -243,6 +243,27 @@ class DataSet(db.Model):
     def is_synchronized(self) -> bool:
         return bool(self.ds_meta_data and self.ds_meta_data.dataset_doi)
 
+    def can_be_read_by(self, user) -> bool:
+        """Whether ``user`` may read this dataset: its download, its API
+        answers and whatever else asks.
+
+        A published dataset (one with a DOI) is everyone's to read. A draft
+        is its owner's, and an administrator's. ``user`` is the signed-in
+        account, the owner of an API token or an anonymous visitor, and a
+        caller that cannot read a draft is told it does not exist (404), so
+        its id says nothing either.
+
+        This is the rule of today. The single access policy (DS-2), built on
+        the framework's file access and on the explicit states of DL-1,
+        replaces it in F5 and takes over the copies of it in hubfile,
+        flamapy and factlabel.
+        """
+        if self.is_synchronized():
+            return True
+        if user is None or not getattr(user, "is_authenticated", False):
+            return False
+        return self.user_id == user.id or getattr(user, "role", None) == "admin"
+
     def get_cleaned_publication_type(self) -> str | None:
         if not self.ds_meta_data.publication_type:
             return None
