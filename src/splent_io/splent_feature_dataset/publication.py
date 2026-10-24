@@ -480,3 +480,18 @@ def provider_label(name: str | None) -> str:
         if provider.label:
             return provider.label
     return name.replace("_", " ").capitalize()
+
+
+def publication_choices() -> list[tuple[str, str, bool]]:
+    """The providers a draft may be published through, for the publish
+    dialog: (name, label, default) of those installed and set up, the
+    default first. A template global (publication_providers)."""
+    if not has_app_context():
+        return []
+    default = default_provider_name()
+    choices = []
+    for name in provider_names():
+        provider = _build(name)
+        if provider.is_configured():
+            choices.append((name, provider.label or name, name == default))
+    return sorted(choices, key=lambda choice: not choice[2])

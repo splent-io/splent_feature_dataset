@@ -271,6 +271,11 @@
   </div>
 </div>
 
+{#- The providers the product publishes through (zenodo, local_publication),
+    the default first: the dialog names it, and offers a choice when there
+    are several. -#}
+{% set _providers = publication_providers() %}
+{% set _publisher = _providers[0][1] if _providers else 'Zenodo' %}
 <div class="modal fade" tabindex="-1" id="syncConfirmModal" aria-labelledby="syncConfirmLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">
@@ -278,18 +283,28 @@
       <div class="modal-header">
         <h5 class="modal-title d-flex align-items-center" id="syncConfirmLabel">
           {{ icon('upload-cloud', size=20, class_='me-2') }}
-          Confirm sync to Zenodo and make public
+          Confirm sync to {{ _publisher }} and make public
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
 
       <div class="modal-body">
         <p class="fw-semibold">
-          Once synchronized, the dataset will be uploaded permanently to Zenodo.
+          Once synchronized, the dataset will be published permanently on {{ _publisher }}.
           <b>This action cannot be undone.</b>
         </p>
+        {% if _providers|length > 1 %}
+        <div class="mb-3">
+          <label class="form-label small fw-semibold" for="syncProvider">Publish on</label>
+          <select class="form-select form-select-sm" id="syncProvider">
+            {% for name, label, default in _providers %}
+            <option value="{{ name }}"{% if default %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
         <p class="text-muted small mb-0">
-          Synchronization with Zenodo is required for your dataset to become public.
+          Synchronization with {{ _publisher }} is required for your dataset to become public.
           An anonymous draft is published anonymously: the record names nobody.
         </p>
       </div>
@@ -511,7 +526,10 @@ document.addEventListener("DOMContentLoaded", function () {
         setBusy(syncBtn, "Synchronizing...");
         try {
             // Pressing "Sync now" in the dialog is what confirms it (DS-4).
-            const data = await postJson(syncUrl, { confirm: "1" });
+            const fields = { confirm: "1" };
+            const provider = document.getElementById("syncProvider");
+            if (provider) fields.provider = provider.value;
+            const data = await postJson(syncUrl, fields);
             if (confirmAddressFirst(data)) return;
             if (data.doi || data.pid) {
                 bootstrap.Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
