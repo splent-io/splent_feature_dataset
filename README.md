@@ -24,6 +24,8 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (JSON-LD, Dublin Core, DataCite, Turtle), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
 | `DATASET_CATALOG_URL`    | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
 | `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`. Empty draws none |
+| `DATASET_IMPORT_ALLOWED_HOSTS` | `["ide.flamapy.org", "raw.githubusercontent.com"]` | Hosts a model may be imported from by URL (`/dataset/import?import=<url>`, the flamapy IDE's way in). Any other host is refused, and so is one that resolves to a private, loopback or link-local address; redirects are not followed |
+| `DATASET_IMPORT_MAX_BYTES` | `10485760` | Most bytes a model imported by URL may have |
 
 ```toml
 [tool.splent.config]
@@ -78,6 +80,31 @@ DOI that `is_safe_url` rejects.
 The home section's download menus send the formats ticked in them. A menu
 sent with none ticked is answered with a 400 and a message, while a link to
 `/datasets/download/<id>` without `formats` still downloads every format.
+
+## Who may read, publish and delete a dataset
+
+A published dataset, one with a DOI, is everyone's to read. A draft is its
+owner's, and an administrator's: anyone else asking for it, its download
+(`/datasets/download/<id>`) or its answers in the REST API is told it does
+not exist (404), and the API lists the published datasets and the caller's
+own drafts. `DataSet.can_be_read_by` holds the rule.
+
+Publishing mints a DOI nobody can take back, so it happens only on purpose:
+`/datasets/sync/<id>` takes a POST, which carries the form's CSRF token, and
+a published dataset never goes back to draft nor changes its anonymity. A
+published dataset is never deleted either; a draft is, whatever its age,
+with its metadata and its files. An anonymous dataset names its authors in
+no output, `DataSet.public_authors()` being the one source of them.
+
+## An account that goes
+
+dataset listens to auth's `user-deleting` and lets go of the account in the
+same transaction as its deletion. Its published datasets refuse the
+deletion, since a DOI is permanent, and the accounts screen offers
+deactivating. Its drafts go with their metadata, authors and files (the
+folders once the deletion is committed). Its visits and downloads stay
+counted without it, it is no longer named as the API publisher of a
+dataset, and the transfer offers it made or received go.
 
 ## Where the files live
 
