@@ -397,7 +397,7 @@ def test_the_deposit_holds_the_files_the_rows_name(draft, provider, store):
         shutil.rmtree(os.path.dirname(package.path), ignore_errors=True)
 
 
-def test_the_same_files_make_the_same_deposit(draft, provider):
+def test_the_same_files_make_the_same_deposit(draft, provider, test_app, monkeypatch):
     import os
     import shutil
 
@@ -405,6 +405,9 @@ def test_the_same_files_make_the_same_deposit(draft, provider):
 
     if not hasattr(service_proxy("StorageService"), "manifest"):
         pytest.skip("this hubfile has no manifest (0.7.0 and later)")
+    # The files alone, whatever the product deposits (uvlhub adds what uvl
+    # derives from them).
+    monkeypatch.setitem(test_app.config, "DATASET_DEPOSIT_CONTENT", "sources")
     first, second = PublishDataset().package(draft), PublishDataset().package(draft)
     try:
         assert first.sha256 == second.sha256
