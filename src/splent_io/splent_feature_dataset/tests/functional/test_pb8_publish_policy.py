@@ -258,14 +258,16 @@ def test_under_curated_an_account_not_trusted_sends_its_dataset_to_review(
     draft = draft_of(account)
     _login(test_client, account)
     submitted = []
-    dataset_submitted.connect(
-        lambda sender, dataset, **kw: submitted.append(dataset.id), weak=False
-    )
 
+    def heard(sender, dataset, **kwargs):
+        submitted.append(dataset.id)
+
+    # Only this test's listener goes when it ends: the reviewer's stay.
+    dataset_submitted.connect(heard)
     try:
         response = _sync(test_client, draft)
     finally:
-        dataset_submitted.receivers.clear()
+        dataset_submitted.disconnect(heard)
 
     assert response.status_code == 202
     body = response.get_json()
@@ -418,14 +420,15 @@ def test_its_owner_takes_it_back_from_review_to_change_it(
     # While it waits, it stays as it was sent.
     assert test_client.post(f"/dataset/edit/{draft}", data={}).status_code == 403
     cancelled = []
-    dataset_submission_cancelled.connect(
-        lambda sender, dataset, **kw: cancelled.append(dataset.id), weak=False
-    )
 
+    def heard(sender, dataset, **kwargs):
+        cancelled.append(dataset.id)
+
+    dataset_submission_cancelled.connect(heard)
     try:
         response = test_client.post(f"/datasets/{draft}/cancel-submission")
     finally:
-        dataset_submission_cancelled.receivers.clear()
+        dataset_submission_cancelled.disconnect(heard)
 
     assert response.status_code == 302
     assert _status(test_client, draft) == "draft"
