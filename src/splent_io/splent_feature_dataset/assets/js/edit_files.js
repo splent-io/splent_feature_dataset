@@ -62,7 +62,13 @@ function initializeNewVersion() {
         say(message, 'Publishing a new version… this can take a moment.', 'muted');
         try {
             const { ok, result } = await post(input.dataset.versionUrl, file);
-            if (ok) {
+            if (ok && result.status === 'submitted') {
+                // Sent for review by the hub's policy (202): nothing is
+                // published, and it is not changed while it waits, so My
+                // datasets is where it shows.
+                say(message, `${result.message} Opening My datasets…`, 'success');
+                setTimeout(() => { window.location.href = input.dataset.listUrl; }, 1300);
+            } else if (ok) {
                 // Published with its DOI or the hub's own identifier, or still
                 // being published when the page stopped waiting (202).
                 const minted = result.doi ? `DOI ${result.doi}` : result.pid ? `ID ${result.pid}` : null;

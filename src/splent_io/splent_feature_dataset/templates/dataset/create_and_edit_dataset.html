@@ -241,7 +241,8 @@
                         Upload new version{% if hubfile_accept is defined and hubfile_accept() %} ({{ hubfile_accept() }}){% endif %}
                         <input type="file"{% if hubfile_accept is defined and hubfile_accept() %} accept="{{ hubfile_accept() }}"{% endif %} class="d-none" id="js-new-version"
                                data-version-url="{{ url_for('dataset.new_dataset_version', dataset_id=dataset.id) }}"
-                               data-edit-url-prefix="{{ url_for('dataset.edit_metadata', dataset_id=0)[:-1] }}" />
+                               data-edit-url-prefix="{{ url_for('dataset.edit_metadata', dataset_id=0)[:-1] }}"
+                               data-list-url="{{ url_for('dataset.list_dataset') }}" />
                     </label>
                     <div id="uvl-version-msg" class="mt-3 small" aria-live="polite"></div>
                 </div>
