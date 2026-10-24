@@ -291,6 +291,16 @@ class DataSetService(BaseService):
         DatasetLifecycle().metadata_in_sync(dataset)
         self.repository.session.commit()
 
+    def name_authors(self, dataset: DataSet) -> None:
+        """Make an anonymous draft name its authors, the ones its private
+        authorship holds: the step the request has to confirm (DS-3)."""
+        try:
+            self.set_visibility(dataset, DatasetVisibility.PUBLIC, confirmed=True)
+            self.repository.session.commit()
+        except Exception:
+            self.repository.session.rollback()
+            raise
+
     def set_visibility(
         self, dataset: DataSet, visibility: DatasetVisibility, confirmed=False
     ) -> bool:
@@ -1512,6 +1522,7 @@ class DataSetService(BaseService):
             api_publisher_user_id=src.api_publisher_user_id,
             tags=src.tags,
             dataset_anonymous=src.dataset_anonymous,
+            private_authors=src.private_authors,
             metadata_synced=True,
         )
         author_service = AuthorService()
@@ -1548,9 +1559,13 @@ class DataSetService(BaseService):
             shutil.rmtree(stage_dir, ignore_errors=True)
 
     def _replace_authors_from_form(self, dataset: DataSet, form_data) -> None:
+        """Replace the authors with the form's, checked. Those of an
+        anonymous dataset go to its private authorship (DS-3)."""
         authors = self._parse_authors_from_form(form_data)
         seen_author_keys = set()
         seen_orcids = set()
+        anonymous = bool(dataset.ds_meta_data.dataset_anonymous)
+        concealed = []
 
         dataset.ds_meta_data.authors.clear()
 
@@ -1585,6 +1600,11 @@ class DataSetService(BaseService):
                     f"Invalid ORCID for author '{name}': {exc}"
                 )
 
+            if anonymous:
+                concealed.append(
+                    {"name": name, "affiliation": affiliation, "orcid": sanitized_orcid}
+                )
+                continue
             new_author = self.author_repository.create(
                 commit=False,
                 name=name,
@@ -1593,6 +1613,9 @@ class DataSetService(BaseService):
                 ds_meta_data_id=dataset.ds_meta_data.id,
             )
             dataset.ds_meta_data.authors.append(new_author)
+
+        if anonymous:
+            dataset.ds_meta_data.private_authors = concealed or None
 
     def _sync_metadata_in_zenodo_if_needed(
         self, dataset: DataSet, zenodo_service
@@ -2165,7 +2188,9 @@ class LocalDatasetService:
             )
             self.logger.info(f"[LOCAL] DataSet created with ID: {dataset.id}")
 
-            # Create authors
+            # Create authors. Those of an anonymous dataset are its private
+            # authorship, which no output reads (DS-3).
+            concealed = []
             i = 0
             while True:
                 name = form.get(f"authors[{i}][name]")
@@ -2174,16 +2199,23 @@ class LocalDatasetService:
                 affiliation = form.get(f"authors[{i}][affiliation]")
                 orcid = form.get(f"authors[{i}][orcid]")
 
-                self.author_service.create(
-                    ds_meta_data_id=ds_meta.id,
-                    name=name,
-                    affiliation=affiliation,
-                    orcid=orcid,
-                )
+                if ds_meta.dataset_anonymous:
+                    concealed.append(
+                        {"name": name, "affiliation": affiliation, "orcid": orcid}
+                    )
+                else:
+                    self.author_service.create(
+                        ds_meta_data_id=ds_meta.id,
+                        name=name,
+                        affiliation=affiliation,
+                        orcid=orcid,
+                    )
                 self.logger.info(
                     f"[LOCAL] Author #{i} added: {name}, {affiliation}, {orcid}"
                 )
                 i += 1
+            if concealed:
+                ds_meta.private_authors = concealed
 
             # Commit to DB
             db.session.commit()

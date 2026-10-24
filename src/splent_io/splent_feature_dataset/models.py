@@ -8,6 +8,7 @@ from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy import event, select
+from sqlalchemy import inspect as sa_inspect
 
 from splent_framework.db import db
 
@@ -180,7 +181,35 @@ class DSMetaData(db.Model):
         "Author", backref="ds_meta_data", lazy=True, cascade="all, delete"
     )
     dataset_anonymous = db.Column(Boolean, default=False)
+    # Who really wrote an anonymous dataset (DS-3): name, affiliation and
+    # ORCID of each author, as Author.to_dict() gives them. Its authors are
+    # kept here and not as Author rows, so no output can name them, whether
+    # or not it remembers to check the anonymity; naming them (with the
+    # confirmation the lifecycle asks for) moves them back.
+    private_authors = db.Column(db.JSON)
     metadata_synced = db.Column(Boolean, nullable=False, default=True)
+
+    def conceal_authors(self) -> None:
+        """Move the authors to the private authorship."""
+        concealed = list(self.private_authors or [])
+        for author in list(self.authors):
+            concealed.append(author.to_dict())
+            self.authors.remove(author)
+            if sa_inspect(author).persistent:
+                db.session.delete(author)
+        self.private_authors = concealed or None
+
+    def reveal_authors(self) -> None:
+        """Move the private authorship back to the authors."""
+        for entry in self.private_authors or []:
+            self.authors.append(
+                Author(
+                    name=entry.get("name"),
+                    affiliation=entry.get("affiliation") or None,
+                    orcid=entry.get("orcid") or None,
+                )
+            )
+        self.private_authors = None
 
 
 class DataSet(db.Model):

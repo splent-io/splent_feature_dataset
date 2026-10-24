@@ -179,7 +179,13 @@ def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user)
             )
 
         assert meta.dataset_anonymous is True
+        assert dataset.visibility == "anonymous"
         assert dataset.public_authors() == []
+        # Who wrote it is kept, apart from every output (DS-3).
+        assert meta.authors == []
+        assert meta.private_authors == [
+            {"name": ADA, "affiliation": None, "orcid": None}
+        ]
 
 
 # ── Becoming a named dataset ─────────────────────────────────────────────────
@@ -209,3 +215,153 @@ def test_naming_the_authors_of_an_anonymous_draft_asks_for_confirmation(
             refused = True
 
         assert refused, "an anonymous draft became a named one unasked"
+
+
+def _anonymous_draft(make_user, make_dataset):
+    """An anonymous draft whose authorship is private, as the upload leaves
+    it (make_dataset writes its author as a row)."""
+    from splent_framework.db import db
+
+    draft = make_dataset(make_user(), doi=None, dataset_anonymous=True)
+    draft.ds_meta_data.conceal_authors()
+    db.session.commit()
+    return draft
+
+
+def test_a_named_draft_made_anonymous_keeps_its_authors_apart(
+    test_client, make_user, make_dataset
+):
+    from splent_io.splent_feature_dataset.models import DatasetVisibility
+    from splent_io.splent_feature_dataset.services import DataSetService
+
+    with test_client.application.app_context():
+        draft = make_dataset(make_user(), doi=None)
+        DataSetService().set_visibility(draft, DatasetVisibility.ANONYMOUS)
+
+        assert draft.ds_meta_data.authors == []
+        assert draft.ds_meta_data.private_authors[0]["name"] == ADA
+        assert draft.public_authors() == []
+
+
+def test_confirming_names_the_authors_kept_apart(test_client, make_user, make_dataset):
+    from unittest.mock import MagicMock
+
+    from splent_io.splent_feature_dataset.services import DataSetService
+
+    with test_client.application.app_context():
+        draft = _anonymous_draft(make_user, make_dataset)
+        form = MultiDict(
+            [
+                ("title", "t"),
+                ("description", "d"),
+                ("dataset_type", "draft"),
+                ("confirm_named", "1"),
+                ("authors[0][name]", ADA),
+                ("authors[0][affiliation]", "Analytical Engine"),
+            ]
+        )
+        DataSetService().update_metadata_from_request(
+            draft, form, zenodo_service=MagicMock()
+        )
+
+        assert draft.visibility == "public"
+        assert draft.ds_meta_data.dataset_anonymous is False
+        assert draft.ds_meta_data.private_authors is None
+        assert [a.name for a in draft.public_authors()] == [ADA]
+
+
+def test_the_name_authors_step_asks_for_its_confirmation(
+    test_client, make_user, make_dataset, login
+):
+    from splent_io.splent_feature_dataset.models import DataSet
+
+    with test_client.application.app_context():
+        draft_id = _anonymous_draft(make_user, make_dataset).id
+    login()
+
+    test_client.post(f"/dataset/{draft_id}/name-authors")
+    with test_client.application.app_context():
+        assert DataSet.query.get(draft_id).visibility == "anonymous"
+
+    response = test_client.post(
+        f"/dataset/{draft_id}/name-authors", data={"confirm_named": "1"}
+    )
+    assert response.status_code == 302
+    with test_client.application.app_context():
+        named = DataSet.query.get(draft_id)
+        assert named.visibility == "public"
+        assert [a.name for a in named.public_authors()] == [ADA]
+
+
+def test_nobody_else_names_the_authors_of_a_draft(
+    test_client, make_user, make_dataset, login
+):
+    from splent_io.splent_feature_dataset.models import DataSet
+
+    with test_client.application.app_context():
+        draft_id = _anonymous_draft(make_user, make_dataset).id
+        make_user("grace@example.com")
+    login("grace@example.com")
+
+    response = test_client.post(
+        f"/dataset/{draft_id}/name-authors", data={"confirm_named": "1"}
+    )
+
+    assert response.status_code == 404
+    with test_client.application.app_context():
+        assert DataSet.query.get(draft_id).visibility == "anonymous"
+
+
+def test_a_published_anonymous_dataset_names_nobody_even_confirmed(
+    test_client, anonymous_dataset
+):
+    from splent_io.splent_feature_dataset.models import DatasetVisibility
+    from splent_io.splent_feature_dataset.services import (
+        DatasetMetadataValidationError,
+        DataSetService,
+    )
+
+    _, dataset_id = anonymous_dataset
+    with test_client.application.app_context():
+        dataset = _load(test_client, dataset_id)
+        with pytest.raises(DatasetMetadataValidationError):
+            DataSetService().set_visibility(
+                dataset, DatasetVisibility.PUBLIC, confirmed=True
+            )
+
+
+def test_the_edit_form_of_an_anonymous_draft_offers_naming_as_its_own_step(
+    test_client, make_user, make_dataset, login
+):
+    with test_client.application.app_context():
+        draft_id = _anonymous_draft(make_user, make_dataset).id
+    login()
+
+    body = test_client.get(f"/dataset/edit/{draft_id}").data.decode()
+
+    named = body[body.index('value="draft"') :].split(">", 1)[0]
+    assert "disabled" in named
+    assert f"/dataset/{draft_id}/name-authors" in body
+    # Its owner sees the authors kept apart, in the form and the dialog.
+    assert ADA in body
+
+
+def test_an_anonymous_draft_is_published_anonymously(
+    test_client, make_user, make_dataset
+):
+    from unittest.mock import MagicMock, patch
+
+    from splent_io.splent_feature_dataset.services import DataSetService
+
+    zenodo = MagicMock()
+    zenodo.create_new_deposition.return_value = {"id": 7}
+    zenodo.get_doi.return_value = "10.5072/zenodo.7"
+    zenodo.get_concept_doi.return_value = None
+    with test_client.application.app_context():
+        draft = _anonymous_draft(make_user, make_dataset)
+        with patch.object(DataSetService, "zip_dataset", return_value=None):
+            DataSetService().publish(draft, zenodo)
+
+        zenodo.create_new_deposition.assert_called_once_with(draft, anonymous=True)
+        assert draft.status == "published"
+        assert draft.visibility == "anonymous"

@@ -174,9 +174,14 @@ class DatasetLifecycle:
                 "its page and in every record of it: confirm that you want "
                 "to name them."
             )
+        meta = dataset.ds_meta_data
+        # The authors of an anonymous dataset are kept apart, where no
+        # output reads them, and come back when it names them (DS-3).
+        if visibility is DatasetVisibility.ANONYMOUS:
+            meta.conceal_authors()
+        elif current is DatasetVisibility.ANONYMOUS:
+            meta.reveal_authors()
         dataset.visibility = visibility.value
-        dataset.ds_meta_data.dataset_anonymous = (
-            visibility is DatasetVisibility.ANONYMOUS
-        )
+        meta.dataset_anonymous = visibility is DatasetVisibility.ANONYMOUS
         dataset.updated_at = _now()
         return True

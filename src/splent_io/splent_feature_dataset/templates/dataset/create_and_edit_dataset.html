@@ -66,37 +66,59 @@
                 <div class="mb-4">
                     <h2 class="h4 mb-1" id="dataset_step_1">Setup dataset type</h2>
                     <p class="text-muted mb-0">
-                        With this option you can control the visibility of your dataset. It is very useful if, for example, your dataset is not complete or your paper is in a double-blind review process.
+                        With this option you can control the visibility of your dataset. It is very useful if, for example, your paper is in a double-blind review process.
                     </p>
                 </div>
-                {% if dataset %}
-                    {% if dataset.ds_meta_data.dataset_doi %}
-                        {% set current_type = 'zenodo_anonymous' if dataset.ds_meta_data.dataset_anonymous else 'zenodo' %}
-                    {% else %}
-                        {% set current_type = 'draft' %}
-                    {% endif %}
+                {#- Before publication the type only says whether the dataset
+                    names its authors: the upload and the edit save a draft,
+                    and publishing is a step of its own, in My datasets, with
+                    its confirmation (DS-4). A published dataset keeps its
+                    type: it cannot go back to draft, and its anonymity
+                    cannot change (the server refuses both), so the other
+                    options are not offered. zenodo_anonymous is the value
+                    the scripts and the server know an anonymous dataset by. -#}
+                {% set published = dataset and dataset.ds_meta_data.dataset_doi %}
+                {% set anonymous = dataset and dataset.ds_meta_data.dataset_anonymous %}
+                {% if published %}
+                    {% set current_type = 'zenodo_anonymous' if anonymous else 'zenodo' %}
+                    {% set type_options = [
+                        ('zenodo', 'Published on Zenodo', 'check-circle'),
+                        ('zenodo_anonymous', 'Published anonymously on Zenodo', 'eye-off'),
+                        ('draft', 'Draft', 'edit-2')
+                    ] %}
                 {% else %}
-                    {% set current_type = 'zenodo' %}
+                    {% set current_type = 'zenodo_anonymous' if anonymous else 'draft' %}
+                    {% set type_options = [
+                        ('draft', 'Draft that names its authors', 'edit-2'),
+                        ('zenodo_anonymous', 'Anonymous draft, for a double-blind review', 'eye-off')
+                    ] %}
                 {% endif %}
-                {% for type_val, type_label, type_icon in [
-                    ('zenodo', 'Permanent upload to Zenodo', 'check-circle'),
-                    ('zenodo_anonymous', 'Permanent (anonymous) upload to Zenodo', 'eye-off'),
-                    ('draft', 'Draft', 'edit-2')
-                ] %}
+                {% for type_val, type_label, type_icon in type_options %}
                 <div class="mb-3">
-                    {#- A published dataset keeps its type: it cannot go back to
-                        draft, and its anonymity cannot change (the server
-                        refuses both), so the other options are not offered. -#}
+                    {#- An anonymous draft names its authors through "Name the
+                        authors" below, which asks for a confirmation (DS-3). -#}
                     <input type="radio" class="btn-check" name="dataset_type" value="{{ type_val }}" id="{{ type_val }}"
-                        {% if current_type == type_val %}checked
-                        {% elif loop.first and current_type not in ['zenodo', 'zenodo_anonymous', 'draft'] %}checked{% endif %}
-                        {% if dataset and dataset.ds_meta_data.dataset_doi and type_val != current_type %}disabled{% endif %} />
+                        {% if current_type == type_val %}checked{% endif %}
+                        {% if type_val != current_type and (published or anonymous) %}disabled{% endif %} />
                     <label class="btn btn-outline-primary dataset-type-option w-100 d-flex align-items-center gap-3 p-3 text-start" for="{{ type_val }}">
                         {{ icon(type_icon, size=28) }}
                         <span class="dataset-type-label fw-bold">{{ type_label }}</span>
                     </label>
                 </div>
                 {% endfor %}
+                {% if not published %}
+                <p class="text-muted small mb-0">
+                    {{ icon('info', size=14, class_='me-1') }}Saving never publishes. You publish the draft from My datasets when it is ready, which mints its DOI for good.
+                </p>
+                {% endif %}
+                {% if anonymous and not published and endpoint_exists('dataset.name_authors') %}
+                <div class="border rounded p-3 mt-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+                    <span class="small">This draft names nobody. Its authors are kept apart, and only you see them.</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#nameAuthorsModal">
+                        {{ icon('user-plus', size=16, class_='me-1') }}Name the authors
+                    </button>
+                </div>
+                {% endif %}
             </section>
 
             {# ── STEP 2 — Upload UVL ── #}
@@ -241,11 +263,19 @@
 
 {#- What the form's scripts need from the page: whether it edits a dataset,
     where it sends it, and the authors it already has (assets/js/config.js). -#}
+{#- The authors of an anonymous dataset are its private authorship, which
+    only its owner sees, here, and the form sends back (DS-3). -#}
 {% set form_authors = [] %}
 {% if is_edit and dataset and dataset.ds_meta_data %}
-    {% for author in dataset.ds_meta_data.authors %}
-        {% set _ = form_authors.append({'name': author.name, 'affiliation': author.affiliation or '', 'orcid': author.orcid or ''}) %}
-    {% endfor %}
+    {% if dataset.ds_meta_data.dataset_anonymous %}
+        {% for author in dataset.ds_meta_data.private_authors or [] %}
+            {% set _ = form_authors.append({'name': author.name or '', 'affiliation': author.affiliation or '', 'orcid': author.orcid or ''}) %}
+        {% endfor %}
+    {% else %}
+        {% for author in dataset.ds_meta_data.authors %}
+            {% set _ = form_authors.append({'name': author.name, 'affiliation': author.affiliation or '', 'orcid': author.orcid or ''}) %}
+        {% endfor %}
+    {% endif %}
 {% endif %}
 <script type="application/json" id="dataset-form-config">{{ {
     'isEdit': is_edit | default(false, true),
@@ -253,6 +283,47 @@
     'listUrl': url_for('dataset.list_dataset'),
     'authors': form_authors,
 } | tojson }}</script>
+
+{% if is_edit and dataset and dataset.ds_meta_data.dataset_anonymous and not dataset.ds_meta_data.dataset_doi and endpoint_exists('dataset.name_authors') %}
+<div class="modal fade" tabindex="-1" id="nameAuthorsModal" aria-labelledby="nameAuthorsLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title d-flex align-items-center" id="nameAuthorsLabel">
+          {{ icon('user-plus', size=20, class_='me-2') }}
+          Name the authors
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <form method="POST" action="{{ url_for('dataset.name_authors', dataset_id=dataset.id) }}">
+        <div class="modal-body">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <p class="fw-semibold">
+            The dataset will no longer be anonymous: its page, its metadata and the record it is published with will name its authors.
+          </p>
+          {% if dataset.ds_meta_data.private_authors %}
+          <ul class="small mb-3">
+            {% for author in dataset.ds_meta_data.private_authors %}
+            <li>{{ author.name }}{% if author.affiliation %} ({{ author.affiliation }}){% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <p class="small text-muted">It has no authors yet: add them in its form once it names them.</p>
+          {% endif %}
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" name="confirm_named" value="1" id="confirmNamed" required>
+            <label class="form-check-label" for="confirmNamed">I want this dataset to name its authors</label>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-primary">Name the authors</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endif %}
 
 {% endblock %}
 

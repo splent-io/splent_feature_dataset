@@ -45,6 +45,7 @@ from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType
 from splent_io.splent_feature_dataset.services import (
+    CONFIRM_NAMED_FIELD,
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
     LocalDatasetService,
@@ -387,6 +388,33 @@ def edit_metadata(dataset_id):
     )
 
 
+def _confirmed(value) -> bool:
+    return str(value or "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+@dataset_bp.route("/dataset/<int:dataset_id>/name-authors", methods=["POST"])
+@login_required
+def name_authors(dataset_id):
+    """Make an anonymous draft name its authors (DS-3).
+
+    A step of its own, behind a dialog that shows who will be named and
+    sends its confirmation: from then on the page, the FAIR metadata, the
+    API and the record it is published with name them.
+    """
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
+    if not _confirmed(request.form.get(CONFIRM_NAMED_FIELD)):
+        flash("Confirm that the dataset is to name its authors.", "danger")
+    else:
+        try:
+            dataset_service.name_authors(dataset)
+        except DatasetMetadataValidationError as exc:
+            flash(str(exc), "danger")
+        else:
+            _announce_update(dataset)
+            flash("The dataset names its authors now.", "success")
+    return redirect(url_for("dataset.edit_metadata", dataset_id=dataset_id))
+
+
 @dataset_bp.route(
     "/dataset/<int:dataset_id>/hubfile/<int:hubfile_id>/replace", methods=["POST"]
 )
@@ -521,12 +549,7 @@ def sync_dataset(dataset_id):
         return jsonify({"error": "Dataset already synchronized"}), 400
 
     payload = request.get_json(silent=True) or request.form
-    if str(payload.get(CONFIRM_PUBLISH_FIELD) or "").lower() not in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }:
+    if not _confirmed(payload.get(CONFIRM_PUBLISH_FIELD)):
         return (
             jsonify(
                 {

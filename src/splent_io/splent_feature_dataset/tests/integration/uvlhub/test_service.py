@@ -101,7 +101,12 @@ def test_update_metadata_from_request_success():
     assert dataset.ds_meta_data.dataset_anonymous is True
     assert dataset.visibility == "anonymous"
     assert dataset.ds_meta_data.publication_type.value == "datamanagementplan"
-    assert len(dataset.ds_meta_data.authors) == 2
+    # An anonymous draft keeps its authors in its private authorship (DS-3).
+    assert dataset.ds_meta_data.authors == []
+    assert [a["name"] for a in dataset.ds_meta_data.private_authors] == [
+        "Author One",
+        "Author Two",
+    ]
     # An edit never publishes, whatever the type asks (DS-4): the draft
     # becomes anonymous, and publishing is a step of its own.
     zenodo_service.create_new_deposition.assert_not_called()

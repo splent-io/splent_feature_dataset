@@ -276,6 +276,7 @@
         </p>
         <p class="text-muted small mb-0">
           Synchronization with Zenodo is required for your dataset to become public.
+          An anonymous draft is published anonymously: the record names nobody.
         </p>
       </div>
 
@@ -311,7 +312,7 @@
           <strong>Warning:</strong> This action cannot be undone. All files and metadata will be permanently deleted.
         </p>
         <p class="text-muted small mb-0">
-          Datasets can only be deleted by their owner within the first 30 days after creation.
+          Only a draft is deleted. A published dataset keeps its DOI, and an administrator can withdraw it.
         </p>
       </div>
 
@@ -377,8 +378,14 @@ document.addEventListener("DOMContentLoaded", function () {
         setTimeout(() => window.location.reload(), 1500);
     }
 
-    async function postJson(url) {
-        const response = await fetch(url, { method: "POST", headers: { "X-CSRFToken": csrfToken, "Accept": "application/json" } });
+    // fields, when given, go as a form: the publish step's confirmation.
+    async function postJson(url, fields) {
+        const init = { method: "POST", headers: { "X-CSRFToken": csrfToken, "Accept": "application/json" } };
+        if (fields) {
+            init.body = new FormData();
+            Object.entries(fields).forEach(([name, value]) => init.body.append(name, value));
+        }
+        const response = await fetch(url, init);
         let data = {};
         try {
             data = await response.json();
@@ -480,7 +487,8 @@ document.addEventListener("DOMContentLoaded", function () {
         if (!syncUrl) return;
         setBusy(syncBtn, "Synchronizing...");
         try {
-            const data = await postJson(syncUrl);
+            // Pressing "Sync now" in the dialog is what confirms it (DS-4).
+            const data = await postJson(syncUrl, { confirm: "1" });
             if (data.doi) {
                 bootstrap.Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
                 showToast(`Dataset synchronized! DOI: ${data.doi}`, "success");

@@ -1,0 +1,66 @@
+{% extends shell('app') %}
+{% from "dataset/_icons.html" import icon %}
+
+{#- What the DOI of a withdrawn dataset answers (DL-2), with a 410, or a 451
+    when the law took it down: how to cite it, why and when it went, and the
+    record at its publisher, which keeps the DOI. Nothing of the dataset is
+    served here: no files, no description, no metadata to harvest. -#}
+{% set title = tombstone.title %}
+
+{% block head_extra %}
+    <meta name="robots" content="noindex">
+    {% if tombstone.doi_url %}<link rel="cite-as" href="{{ tombstone.doi_url }}">{% endif %}
+{% endblock %}
+
+{% block breadcrumb %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/">Home</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ tombstone.title }}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-9 col-xl-8">
+        <div class="card dataset-tombstone">
+            <div class="card-body p-4 p-lg-5">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <span class="badge text-bg-secondary">{{ _('Withdrawn') }}</span>
+                    {% if tombstone.withdrawn_at %}
+                    <span class="text-muted small">{{ dataset.withdrawn_at.strftime('%b %d, %Y') }}</span>
+                    {% endif %}
+                </div>
+                <h1 class="h3 fw-bold mb-3">{{ tombstone.title }}</h1>
+
+                <div class="alert alert-secondary d-flex align-items-start gap-3 mb-4" role="status">
+                    {{ icon('info', size=20, class_='mt-1') }}
+                    <div>
+                        <strong>{{ tombstone.reason_label }}.</strong>
+                        {% if tombstone.note %}<span class="d-block mt-1">{{ tombstone.note }}</span>{% endif %}
+                        <span class="d-block mt-1 small">{{ _('Its DOI stays permanent, and keeps leading here.') }}</span>
+                    </div>
+                </div>
+
+                <h2 class="dataset-meta-label">{{ _('How to cite it') }}</h2>
+                <p class="mb-4">{{ tombstone.citation }}</p>
+
+                {% if tombstone.doi or tombstone.record_url %}
+                <h2 class="dataset-meta-label">{{ _('The record') }}</h2>
+                <div class="d-flex flex-wrap gap-2">
+                    {% if tombstone.doi_url %}
+                    <a href="{{ tombstone.doi_url }}" class="btn btn-sm btn-light" rel="noopener">
+                        {{ icon('external-link', size=16, class_='me-1') }}{{ tombstone.doi }}
+                    </a>
+                    {% endif %}
+                    {% if tombstone.record_url %}
+                    <a href="{{ tombstone.record_url }}" class="btn btn-sm btn-light" target="_blank" rel="noopener">
+                        {{ icon('external-link', size=16, class_='me-1') }}{{ _('The record at its publisher') }}
+                    </a>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
