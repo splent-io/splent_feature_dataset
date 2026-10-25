@@ -7,7 +7,8 @@
     served here: no files, no description, no metadata to harvest. -#}
 {% set title = tombstone.title %}
 
-{% block head_extra %}
+{#- head, the block every shell draws, as the dataset page's. -#}
+{% block head %}
     <meta name="robots" content="noindex">
     {% if tombstone.doi_url %}<link rel="cite-as" href="{{ tombstone.doi_url }}">{% endif %}
 {% endblock %}

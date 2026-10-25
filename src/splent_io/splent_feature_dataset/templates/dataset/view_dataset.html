@@ -10,7 +10,9 @@
 {% set _syncs = _provider is not none and _provider.syncs_metadata %}
 {% set _nouns = dataset_files_nouns() %}
 
-{% block head_extra %}
+{#- head, the block every shell draws (the theme's public shell, the
+    scaffold's, a product's): head_extra was drawn by some of them only. -#}
+{% block head %}
     {#- On its landing: its one canonical address, /doi/<doi>/, and what it is
         cited as, which the landing asks of citation; then the FAIR metadata
         the features fill dataset.view.head with (citation's JSON-LD, its
