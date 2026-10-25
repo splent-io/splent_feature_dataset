@@ -1,6 +1,6 @@
 import tinymce from 'tinymce';
 
-import { findDuplicateAuthor } from './authors.js';
+import { authorCards, authorValues, declarationGiven, findDuplicateAuthor } from './authors.js';
 import { formConfig } from './config.js';
 import { hideError, showError } from './errors.js';
 
@@ -12,15 +12,18 @@ function uploadProvider() {
 
 // The form's fields as the upload and the edit routes read them. The files
 // are not among them: the upload provider has staged them on the server,
-// and the form names the ones the dataset takes, its manifest.
-function buildFormData(isEdit) {
+// and the form names the ones the dataset takes, its manifest. The edit of
+// a draft sends one too, with the files its zone adds (DL-4).
+function buildFormData() {
     const formData = new FormData();
 
     const provider = uploadProvider();
-    if (!isEdit && provider && typeof provider.manifest === 'function') {
+    if (provider && typeof provider.manifest === 'function') {
         const manifest = provider.manifest();
-        formData.append("upload_id", manifest.upload_id || '');
-        (manifest.parts || []).forEach(part => formData.append("upload_parts[]", part));
+        if (manifest.upload_id && (manifest.parts || []).length) {
+            formData.append("upload_id", manifest.upload_id);
+            manifest.parts.forEach(part => formData.append("upload_parts[]", part));
+        }
     }
 
     // Dataset type
@@ -41,16 +44,22 @@ function buildFormData(isEdit) {
         tagsRaw.split(',').map(tag => tag.trim()).filter(Boolean).forEach(tag => formData.append("tags[]", tag));
     }
 
-    // Authors, numbered in the order the list shows them
+    // Authors, numbered in the order the list shows them, the names apart
     let index = 0;
-    document.querySelectorAll('#authors-container .dataset-author').forEach(card => {
-        const name = card.querySelector('input[name$="[name]"]')?.value.trim() || '';
-        if (!name) return;
-        formData.append(`authors[${index}][name]`, name);
-        formData.append(`authors[${index}][affiliation]`, card.querySelector('input[name$="[affiliation]"]')?.value.trim() || '');
-        formData.append(`authors[${index}][orcid]`, card.querySelector('input[name$="[orcid]"]')?.value.trim() || '');
+    authorCards().forEach(card => {
+        const values = authorValues(card);
+        if (!values.family_name.trim()) return;
+        formData.append(`authors[${index}][given_name]`, values.given_name.trim());
+        formData.append(`authors[${index}][family_name]`, values.family_name.trim());
+        formData.append(`authors[${index}][affiliation]`, values.affiliation.trim());
+        formData.append(`authors[${index}][orcid]`, values.orcid.trim());
+        if (values.myself) formData.append(`authors[${index}][myself]`, '1');
         index++;
     });
+    // The depositor's declaration that the co-authors know (D18).
+    if (document.getElementById('authorsDeclared')?.checked) {
+        formData.append("authors_declared", "1");
+    }
 
     return formData;
 }
@@ -77,12 +86,15 @@ export function initializeSubmit() {
         event.preventDefault();
         hideError();
 
-        if (config.isEdit) {
-            const duplicate = findDuplicateAuthor();
-            if (duplicate) {
-                showError(duplicate);
-                return;
-            }
+        const duplicate = findDuplicateAuthor();
+        if (duplicate) {
+            showError(duplicate);
+            return;
+        }
+        const anonymous = document.querySelector('input[name="dataset_type"]:checked')?.value === 'zenodo_anonymous';
+        if (!anonymous && !declarationGiven()) {
+            showError("Confirm that you may credit your co-authors, in the authors' step.");
+            return;
         }
 
         // Show the wait and lock the buttons
@@ -94,7 +106,7 @@ export function initializeSubmit() {
         try {
             const response = await fetch(config.submitUrl, {
                 method: "POST",
-                body: buildFormData(config.isEdit),
+                body: buildFormData(),
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
             });
 

@@ -10,12 +10,19 @@ import pytest
 import pytz
 from werkzeug.datastructures import MultiDict
 
-from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
-from splent_io.splent_feature_dataset.services import (
-    DatasetMetadataValidationError,
-    DataSetService,
-)
+from splent_io.splent_feature_dataset import api_export, downloads
 from splent_io.splent_feature_dataset import routes_api as dataset_routes_api
+from splent_io.splent_feature_dataset.authors import (
+    MAX_API_AUTHORS,
+    AuthorValidator,
+    authors_from_request,
+    check_orcid,
+    normalize_orcid,
+    orcid_found,
+)
+from splent_io.splent_feature_dataset.editing import DatasetCommands
+from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
+from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
 
 pytestmark = pytest.mark.unit
 
@@ -29,19 +36,19 @@ def _dataset_for_type(doi=None, anonymous=False):
 
 
 def test_current_dataset_type_is_draft_without_doi():
-    assert DataSetService._current_dataset_type(_dataset_for_type(doi=None)) == "draft"
+    assert DatasetCommands._current_type(_dataset_for_type(doi=None)) == "draft"
 
 
 def test_current_dataset_type_is_zenodo_with_doi():
     assert (
-        DataSetService._current_dataset_type(_dataset_for_type(doi="10.5072/zenodo.1"))
+        DatasetCommands._current_type(_dataset_for_type(doi="10.5072/zenodo.1"))
         == "zenodo"
     )
 
 
 def test_current_dataset_type_is_anonymous_when_flagged():
     ds = _dataset_for_type(doi="10.5072/zenodo.1", anonymous=True)
-    assert DataSetService._current_dataset_type(ds) == "zenodo_anonymous"
+    assert DatasetCommands._current_type(ds) == "zenodo_anonymous"
 
 
 # --- Who may delete a dataset (is_deletable / can_be_deleted_by) ----------
@@ -120,53 +127,59 @@ def test_can_be_deleted_by_rejects_none_user():
 
 def test_validate_orcid_invalid_format():
     with pytest.raises(DatasetMetadataValidationError, match="Invalid ORCID format"):
-        DataSetService()._validate_orcid("12345")
+        check_orcid("12345")
 
 
 def test_validate_orcid_invalid_checksum():
-    service = DataSetService()
+    # Offline: nothing asks orcid.org on the way in (DL-5).
     with patch(
-        "splent_io.splent_feature_dataset.services.urllib_request.urlopen"
+        "splent_io.splent_feature_dataset.authors.urllib_request.urlopen"
     ) as mock_urlopen:
         with pytest.raises(
             DatasetMetadataValidationError, match="Invalid ORCID checksum"
         ):
-            service._validate_orcid("0000-0002-1825-0096")
+            check_orcid("0000-0002-1825-0096")
         mock_urlopen.assert_not_called()
 
 
 def test_validate_orcid_not_found():
-    service = DataSetService()
-    with patch(
-        "splent_io.splent_feature_dataset.services.urllib_request.urlopen",
-        side_effect=HTTPError(url="", code=404, msg="Not Found", hdrs=None, fp=None),
+    """Whether orcid.org knows an iD is asked after the commit, and its
+    "not found" is an answer, never a refusal (DL-5)."""
+    from flask import Flask
+
+    app = Flask(__name__)
+    app.config["DATASET_ORCID_CHECK_URL"] = "https://pub.orcid.org/v3.0"
+    with (
+        app.app_context(),
+        patch(
+            "splent_io.splent_feature_dataset.authors.urllib_request.urlopen",
+            side_effect=HTTPError(
+                url="", code=404, msg="Not Found", hdrs=None, fp=None
+            ),
+        ),
     ):
-        with pytest.raises(DatasetMetadataValidationError, match="ORCID not found"):
-            service._validate_orcid("0000-0002-1825-0097")
+        assert check_orcid("0000-0002-1825-0097") == "0000-0002-1825-0097"
+        assert orcid_found("0000-0002-1825-0097") is False
 
 
 def test_resolve_download_formats_defaults_to_all_available():
-    service = DataSetService()
-
-    assert service.resolve_download_formats(None) == list(
-        service.available_download_formats()
-    )
+    assert downloads.resolve_formats(None) == list(downloads.available_formats())
 
 
 def test_resolve_download_formats_rejects_invalid_formats():
     with pytest.raises(ValueError, match="Invalid format"):
-        DataSetService().resolve_download_formats(["uvl", "invalid_format"])
+        downloads.resolve_formats(["uvl", "invalid_format"])
 
 
 def test_resolve_download_formats_rejects_empty_selection():
-    with pytest.raises(ValueError, match="No download formats selected"):
-        DataSetService().resolve_download_formats(["   "])
+    with patch.object(downloads, "available_formats", return_value=["uvl"]):
+        with pytest.raises(ValueError, match="No download formats selected"):
+            downloads.resolve_formats(["   "])
 
 
 def test_zip_from_storage_asks_the_storage_for_the_selected_formats(tmp_path):
     """The ZIP is the storage's archive of the dataset (hubfile's, by key),
     with the formats asked for in their canonical order."""
-    service = DataSetService()
     dataset = MagicMock(id=99)
     storage = MagicMock()
     storage.archive_formats.return_value = ["uvl", "glencoe", "dimacs", "splot"]
@@ -179,52 +192,88 @@ def test_zip_from_storage_asks_the_storage_for_the_selected_formats(tmp_path):
         return 1
 
     storage.write_archive.side_effect = write_archive
-    with patch(
-        "splent_io.splent_feature_dataset.services._files", return_value=storage
-    ):
-        zip_path = service.zip_from_storage(dataset, formats=["dimacs", "uvl"])
+    with patch.object(downloads, "storage", return_value=storage):
+        zip_path = downloads.zip_of(dataset, formats=["dimacs", "uvl"])
         with pytest.raises(ValueError, match="Invalid format"):
-            service.zip_from_storage(dataset, formats=["pdf"])
+            downloads.zip_of(dataset, formats=["pdf"])
 
     assert asked == [(dataset, ["uvl", "dimacs"])]
     with zipfile.ZipFile(zip_path, "r") as zipf:
         assert zipf.namelist() == ["uvl/model.uvl"]
 
 
-# --- Optional author data on the API upload ------------------------------
+# --- The authors, one validator for every channel (DL-5) ----------------
+
+NO_NAMES = {"given_name": None, "family_name": None, "user_id": None}
 
 
 def test_normalize_authors_returns_empty_list_for_none():
-    assert DataSetService().normalize_authors(None) == []
+    assert AuthorValidator().clean(None) == []
 
 
 def test_normalize_authors_cleans_and_keeps_every_field():
-    # verify_orcid_ownership=False keeps this a pure unit test: the ownership
-    # check reads the orcid table, and a unit test must not touch the database.
-    authors = DataSetService().normalize_authors(
+    # Outside an app nothing is linked to an account: the validator reads
+    # orcid's identities only inside one.
+    authors = AuthorValidator().clean(
         [
             {
                 "name": "  Lovelace, Ada ",
                 "affiliation": " Analytical Engine ",
                 "orcid": "0000-0002-1825-0097",
             }
-        ],
-        verify_orcid_ownership=False,
+        ]
     )
 
     assert authors == [
         {
             "name": "Lovelace, Ada",
+            "given_name": "Ada",
+            "family_name": "Lovelace",
             "affiliation": "Analytical Engine",
             "orcid": "0000-0002-1825-0097",
+            "user_id": None,
         }
     ]
 
 
+def test_the_names_apart_make_the_credit():
+    [author] = AuthorValidator().clean(
+        [{"given_name": " Ada ", "family_name": "Lovelace"}]
+    )
+
+    assert (author["name"], author["given_name"], author["family_name"]) == (
+        "Lovelace, Ada",
+        "Ada",
+        "Lovelace",
+    )
+
+
+@pytest.mark.parametrize(
+    "name", ["Ada Lovelace", "The Analytical Engine Society", "A, B, C"]
+)
+def test_a_credit_written_otherwise_is_kept_whole(name):
+    [author] = AuthorValidator().clean([{"family_name": name}])
+
+    assert (author["name"], author["given_name"], author["family_name"]) == (
+        name,
+        None,
+        None,
+    )
+
+
+def test_a_given_name_alone_is_refused():
+    with pytest.raises(DatasetMetadataValidationError, match="needs a family name"):
+        AuthorValidator().clean([{"given_name": "Ada"}])
+
+
+def test_a_dataset_that_names_its_authors_names_one_at_least():
+    with pytest.raises(DatasetMetadataValidationError, match="at least one author"):
+        AuthorValidator().clean([], required=True)
+
+
 def test_normalize_authors_accepts_orcid_urls():
-    authors = DataSetService().normalize_authors(
-        [{"name": "Ada", "orcid": "https://orcid.org/0000-0002-1825-0097"}],
-        verify_orcid_ownership=False,
+    authors = AuthorValidator().clean(
+        [{"name": "Ada", "orcid": "https://orcid.org/0000-0002-1825-0097"}]
     )
 
     assert authors[0]["orcid"] == "0000-0002-1825-0097"
@@ -235,9 +284,8 @@ def test_normalize_authors_strips_control_and_bidi_characters():
     # A right-to-left override in a name renders as something else entirely on
     # the Zenodo record and on the dataset page, and newlines or tabs split a
     # one-line credit. Neither may survive into a permanent public record.
-    authors = DataSetService().normalize_authors(
-        [{"name": "Bad‮Name\nwith newline\tand tab", "affiliation": "Uni​versity"}],
-        verify_orcid_ownership=False,
+    authors = AuthorValidator().clean(
+        [{"name": "Bad‮Name\nwith newline\tand tab", "affiliation": "Uni​versity"}]
     )
 
     assert authors[0]["name"] == "BadName with newline and tab"
@@ -246,39 +294,36 @@ def test_normalize_authors_strips_control_and_bidi_characters():
 
 def test_normalize_authors_rejects_a_name_made_only_of_control_characters():
     with pytest.raises(DatasetMetadataValidationError, match="must have a name"):
-        DataSetService().normalize_authors([{"name": "‮​"}], verify_orcid_ownership=False)
+        AuthorValidator().clean([{"name": "‮​"}])
 
 
 def test_normalize_authors_validates_orcid_offline():
     # No call to orcid.org: a publication must not depend on that service.
     with patch(
-        "splent_io.splent_feature_dataset.services.urllib_request.urlopen"
+        "splent_io.splent_feature_dataset.authors.urllib_request.urlopen"
     ) as mock_urlopen:
         with pytest.raises(DatasetMetadataValidationError, match="Invalid ORCID"):
-            DataSetService().normalize_authors(
-                [{"name": "Ada", "orcid": "0000-0002-1825-0096"}]
-            )
+            AuthorValidator().clean([{"name": "Ada", "orcid": "0000-0002-1825-0096"}])
         mock_urlopen.assert_not_called()
 
 
 def test_normalize_authors_requires_a_name():
     with pytest.raises(DatasetMetadataValidationError, match="must have a name"):
-        DataSetService().normalize_authors([{"affiliation": "Uni"}])
+        AuthorValidator().clean([{"affiliation": "Uni"}])
 
 
 def test_normalize_authors_rejects_a_non_list_payload():
     with pytest.raises(DatasetMetadataValidationError, match="list of author objects"):
-        DataSetService().normalize_authors({"name": "Ada"})
+        AuthorValidator().clean({"name": "Ada"})
 
 
 def test_normalize_authors_rejects_duplicate_orcid():
     with pytest.raises(DatasetMetadataValidationError, match="Duplicate author"):
-        DataSetService().normalize_authors(
+        AuthorValidator().clean(
             [
                 {"name": "Ada", "orcid": "0000-0002-1825-0097"},
                 {"name": "Ada Lovelace", "orcid": "0000-0002-1825-0097"},
-            ],
-            verify_orcid_ownership=False,
+            ]
         )
 
 
@@ -286,7 +331,7 @@ def test_normalize_authors_rejects_duplicate_name_and_affiliation():
     with pytest.raises(
         DatasetMetadataValidationError, match="same name and affiliation"
     ):
-        DataSetService().normalize_authors(
+        AuthorValidator().clean(
             [
                 {"name": "Ada", "affiliation": "Uni"},
                 {"name": " ada ", "affiliation": "uni"},
@@ -296,20 +341,18 @@ def test_normalize_authors_rejects_duplicate_name_and_affiliation():
 
 def test_normalize_authors_rejects_too_many_authors():
     with pytest.raises(DatasetMetadataValidationError, match="Too many authors"):
-        DataSetService().normalize_authors(
+        AuthorValidator(MAX_API_AUTHORS).clean(
             [{"name": f"Author {index}"} for index in range(26)]
         )
 
 
 def test_normalize_authors_rejects_an_oversized_name():
     with pytest.raises(DatasetMetadataValidationError, match="name is too long"):
-        DataSetService().normalize_authors([{"name": "a" * 121}])
+        AuthorValidator().clean([{"name": "a" * 121}])
 
 
 def test_extract_authors_from_request_prefers_the_json_body():
-    authors = DataSetService().extract_authors_from_request(
-        {"authors": [{"name": "Ada"}]}, MultiDict()
-    )
+    authors = authors_from_request({"authors": [{"name": "Ada"}]}, MultiDict())
 
     assert authors[0]["name"] == "Ada"
 
@@ -317,16 +360,14 @@ def test_extract_authors_from_request_prefers_the_json_body():
 def test_extract_authors_from_request_reads_a_json_form_field():
     form_data = MultiDict([("authors", '[{"name": "Ada", "affiliation": "Uni"}]')])
 
-    authors = DataSetService().extract_authors_from_request(None, form_data)
+    authors = AuthorValidator().clean(authors_from_request(None, form_data))
 
-    assert authors == [{"name": "Ada", "affiliation": "Uni", "orcid": ""}]
+    assert authors == [{"name": "Ada", "affiliation": "Uni", "orcid": "", **NO_NAMES}]
 
 
 def test_extract_authors_from_request_rejects_a_malformed_json_form_field():
     with pytest.raises(DatasetMetadataValidationError, match="JSON array"):
-        DataSetService().extract_authors_from_request(
-            None, MultiDict([("authors", "not json")])
-        )
+        authors_from_request(None, MultiDict([("authors", "not json")]))
 
 
 def test_extract_authors_from_request_reads_indexed_form_fields():
@@ -334,16 +375,13 @@ def test_extract_authors_from_request_reads_indexed_form_fields():
         [("authors[0][name]", "Ada"), ("authors[0][affiliation]", "Uni")]
     )
 
-    authors = DataSetService().extract_authors_from_request(None, form_data)
+    authors = AuthorValidator().clean(authors_from_request(None, form_data))
 
-    assert authors == [{"name": "Ada", "affiliation": "Uni", "orcid": ""}]
+    assert authors == [{"name": "Ada", "affiliation": "Uni", "orcid": "", **NO_NAMES}]
 
 
 def test_extract_authors_from_request_returns_none_without_author_data():
-    assert (
-        DataSetService().extract_authors_from_request({"title": "t"}, MultiDict())
-        is None
-    )
+    assert authors_from_request({"title": "t"}, MultiDict()) is None
 
 
 @pytest.mark.parametrize(
@@ -354,16 +392,14 @@ def test_normalize_orcid_rejects_a_non_string_instead_of_crashing(value):
     # raised AttributeError on every one of these, and the upload route only
     # catches DatasetMetadataValidationError, so the request came back a 500.
     with pytest.raises(DatasetMetadataValidationError, match="text value"):
-        DataSetService()._normalize_orcid(value)
+        normalize_orcid(value)
 
 
 def test_normalize_orcid_still_accepts_none_and_strings():
-    service = DataSetService()
-
-    assert service._normalize_orcid(None) == ""
-    assert service._normalize_orcid("  ") == ""
+    assert normalize_orcid(None) == ""
+    assert normalize_orcid("  ") == ""
     assert (
-        service._normalize_orcid("https://orcid.org/0000-0002-1825-0097")
+        normalize_orcid("https://orcid.org/0000-0002-1825-0097")
         == "0000-0002-1825-0097"
     )
 
@@ -375,7 +411,7 @@ def test_normalize_authors_rejects_a_non_string_orcid(value):
     with pytest.raises(
         DatasetMetadataValidationError, match="Invalid ORCID for author"
     ):
-        DataSetService().normalize_authors([{"name": "A", "orcid": value}])
+        AuthorValidator().clean([{"name": "A", "orcid": value}])
 
 
 # --- Version lineage payloads --------------------------------------------
@@ -402,7 +438,7 @@ def test_api_lineage_payload_marks_only_the_newest_version_as_latest():
         _version(2, 2, "10.5072/zenodo.2", concept_doi="10.5072/zenodo.0"),
     ]
 
-    payload = dataset_routes_api._api_lineage_payload(lineage)
+    payload = api_export.lineage_payload(lineage)
 
     assert payload["concept_doi"] == "10.5072/zenodo.0"
     assert payload["total_versions"] == 2
@@ -422,14 +458,11 @@ def test_api_lineage_payload_borrows_the_concept_doi_from_any_version():
         _version(2, 2, "10.5072/zenodo.2", "10.5072/zenodo.0"),
     ]
 
-    assert (
-        dataset_routes_api._api_lineage_payload(lineage)["concept_doi"]
-        == "10.5072/zenodo.0"
-    )
+    assert api_export.lineage_payload(lineage)["concept_doi"] == "10.5072/zenodo.0"
 
 
 def test_api_version_entry_has_no_publication_date_without_doi():
-    entry = dataset_routes_api._api_version_entry(_version(3, 1, None), latest_id=3)
+    entry = api_export.version_entry(_version(3, 1, None), latest_id=3)
 
     assert entry["publication_date"] is None
     assert entry["created_at"] == "2026-07-01T10:00:00"
@@ -442,7 +475,7 @@ def test_api_latest_of_skips_a_version_that_was_never_published():
     # something that does not exist on Zenodo.
     lineage = [_version(1, 1, "10.5072/zenodo.1"), _version(2, 2, None)]
 
-    payload = dataset_routes_api._api_lineage_payload(lineage)
+    payload = api_export.lineage_payload(lineage)
 
     assert payload["latest"] == {
         "dataset_id": 1,
@@ -455,7 +488,7 @@ def test_api_latest_of_skips_a_version_that_was_never_published():
 def test_api_latest_of_falls_back_to_the_newest_when_nothing_is_published():
     lineage = [_version(1, 1, None), _version(2, 2, None)]
 
-    assert dataset_routes_api._api_latest_of(lineage).id == 2
+    assert api_export.latest_of(lineage).id == 2
 
 
 # --- Transfer target parsing ---------------------------------------------

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from splent_io.splent_feature_dataset.services import DataSetService
+from splent_io.splent_feature_dataset import downloads
 
 
 class _Page(HTMLParser):
@@ -127,11 +127,11 @@ def test_a_link_without_formats_still_asks_for_every_format(
     _, dataset_id = _setup(test_client, make_user, make_dataset)
     asked = []
 
-    def zip_from_storage(self, dataset, formats=None):
+    def zip_of(dataset, formats=None):
         asked.append(formats)
         return None
 
-    monkeypatch.setattr(DataSetService, "zip_from_storage", zip_from_storage)
+    monkeypatch.setattr(downloads, "zip_of", zip_of)
 
     test_client.get(f"/datasets/download/{dataset_id}")
 

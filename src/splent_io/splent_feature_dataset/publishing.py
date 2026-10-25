@@ -4,6 +4,8 @@ Every publication goes through it, whatever asks for it (the web's publish
 step, API v1's, a new version, a retry) and whichever provider makes it
 (publication.py):
 
+0. ``check_ready``: a dataset with no file, or that names no author and is
+   not anonymous, is refused before anything is asked of anyone.
 1. ``request``: the request claims the dataset (to publishing, in an UPDATE
    that a second request cannot also win) and hands the work to a run in
    the background, the framework's task executor (TASKS_MODE). It then
@@ -74,6 +76,7 @@ from splent_io.splent_feature_dataset.signals import (
     dataset_published,
     dataset_submitted,
 )
+from splent_io.splent_feature_dataset.stacked import required
 
 logger = logging.getLogger(__name__)
 
@@ -178,9 +181,7 @@ def _sha256(path: str) -> str:
 
 
 def _files():
-    from splent_io.splent_feature_dataset.services import _required
-
-    return _required("StorageService")
+    return required("StorageService")
 
 
 class PublishDataset:
@@ -222,6 +223,7 @@ class PublishDataset:
             return self.settle(dataset)
         if status is S.SUBMITTED:
             return Outcome(dataset, SUBMITTED)
+        self.check_ready(dataset)
         decision = decide(dataset, submit_when_paused=submit_when_paused)
         chosen = self.provider_for(dataset, provider)
         if decision == REVIEW:
@@ -255,6 +257,7 @@ class PublishDataset:
             return self.settle(dataset)
         if status is S.SUBMITTED:
             return Outcome(dataset, SUBMITTED)
+        self.check_ready(dataset)
         decision = decide(dataset, submit_when_paused=False)
         chosen = self.provider_for(dataset, provider)
         if decision == REVIEW:
@@ -265,6 +268,23 @@ class PublishDataset:
         except Exception:  # noqa: BLE001 - kept on the dataset by stopped()
             pass
         return self.outcome(dataset.id)
+
+    @staticmethod
+    def check_ready(dataset: DataSet) -> None:
+        """Refuse, before the hub's policy or a provider is asked, a dataset
+        a record cannot be made of: one with no file (a record is permanent,
+        and an empty one cannot be filled in, DL-4), or one that names no
+        author and is not anonymous, which went out as "Anonymous" when
+        nobody chose that (A11-08)."""
+        if not dataset.files():
+            raise DatasetMetadataValidationError(
+                "This dataset has no files: there is nothing to publish."
+            )
+        if not dataset.is_anonymous() and not dataset.ds_meta_data.authors:
+            raise DatasetMetadataValidationError(
+                "Add an author before publishing: a dataset that is not "
+                "anonymous names one at least."
+            )
 
     def submit(self, dataset: DataSet, provider) -> Outcome:
         """Send ``dataset`` to review, to be published through ``provider``
@@ -538,7 +558,7 @@ class PublishDataset:
         lack it; a first publication speaks only for itself."""
         if record.pid_scheme != DOI:
             return
-        from splent_io.splent_feature_dataset.services import DataSetService
+        from splent_io.splent_feature_dataset.lineage import LineageService
 
         concept = record.concept_pid
         if not concept:
@@ -555,7 +575,7 @@ class PublishDataset:
         if not concept:
             return
         try:
-            DataSetService().store_concept_doi(
+            LineageService().store_concept_doi(
                 dataset, concept, propagate=origin is not None
             )
         except Exception as exc:  # noqa: BLE001 - the DOI is committed
@@ -818,7 +838,7 @@ class PublishDataset:
             report["stuck"].append(self._entry(dataset, str(exc)))
 
     def _reconcile_concept(self, dataset, report, dry_run) -> None:
-        from splent_io.splent_feature_dataset.services import DataSetService
+        from splent_io.splent_feature_dataset.lineage import LineageService
 
         provider = provider_of(dataset)
         if provider is None:
@@ -831,7 +851,7 @@ class PublishDataset:
         if not concept:
             return
         if not dry_run:
-            DataSetService().store_concept_doi(
+            LineageService().store_concept_doi(
                 dataset, concept, propagate=dataset.has_versions()
             )
         report["concept"].append({**self._entry(dataset), "concept_pid": concept})

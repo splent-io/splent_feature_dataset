@@ -44,6 +44,7 @@ def test_every_key_has_a_schema_that_reads(declared):
         "DATASET_PUBLISH_POLICY",
         "DATASET_PUBLISH_PAUSED",
         "DATASET_PUBLISH_PAUSED_RETRY_AFTER",
+        "DATASET_ORCID_CHECK_URL",
     }
     for param in declared.params.values():
         param.convert(param.default)

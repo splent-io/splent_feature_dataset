@@ -27,12 +27,13 @@ from splent_framework.services.service_locator import service_proxy
 from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
-from splent_io.splent_feature_dataset import dataset_bp, fair_metadata
+from splent_io.splent_feature_dataset import credits, dataset_bp, downloads
+from splent_io.splent_feature_dataset import fair_metadata
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
+from splent_io.splent_feature_dataset.citation import bibtex, citation
 from splent_io.splent_feature_dataset.models import (
     WITHDRAWAL_REASON_LABELS,
     DataSet,
-    public_authors,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ def _plain_400(message: str):
 
 
 dataset_service = service_proxy("DataSetService")
+lineage = service_proxy("LineageService")
 access = DatasetAccessPolicy()
 doi_mapping_service = service_proxy("DOIMappingService")
 ds_view_record_service = service_proxy("DSViewRecordService")
@@ -53,12 +55,28 @@ ds_download_record_service = service_proxy("DSDownloadRecordService")
 @dataset_bp.route("/datasets/list", methods=["GET"])
 @login_required
 def list_dataset():
+    """My datasets: the published, and the drafts. The publish dialog of a
+    version draft says what it changes in the files of the version it
+    comes from (DL-4), and that of a draft whose credit names co-authors
+    without their declaration asks for it (D18)."""
+    local_datasets = dataset_service.get_unsynchronized_datasets_by_user(
+        current_user.id
+    )
     return render_template(
         "dataset/list_datasets.html",
         datasets=dataset_service.get_synchronized_datasets_by_user(current_user.id),
-        local_datasets=dataset_service.get_unsynchronized_datasets_by_user(
-            current_user.id
-        ),
+        local_datasets=local_datasets,
+        version_changes={
+            dataset.id: lineage.changes(dataset)
+            for dataset in local_datasets
+            if dataset.dataset_origin_id is not None
+        },
+        undeclared={
+            dataset.id
+            for dataset in local_datasets
+            if credits.needs_declaration(dataset) and not credits.is_declared(dataset)
+        },
+        declaration_text=credits.DECLARATION_TEXT,
     )
 
 
@@ -80,7 +98,7 @@ def download_dataset(dataset_id):
         selected_formats = None
 
     try:
-        zip_path = dataset_service.zip_from_storage(dataset, formats=selected_formats)
+        zip_path = downloads.zip_of(dataset, formats=selected_formats)
     except ValueError as exc:
         abort(400, description=str(exc))
 
@@ -109,7 +127,7 @@ def export_bibtex(dataset_id):
     if not dataset.ds_meta_data.dataset_doi:
         abort(400, description="BibTeX export requires a dataset with DOI.")
 
-    bibtex_content = _generate_bibtex(dataset)
+    bibtex_content = bibtex(dataset)
 
     filename = f"{dataset.id}_bibtex.bib"
 
@@ -129,7 +147,7 @@ def export_bibtex_content(dataset_id):
     if not dataset.ds_meta_data.dataset_doi:
         abort(400, description="BibTeX export requires a dataset with DOI.")
 
-    bibtex_content = _generate_bibtex(dataset)
+    bibtex_content = bibtex(dataset)
     filename = f"{dataset.id}_bibtex.bib"
 
     return {"content": bibtex_content, "filename": filename}, 200
@@ -140,7 +158,7 @@ def export_bibtex_content(dataset_id):
 def export_bibtex_by_doi(doi):
     dataset = access.by_doi_or_abort(doi)
 
-    bibtex_content = _generate_bibtex(dataset)
+    bibtex_content = bibtex(dataset)
 
     filename = f"{dataset.id}_bibtex.bib"
 
@@ -150,61 +168,6 @@ def export_bibtex_by_doi(doi):
         as_attachment=True,
         download_name=filename,
     )
-
-
-def _generate_bibtex(dataset: DataSet) -> str:
-    """Generate BibTeX entry for a dataset with DOI."""
-    import re
-
-    meta = dataset.ds_meta_data
-    title = (meta.title or "").strip()
-    doi = (meta.dataset_doi or "").strip()
-
-    # An anonymous dataset names no authors, in the citation as anywhere else.
-    authors = []
-    for author in public_authors(dataset):
-        name = (author.name or "").strip()
-        if name:
-            authors.append(name)
-
-    author_str = " and ".join(authors) if authors else ""
-
-    year = dataset.created_at.year if dataset.created_at else ""
-
-    description = ""
-    if meta.description:
-        desc = (meta.description or "").strip()
-        desc = re.sub(r"<[^>]+>", "", desc)
-        desc = desc.replace("\n", " ").replace("\r", " ")
-        desc = " ".join(desc.split())
-        description = desc
-
-    doi_url = f"https://doi.org/{doi}" if doi else ""
-
-    citekey = f"dataset{dataset.id}"
-
-    bibtex = f"""@dataset{{{citekey},
-  title = {{{title}}},
-"""
-
-    if author_str:
-        bibtex += f"  author = {{{author_str}}},\n"
-
-    if year:
-        bibtex += f"  year = {{{year}}},\n"
-
-    if doi:
-        bibtex += f"  doi = {{{doi}}},\n"
-
-    if doi_url:
-        bibtex += f"  url = {{{doi_url}}},\n"
-
-    if description:
-        bibtex += f"  description = {{{description}}},\n"
-
-    bibtex += "}\n"
-
-    return bibtex
 
 
 def _build_dataset_qr_response(
@@ -384,7 +347,7 @@ def download_all_dataset():
 
     try:
         # Build the ZIP file
-        dataset_service.zip_all_datasets_by_formats(zip_path, formats=selected_formats)
+        downloads.zip_all(zip_path, formats=selected_formats)
 
         # Build the filename with the current date
         current_date = datetime.now().strftime("%Y_%m_%d")
@@ -542,25 +505,6 @@ def get_unsynchronized_dataset(dataset_id):
     return _render_dataset(dataset)
 
 
-def _citation(dataset: DataSet) -> str:
-    """How to cite ``dataset``: its authors (or Anonymous), year, title,
-    publisher and DOI (or its landing, for an identifier of the hub's own),
-    the citation a tombstone keeps."""
-    meta = dataset.ds_meta_data
-    names = [a.name.strip() for a in public_authors(dataset) if a.name]
-    year = (dataset.published_at or dataset.created_at).year
-    parts = [
-        f"{'; '.join(names) or 'Anonymous'} ({year}).",
-        f"{(meta.title or '').strip()}.",
-        f"{fair_metadata.site_publisher(request.host_url).name}.",
-    ]
-    if meta.dataset_doi:
-        parts.append(f"https://doi.org/{meta.dataset_doi}")
-    elif dataset.is_synchronized():
-        parts.append(dataset.get_uvlhub_doi())
-    return " ".join(parts)
-
-
 _MACHINE_FORMATS = (
     "text/turtle",
     "application/x-turtle",
@@ -581,7 +525,7 @@ def _tombstone(dataset: DataSet):
         "doi": meta.dataset_doi,
         "doi_url": f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None,
         "title": meta.title,
-        "citation": _citation(dataset),
+        "citation": citation(dataset, request.host_url),
         "reason": dataset.withdrawal_reason,
         "reason_label": dataset.withdrawal_label(),
         "note": dataset.withdrawal_note,
@@ -608,6 +552,60 @@ def _tombstone(dataset: DataSet):
     if tombstone["doi_url"]:
         resp.headers["Link"] = f'<{tombstone["doi_url"]}>; rel="cite-as"'
     return resp
+
+
+# ── Claims about the authorship (D18) ───────────────────────────────────────
+
+
+@dataset_bp.route(
+    "/datasets/<int:dataset_id>/authorship-claim", methods=["GET", "POST"]
+)
+def authorship_claim(dataset_id):
+    """Ask to be taken off the authors of a published dataset, to have a
+    credit corrected, or to be credited (D18): anyone, with an account or
+    not, since a co-author without one is credited too. The request goes by
+    mail to the dataset's owner and the hub's administrators, who answer
+    it; nothing changes here."""
+    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
+    if not dataset.is_published():
+        abort(404)
+    authors = [author.name for author in dataset.public_authors()]
+    sent = False
+    error = None
+    values = {
+        "name": "",
+        "email": getattr(current_user, "email", "") or "",
+        "kind": "correct",
+        "author": "",
+        "message": "",
+    }
+    if request.method == "POST":
+        values.update({key: request.form.get(key, "") for key in values})
+        # A field no person fills in, which a bot does.
+        if request.form.get("website"):
+            abort(400)
+        author = values["author"] if values["author"] in authors else None
+        try:
+            credits.send_claim(
+                dataset,
+                values["name"],
+                values["email"],
+                values["kind"],
+                values["message"],
+                author=author,
+            )
+            sent = True
+        except credits.ClaimRefused as exc:
+            error = str(exc)
+    return render_template(
+        "dataset/authorship_claim.html",
+        dataset=dataset,
+        authors=authors,
+        kinds=credits.CLAIM_KINDS,
+        values=values,
+        sent=sent,
+        error=error,
+    ), (400 if error else 200)
 
 
 # ── /profile/summary: the user's profile and their datasets ─────────────────

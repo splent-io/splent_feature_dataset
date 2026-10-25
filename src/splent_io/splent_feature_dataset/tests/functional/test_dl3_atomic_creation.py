@@ -32,6 +32,8 @@ def _form(upload_id, parts, **fields):
         "authors[0][name]": "Ada Lovelace",
         "authors[0][affiliation]": "Analytical Engine",
         "authors[0][orcid]": "",
+        # The depositor's own credit ("Add myself").
+        "authors[0][myself]": "1",
         "upload_id": upload_id,
         "upload_parts[]": parts,
     }

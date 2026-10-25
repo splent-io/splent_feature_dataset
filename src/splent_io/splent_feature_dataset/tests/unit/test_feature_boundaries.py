@@ -75,10 +75,11 @@ def test_the_feature_works_without_hubfile(tmp_path):
         "sys.modules['splent_io.splent_feature_hubfile'] = None\n"
         "import splent_io.splent_feature_dataset\n"
         "from splent_io.splent_feature_dataset import (\n"
-        "    creation, hooks, models, routes, routes_api, routes_edit, seeders,\n"
-        "    services,\n"
+        "    api_export, authors, citation, creation, credits, downloads, editing,\n"
+        "    hooks, lineage, models, routes, routes_api, routes_edit, seeders,\n"
+        "    services, stacked, transfers, urls,\n"
         ")\n"
-        "print(services._files())\n"
+        "print(stacked.storage())\n"
     )
     env = {**os.environ, "PROTECTED_UPLOADS_DIR": str(tmp_path)}
 
@@ -92,3 +93,20 @@ def test_the_feature_works_without_hubfile(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.split() == ["None"]
+
+
+def test_the_models_read_no_request_and_call_no_service():
+    """DL-8: a model answers what a dataset is, in a request or out of one
+    (a command, a task). Its addresses are urls.py's, its sizes sizes.py's,
+    and nothing of it reaches the services, the request or who is signed
+    in."""
+    source = (PACKAGE / "models.py").read_text()
+
+    for forbidden in (
+        "from flask import",
+        "flask_login",
+        "current_user",
+        "splent_feature_dataset.services",
+        "DataSetService",
+    ):
+        assert forbidden not in source, forbidden

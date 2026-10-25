@@ -8,6 +8,10 @@ from werkzeug.exceptions import NotFound
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
 from splent_io.splent_feature_dataset import routes as dataset_routes
+from splent_io.splent_feature_dataset import downloads
+from splent_io.splent_feature_dataset.editing import DatasetCommands
+from splent_io.splent_feature_dataset.errors import DatasetMetadataUpdateError
+from splent_io.splent_feature_dataset.lineage import LineageService
 from splent_io.splent_feature_dataset.services import DatasetMetadataValidationError
 from splent_io.splent_feature_dataset.services import (
     DataSetService,
@@ -177,8 +181,8 @@ def test_download_dataset_route_passes_selected_formats_to_service():
         with (
             patch.object(DataSetService, "get_or_404", return_value=dataset),
             patch.object(
-                DataSetService,
-                "zip_from_storage",
+                downloads,
+                "zip_of",
                 return_value="C:\\tmp\\dataset_5.zip",
             ) as p_zip,
             patch(
@@ -204,7 +208,7 @@ def test_download_all_dataset_route_passes_selected_formats_to_service():
 
     with app.test_request_context("/datasets/download/all?formats=uvl&formats=splot"):
         with (
-            patch.object(DataSetService, "zip_all_datasets_by_formats") as p_zip_all,
+            patch.object(downloads, "zip_all") as p_zip_all,
             patch(
                 "splent_io.splent_feature_dataset.routes.send_file",
                 return_value=Response("ok", status=200),
@@ -243,11 +247,11 @@ def test_api_upload_dataset_creates_draft_when_authenticated(test_client):
     _login(test_client)
     dataset = MagicMock()
     dataset.id = 77
+    dataset.feature_models = [MagicMock()]
 
-    with patch.object(
-        DataSetService,
-        "create_draft_from_uvl_import",
-        return_value=(dataset, [MagicMock()]),
+    with patch(
+        "splent_io.splent_feature_dataset.routes_api.import_draft",
+        return_value=dataset,
     ) as mock_create:
         response = test_client.post(
             "/api/v1/datasets/upload",
@@ -307,8 +311,8 @@ def test_edit_metadata_post_ajax_returns_success(test_client):
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(
-            DataSetService,
-            "update_metadata_from_request",
+            DatasetCommands,
+            "update_metadata",
             return_value={"metadata_synced": True, "sync_deferred": False},
         ),
         patch("splent_io.splent_feature_dataset.routes_edit._announce_update"),
@@ -329,8 +333,8 @@ def test_edit_metadata_post_ajax_validation_error_returns_400(test_client):
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(
-            DataSetService,
-            "update_metadata_from_request",
+            DatasetCommands,
+            "update_metadata",
             side_effect=DatasetMetadataValidationError("Invalid ORCID format"),
         ),
     ):
@@ -370,7 +374,7 @@ def test_replace_hubfile_success(test_client):
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(
-            DataSetService, "replace_hubfile", return_value=MagicMock()
+            DatasetCommands, "replace_file", return_value=MagicMock()
         ) as mock_replace,
     ):
         response = test_client.post(
@@ -390,8 +394,8 @@ def test_replace_hubfile_validation_error_returns_400(test_client):
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(
-            DataSetService,
-            "replace_hubfile",
+            DatasetCommands,
+            "replace_file",
             side_effect=DatasetMetadataValidationError("A .uvl file is required."),
         ),
     ):
@@ -424,30 +428,27 @@ def test_new_version_forbidden_for_non_owner(test_client):
     test_client.get("/logout", follow_redirects=True)
 
 
-def test_new_version_success_returns_doi(test_client):
+def test_new_version_opens_the_version_draft(test_client):
+    """It publishes nothing: the version is a draft its owner changes and
+    publishes from My datasets (DL-4)."""
     _login(test_client)
-    owned = MagicMock(user_id=_test_user_id(test_client))
+    owned = MagicMock(user_id=_test_user_id(test_client), dataset_version=1)
     new_dataset = MagicMock(id=42, dataset_version=2)
-    new_dataset.ds_meta_data.dataset_doi = "10.5072/zenodo.999"
-    new_dataset.get_pid.return_value = "10.5072/zenodo.999"
-    new_dataset.provider_label.return_value = "Zenodo"
-    new_dataset.feature_models = []
-    # Indexing is the publication's (dataset-published, sent when it ends),
-    # not the route's.
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "create_new_version", return_value=new_dataset),
+        patch.object(
+            LineageService, "open_version", return_value=new_dataset
+        ) as opened,
     ):
         response = test_client.post(
-            "/dataset/1/new-version",
-            data={"file": (io.BytesIO(b"features\n    Root"), "v2.uvl")},
-            content_type="multipart/form-data",
+            "/dataset/1/new-version", headers={"X-Requested-With": "XMLHttpRequest"}
         )
     assert response.status_code == 200
     body = response.get_json()
     assert body["dataset_id"] == 42
-    assert body["doi"] == "10.5072/zenodo.999"
     assert body["version"] == 2
+    assert body["edit_url"] == "/dataset/edit/42"
+    opened.assert_called_once()
     test_client.get("/logout", follow_redirects=True)
 
 
@@ -457,13 +458,15 @@ def test_new_version_validation_error_returns_400(test_client):
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
         patch.object(
-            DataSetService,
-            "create_new_version",
-            side_effect=DatasetMetadataValidationError("A .uvl file is required."),
+            LineageService,
+            "open_version",
+            side_effect=DatasetMetadataUpdateError(
+                "Only published datasets are versioned."
+            ),
         ),
     ):
         response = test_client.post(
-            "/dataset/1/new-version", data={}, content_type="multipart/form-data"
+            "/dataset/1/new-version", headers={"X-Requested-With": "XMLHttpRequest"}
         )
     assert response.status_code == 400
     test_client.get("/logout", follow_redirects=True)
@@ -496,7 +499,7 @@ def test_delete_dataset_blocked_once_published(test_client):
     owned.is_deletable.return_value = False
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset") as mock_delete,
+        patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.post("/dataset/delete/123", follow_redirects=True)
     mock_delete.assert_not_called()
@@ -511,7 +514,7 @@ def test_delete_dataset_success_for_a_draft(test_client):
     owned.is_deletable.return_value = True
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset") as mock_delete,
+        patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.post("/dataset/delete/123", follow_redirects=True)
     mock_delete.assert_called_once_with(owned)
@@ -526,7 +529,7 @@ def test_delete_dataset_handles_service_error(test_client):
     owned.is_deletable.return_value = True
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset", side_effect=Exception("boom")),
+        patch.object(DatasetCommands, "delete", side_effect=Exception("boom")),
     ):
         response = test_client.post("/dataset/delete/123", follow_redirects=True)
     assert response.status_code == 200
@@ -651,11 +654,12 @@ def test_api_upload_session_path_skips_uvl_validation(test_client):
     dataset = MagicMock()
     dataset.id = 88
 
+    dataset.feature_models = [MagicMock()]
+
     with (
-        patch.object(
-            DataSetService,
-            "create_draft_from_uvl_import",
-            return_value=(dataset, [MagicMock()]),
+        patch(
+            "splent_io.splent_feature_dataset.routes_api.import_draft",
+            return_value=dataset,
         ),
         patch.object(_flamapy(), "check_uvl") as mock_check,
     ):
@@ -843,7 +847,7 @@ def test_api_new_version_success_returns_doi_and_files(test_client):
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
-        patch.object(DataSetService, "create_new_version", return_value=new_dataset),
+        patch.object(LineageService, "new_version", return_value=new_dataset),
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -871,7 +875,7 @@ def test_api_new_version_with_key_rejects_invalid_uvl(test_client):
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
-        patch.object(DataSetService, "create_new_version") as mock_create,
+        patch.object(LineageService, "new_version") as mock_create,
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -891,7 +895,7 @@ def test_api_new_version_rejects_non_utf8_file(test_client):
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
-        patch.object(DataSetService, "create_new_version") as mock_create,
+        patch.object(LineageService, "new_version") as mock_create,
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -912,7 +916,7 @@ def test_api_new_version_rejects_oversized_uvl(test_client):
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
-        patch.object(DataSetService, "create_new_version") as mock_create,
+        patch.object(LineageService, "new_version") as mock_create,
         patch.object(_flamapy(), "check_uvl") as mock_check,
     ):
         response = test_client.post(
@@ -953,7 +957,7 @@ def test_api_new_version_still_publishing_is_a_503_never_a_4xx(test_client):
 
     with (
         patch.object(DataSetService, "get_by_id", return_value=owned),
-        patch.object(DataSetService, "create_new_version", return_value=new_dataset),
+        patch.object(LineageService, "new_version", return_value=new_dataset),
     ):
         response = test_client.post(
             "/api/v1/datasets/1/new-version",
@@ -1001,7 +1005,7 @@ def test_api_delete_dataset_blocked_once_published(test_client):
 
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset") as mock_delete,
+        patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.delete(
             "/api/v1/datasets/1", headers={"X-API-Key": token}
@@ -1019,7 +1023,7 @@ def test_api_delete_dataset_success_for_a_draft(test_client):
 
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset") as mock_delete,
+        patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.delete(
             "/api/v1/datasets/1", headers={"X-API-Key": token}
@@ -1037,7 +1041,7 @@ def test_api_delete_dataset_handles_service_error(test_client):
 
     with (
         patch.object(DataSetService, "get_or_404", return_value=owned),
-        patch.object(DataSetService, "delete_dataset", side_effect=Exception("boom")),
+        patch.object(DatasetCommands, "delete", side_effect=Exception("boom")),
     ):
         response = test_client.delete(
             "/api/v1/datasets/1", headers={"X-API-Key": token}
@@ -1801,34 +1805,39 @@ def test_api_upload_credits_the_authors_it_is_given(test_client):
     assert f"account {_test_user_id(test_client)}" in deposit_for(dataset).notes
 
 
-def test_api_upload_refuses_an_orcid_that_belongs_to_nobody_here(
+def test_api_upload_credits_an_orcid_that_belongs_to_nobody_here(
     test_client, monkeypatch
 ):
-    # An ORCID is machine resolvable: Zenodo turns it into a permanent link to
-    # that researcher's profile. Accepting one on the word of whoever holds an
-    # API key is enough to pin an arbitrary record on a real named person.
-    monkeypatch.setitem(
-        test_client.application.config, "DATASET_PUBLISHER_NAME", "Model Archive"
-    )
+    """D18 (a): a co-author without an account is published with name,
+    affiliation and ORCID, on the depositor's declaration, which the request
+    that sends the authors makes, and kept by the account of the key. The
+    upload refused it, which also told anyone which iDs had signed in here
+    (A08-10)."""
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 
-    with patch.object(DataSetService, "create_draft_from_uvl_import") as mock_create:
-        response = test_client.post(
-            "/api/v1/datasets/upload",
-            headers={"X-API-Key": token},
-            json={
-                "title": "Planted credit",
-                "uvl_content": "features\n    Root",
-                "authors": [
-                    {"name": "Carberry, Josiah", "orcid": "0000-0003-1419-2405"}
-                ],
-            },
-        )
+    response = test_client.post(
+        "/api/v1/datasets/upload",
+        headers={"X-API-Key": token},
+        json={
+            "title": "A co-author without an account",
+            "uvl_content": "features\n    Root",
+            "authors": [{"name": "Carberry, Josiah", "orcid": "0000-0003-1419-2405"}],
+        },
+    )
 
-    assert response.status_code == 400
-    assert "not linked to any account on Model Archive" in response.get_json()["error"]
-    mock_create.assert_not_called()
+    assert response.status_code == 201, response.get_json()
+    dataset = DataSetService().get_by_id(response.get_json()["dataset_id"])
+    [author] = dataset.ds_meta_data.authors
+    assert (author.name, author.orcid, author.user_id) == (
+        "Carberry, Josiah",
+        "0000-0003-1419-2405",
+        None,
+    )
+    assert (author.given_name, author.family_name) == ("Josiah", "Carberry")
+    meta = dataset.ds_meta_data
+    assert meta.authors_declared_at is not None
+    assert meta.authors_declared_by_id == _test_user_id(test_client)
 
 
 def test_api_upload_sanitizes_the_description_it_stores(test_client):
@@ -1927,7 +1936,9 @@ def test_api_upload_rejects_invalid_author_data(test_client):
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 
-    with patch.object(DataSetService, "create_draft_from_uvl_import") as mock_create:
+    with patch(
+        "splent_io.splent_feature_dataset.creation.CreateDataset.from_content"
+    ) as mock_create:
         response = test_client.post(
             "/api/v1/datasets/upload",
             headers={"X-API-Key": token},

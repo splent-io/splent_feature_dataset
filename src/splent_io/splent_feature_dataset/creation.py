@@ -7,9 +7,10 @@ is there or nothing is:
 1. DatasetDraft reads and checks what the dataset says of itself, with the
    same rules wherever it comes from: the title as plain text, the
    description cleaned (DS-1), the publication DOI a DOI or an http(s)
-   address, the tags and the authors (DatasetService.normalize_authors,
-   offline), each one no longer than its column. A field that does not
-   fit is refused before anything is written, with a message that names it.
+   address, the tags, and the authors (AuthorValidator, authors.py, with
+   the depositor's declaration when they name co-authors, credits.py),
+   each one no longer than its column. A field that does not fit is
+   refused before anything is written, with a message that names it.
 2. The files come from an upload under way, hubfile's: the parts the form
    names, already checked as their types ask (HF-4, HF-5), or the content
    the API or the import hands over, staged in an upload of its own in the
@@ -26,21 +27,25 @@ is there or nothing is:
 """
 
 import logging
+import os
 from dataclasses import dataclass, field
 
+from splent_framework.rich_text import is_safe_url, sanitize_html
 from werkzeug.datastructures import MultiDict
 
 from splent_framework.db import db
 
+from splent_io.splent_feature_dataset import authors as author_rules
+from splent_io.splent_feature_dataset import credits
 from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
 from splent_io.splent_feature_dataset.models import (
-    Author,
     DataSet,
     DatasetStatus,
     DatasetVisibility,
     DSMetaData,
     PublicationType,
 )
+from splent_io.splent_feature_dataset.stacked import required
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +66,7 @@ TAGS_MAX_LENGTH = _column_length(DSMetaData.tags)
 def clean_title(value) -> str:
     """The title as plain text on one line, required and no longer than its
     column."""
-    from splent_io.splent_feature_dataset.services import DataSetService
-
-    title = DataSetService._sanitize_person_field(value)
+    title = author_rules.clean_text(value)
     if not title:
         raise DatasetMetadataValidationError("Title is required.")
     if len(title) > TITLE_MAX_LENGTH:
@@ -73,12 +76,36 @@ def clean_title(value) -> str:
     return title
 
 
-def clean_publication_doi(value) -> str:
-    """A DOI or an http(s) address (DataSetService.clean_publication_doi),
-    no longer than its column."""
-    from splent_io.splent_feature_dataset.services import DataSetService
+def clean_description(value) -> str:
+    """A dataset description cut down to what a stored body may hold.
 
-    doi = DataSetService.clean_publication_doi(value)
+    It is the platform's one allowlist, splent_framework's sanitize_html,
+    which the rich_text filter the pages draw the description with runs
+    too. That list holds everything the description editor writes
+    (paragraphs, bold, italic, underline, lists and links) and drops
+    scripts with their text, event handlers, styles and javascript:
+    links. Cleaning on the way in as well keeps the stored copy, the
+    search index and the record the provider receives free of them, and
+    cleaning a cleaned body again changes nothing.
+    """
+    return str(sanitize_html(value or "")).strip()
+
+
+def clean_publication_doi(value) -> str:
+    """The publication DOI a form or a request sent, trimmed, no longer than
+    its column.
+
+    The dataset page links it, so an address a browser would run is
+    refused: javascript:, data: and every scheme but http, https and
+    mailto, read the way is_safe_url reads them. A bare DOI (10.1234/abcd)
+    has no scheme and passes.
+    """
+    doi = (value or "").strip()
+    if not is_safe_url(doi):
+        raise DatasetMetadataValidationError(
+            "The publication DOI must be a DOI, such as 10.1234/abcd, or an "
+            "http or https address."
+        )
     if len(doi) > PUBLICATION_DOI_MAX_LENGTH:
         raise DatasetMetadataValidationError(
             f"The publication DOI is longer than the {PUBLICATION_DOI_MAX_LENGTH} "
@@ -99,10 +126,17 @@ def clean_tags(values) -> list[str]:
     return tags
 
 
-def _upload_service():
-    from splent_io.splent_feature_dataset.services import _required
+def tags_from_form(form) -> list[str]:
+    """The tags a form sends: ``tags[]`` (Tagify's), or a comma separated
+    ``tags``."""
+    tags = form.getlist("tags[]")
+    if tags:
+        return tags
+    return [tag for tag in (form.get("tags") or "").split(",")]
 
-    return _required("UploadSessionService")
+
+def _upload_service():
+    return required("UploadSessionService")
 
 
 @dataclass
@@ -116,6 +150,8 @@ class DatasetDraft:
     tags: list[str] = field(default_factory=list)
     authors: list[dict] = field(default_factory=list)
     anonymous: bool = False
+    # The depositor declared that the co-authors know (credits.py).
+    declared: bool = False
 
     @classmethod
     def build(
@@ -128,20 +164,18 @@ class DatasetDraft:
         authors=None,
         dataset_type="draft",
         default_description="",
-        verify_orcids=False,
-        max_authors=None,
+        max_authors=author_rules.MAX_AUTHORS,
+        depositor=None,
+        declared=False,
+        authors_required=False,
     ) -> "DatasetDraft":
         """The draft these values describe, or DatasetMetadataValidationError
-        naming the first one that does not fit. ``verify_orcids`` asks that
-        each ORCID has signed in to the hub, and ``max_authors`` caps how
-        many there are (the API's rules)."""
-        from splent_io.splent_feature_dataset.services import DataSetService
-
-        service = DataSetService()
-        clean_description = (
-            service.sanitize_description(description) or default_description
-        )
-
+        naming the first one that does not fit. ``depositor`` is the account
+        that creates it, whose own credit is its account's; ``max_authors``
+        caps how many authors there are (API v1's is lower), and
+        ``authors_required`` asks for one at least (the form's, for a draft
+        that names them). A credit that names co-authors takes the
+        depositor's declaration (``declared``)."""
         if publication_type in (None, ""):
             kind = None
         elif isinstance(publication_type, PublicationType):
@@ -159,38 +193,48 @@ class DatasetDraft:
                 f"Invalid dataset type '{dataset_type}'. Allowed values: "
                 f"{', '.join(DATASET_TYPES)}."
             )
-
-        return cls(
+        anonymous = dataset_type == "zenodo_anonymous"
+        draft = cls(
             title=clean_title(title),
-            description=clean_description,
+            description=clean_description(description) or default_description,
             publication_type=kind,
             publication_doi=clean_publication_doi(publication_doi),
             tags=clean_tags(tags),
-            authors=service.normalize_authors(
+            authors=author_rules.AuthorValidator(max_authors).clean(
                 authors or [],
-                verify_orcid_ownership=verify_orcids,
-                max_authors=max_authors,
+                depositor=depositor,
+                required=authors_required and not anonymous,
             ),
-            anonymous=dataset_type == "zenodo_anonymous",
+            anonymous=anonymous,
+            declared=credits.declared(declared),
         )
+        owner_id = getattr(depositor, "id", None)
+        if (
+            not anonymous
+            and credits.co_authors(draft.authors, owner_id)
+            and not draft.declared
+        ):
+            raise DatasetMetadataValidationError(
+                f"Confirm that you may credit your co-authors: {credits.DECLARATION_TEXT}"
+            )
+        return draft
 
     @classmethod
-    def from_form(cls, form) -> "DatasetDraft":
-        """The draft the upload form sends (assets/js/submit.js)."""
-        from splent_io.splent_feature_dataset.services import DataSetService
-
+    def from_form(cls, form, depositor=None) -> "DatasetDraft":
+        """The draft the upload form sends (assets/js/submit.js), by
+        ``depositor``: a draft that names its authors names one at least."""
         form = form if isinstance(form, MultiDict) else MultiDict(form)
-        tags = form.getlist("tags[]")
-        if not tags:
-            tags = [tag for tag in (form.get("tags") or "").split(",")]
         return cls.build(
             title=form.get("title"),
             description=form.get("description"),
             publication_type=form.get("publication_type"),
             publication_doi=form.get("publication_doi"),
-            tags=tags,
-            authors=DataSetService()._parse_authors_from_form(form),
+            tags=tags_from_form(form),
+            authors=author_rules.authors_from_form(form),
             dataset_type=form.get("dataset_type") or "draft",
+            depositor=depositor,
+            declared=form.get(credits.DECLARATION_FIELD),
+            authors_required=True,
         )
 
 
@@ -254,6 +298,14 @@ class CreateDataset:
                 dataset_anonymous=draft.anonymous,
                 api_publisher_user_id=getattr(api_publisher, "id", None),
             )
+            # The authors of an anonymous dataset are its private authorship,
+            # which no output reads (DS-3).
+            if draft.anonymous:
+                meta.private_authors = draft.authors or None
+            else:
+                meta.authors.extend(author_rules.author_rows(draft.authors))
+            if draft.declared:
+                credits.declare(meta, user)
             session.add(meta)
             session.flush()
             dataset = DataSet(
@@ -268,13 +320,6 @@ class CreateDataset:
             )
             session.add(dataset)
             session.flush()
-            # The authors of an anonymous dataset are its private authorship,
-            # which no output reads (DS-3).
-            if draft.anonymous:
-                meta.private_authors = draft.authors or None
-            else:
-                for author in draft.authors:
-                    session.add(Author(ds_meta_data_id=meta.id, **author))
 
             try:
                 hubfiles = uploads.ingest(dataset, upload, staged)
@@ -291,4 +336,59 @@ class CreateDataset:
         logger.info(
             "[CREATE] Dataset %s created with %s files", dataset.id, len(hubfiles)
         )
+        credits.announce(dataset, before=[])
+        author_rules.check_later(draft.authors)
         return dataset
+
+
+def import_draft(
+    user,
+    title,
+    content: str,
+    filename=None,
+    description="",
+    authors=None,
+    api_publisher=None,
+) -> DataSet:
+    """A draft made of one UVL model, ``content``: API v1's upload, and
+    flamapyIDE's way of saving a model, in one transaction.
+
+    ``authors`` is optional. When given (as the request sent them) they
+    become the credit, which lets a service account publish on behalf of
+    the real developer, and the request that sends them is the
+    depositor's declaration that the co-authors know (credits.py). When
+    omitted the draft credits the uploading account's profile.
+    ``api_publisher`` is the account whose API key made the request,
+    recorded on the metadata so a credit given to somebody else stays
+    traceable back to whoever made the claim.
+
+    The model is checked as every file that comes in is (hubfile's file
+    types): one that does not parse is refused, and leaves no draft.
+    """
+    from splent_io.splent_feature_dataset.uvl import is_uvl
+
+    if not (content or "").strip():
+        raise DatasetMetadataValidationError("UVL content is required.")
+    declared = authors is not None
+    if authors is None:
+        author = author_rules.profile_author(getattr(user, "profile", None))
+        authors = [author] if author else []
+
+    draft = DatasetDraft.build(
+        title=title,
+        description=description,
+        authors=authors,
+        default_description="Imported from flamapyIDE.",
+        max_authors=author_rules.MAX_API_AUTHORS,
+        depositor=user,
+        declared=declared,
+    )
+    # The name as it was written, Unicode and all (hubfile's uploads clean
+    # it), or the title's: secure_filename turned 模型.uvl into "uvl" (DL-4).
+    name = os.path.basename((filename or "").replace("\\", "/")).strip()
+    name = name or f"{draft.title.replace('/', '_')}.uvl"
+    if not is_uvl(name):
+        name = f"{name}.uvl"
+    return CreateDataset().from_content(
+        user, draft, name, content.encode("utf-8"), api_publisher=api_publisher
+    )

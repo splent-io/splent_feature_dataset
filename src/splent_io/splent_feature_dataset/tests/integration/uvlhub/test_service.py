@@ -5,12 +5,16 @@ from werkzeug.datastructures import MultiDict
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
 from splent_io.splent_feature_dataset.models import DatasetStatus, DatasetVisibility
+from splent_io.splent_feature_dataset.editing import DatasetCommands
+from splent_io.splent_feature_dataset.lineage import LineageService
 from splent_io.splent_feature_dataset.services import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
     DatasetOwnershipError,
     DataSetService,
 )
+from splent_io.splent_feature_dataset.transfers import TransferService
+from splent_io.splent_feature_dataset.urls import landing_url
 
 from splent_io.splent_feature_dataset.publication import (
     ProviderUnavailable,
@@ -43,6 +47,8 @@ def _mock_dataset_for_edit():
     dataset.is_synchronized.side_effect = lambda: bool(dataset.ds_meta_data.dataset_doi)
     dataset.provider = None
     dataset.publisher_record_id = None
+    # An original, not a new version of another (DL-4).
+    dataset.dataset_origin_id = None
     return dataset
 
 
@@ -65,7 +71,7 @@ def test_get_uvlhub_doi_builds_the_external_url():
         previous = app.config.get("SERVER_NAME")
         app.config["SERVER_NAME"] = "uvlhub.io"
         try:
-            result = DataSetService().get_uvlhub_doi(dataset)
+            result = landing_url(dataset)
         finally:
             app.config["SERVER_NAME"] = previous
 
@@ -73,10 +79,8 @@ def test_get_uvlhub_doi_builds_the_external_url():
 
 
 def test_update_metadata_from_request_success():
-    service = DataSetService()
-    service.repository.session = MagicMock()
-    service.author_repository.create = MagicMock(side_effect=lambda **kwargs: kwargs)
-    service._validate_orcid = MagicMock(side_effect=["0000-0002-1825-0097", ""])
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -97,15 +101,7 @@ def test_update_metadata_from_request_success():
         ]
     )
 
-    with (
-        patch.object(service, "zip_dataset", return_value="C:\\tmp\\dataset_1.zip"),
-        patch(
-            "splent_io.splent_feature_dataset.services.os.path.exists",
-            return_value=True,
-        ),
-        patch("splent_io.splent_feature_dataset.services.shutil.rmtree"),
-    ):
-        result = service.update_metadata_from_request(dataset, form_data)
+    result = service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.title == "Updated dataset"
     assert dataset.ds_meta_data.tags == "tag1,tag2"
@@ -123,14 +119,12 @@ def test_update_metadata_from_request_success():
     assert dataset.ds_meta_data.deposition_id is None
     assert dataset.ds_meta_data.dataset_doi is None
     assert result == {"metadata_synced": True, "sync_deferred": False}
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_duplicate_orcid_raises_validation_error():
-    service = DataSetService()
-    service.repository.session = MagicMock()
-    service.author_repository.create = MagicMock(side_effect=lambda **kwargs: kwargs)
-    service._validate_orcid = MagicMock(return_value="0000-0002-1825-0097")
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -147,33 +141,29 @@ def test_update_metadata_from_request_duplicate_orcid_raises_validation_error():
     with pytest.raises(
         DatasetMetadataValidationError, match="Duplicate author detected: ORCID"
     ):
-        service.update_metadata_from_request(dataset, form_data)
+        service.update_metadata(dataset, form_data)
 
-    service.repository.session.rollback.assert_called_once()
+    service.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_wraps_unexpected_errors():
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
     form_data = MultiDict(
         [("title", "Updated dataset"), ("description", "Updated description")]
     )
 
-    with patch.object(
-        service, "_replace_authors_from_form", side_effect=RuntimeError("boom")
-    ):
+    with patch.object(service, "_replace_authors", side_effect=RuntimeError("boom")):
         with pytest.raises(DatasetMetadataUpdateError, match="boom"):
-            service.update_metadata_from_request(dataset, form_data)
+            service.update_metadata(dataset, form_data)
 
-    service.repository.session.rollback.assert_called_once()
+    service.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_duplicate_name_affiliation_without_orcid():
-    service = DataSetService()
-    service.repository.session = MagicMock()
-    service.author_repository.create = MagicMock(side_effect=lambda **kwargs: kwargs)
-    service._validate_orcid = MagicMock(return_value="")
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -193,14 +183,14 @@ def test_update_metadata_from_request_duplicate_name_affiliation_without_orcid()
         DatasetMetadataValidationError,
         match="Duplicate author detected: same name and affiliation",
     ):
-        service.update_metadata_from_request(dataset, form_data)
+        service.update_metadata(dataset, form_data)
 
-    service.repository.session.rollback.assert_called_once()
+    service.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_invalid_publication_type_falls_back_to_other():
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -211,15 +201,15 @@ def test_update_metadata_from_request_invalid_publication_type_falls_back_to_oth
         ]
     )
 
-    service.update_metadata_from_request(dataset, form_data)
+    service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.publication_type.name == "OTHER"
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_parses_tags_from_csv_when_tags_array_missing():
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -230,17 +220,15 @@ def test_update_metadata_from_request_parses_tags_from_csv_when_tags_array_missi
         ]
     )
 
-    service.update_metadata_from_request(dataset, form_data)
+    service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.tags == "tag1,tag2,tag3"
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_empty_orcid_is_allowed():
-    service = DataSetService()
-    service.repository.session = MagicMock()
-    service.author_repository.create = MagicMock(side_effect=lambda **kwargs: kwargs)
-    service._validate_orcid = MagicMock(return_value="")
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -253,16 +241,16 @@ def test_update_metadata_from_request_empty_orcid_is_allowed():
         ]
     )
 
-    service.update_metadata_from_request(dataset, form_data)
+    service.update_metadata(dataset, form_data)
 
     assert len(dataset.ds_meta_data.authors) == 1
-    assert dataset.ds_meta_data.authors[0]["orcid"] == ""
-    service.repository.session.commit.assert_called_once()
+    assert dataset.ds_meta_data.authors[0].orcid == ""
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_draft_sets_dataset_anonymous_false():
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -273,15 +261,15 @@ def test_update_metadata_from_request_draft_sets_dataset_anonymous_false():
         ]
     )
 
-    service.update_metadata_from_request(dataset, form_data)
+    service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.dataset_anonymous is False
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_synced_dataset_updates_its_record(provider):
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _published_at_the_fake(_mock_dataset_for_edit())
 
     form_data = MultiDict(
@@ -293,7 +281,7 @@ def test_update_metadata_from_request_synced_dataset_updates_its_record(provider
     )
 
     with create_app("testing").app_context():
-        result = service.update_metadata_from_request(dataset, form_data)
+        result = service.update_metadata(dataset, form_data)
 
     [(name, record_id, deposit)] = provider.calls
     assert (name, record_id, deposit.title) == (
@@ -302,14 +290,14 @@ def test_update_metadata_from_request_synced_dataset_updates_its_record(provider
         "Updated dataset",
     )
     assert result == {"metadata_synced": True, "sync_deferred": False}
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_synced_dataset_saves_locally_when_its_provider_is_unavailable(
     provider,
 ):
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _published_at_the_fake(_mock_dataset_for_edit())
     dataset.id = 42
     provider.fail["update_metadata"] = ProviderUnavailable("down")
@@ -323,16 +311,16 @@ def test_update_metadata_from_request_synced_dataset_saves_locally_when_its_prov
     )
 
     with create_app("testing").app_context():
-        result = service.update_metadata_from_request(dataset, form_data)
+        result = service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.metadata_synced is False
     assert result == {"metadata_synced": False, "sync_deferred": True}
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_synced_dataset_without_its_record_raises():
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = "10.1234/demo"
     dataset.ds_meta_data.deposition_id = None
@@ -349,9 +337,9 @@ def test_update_metadata_from_request_synced_dataset_without_its_record_raises()
         create_app("testing").app_context(),
         pytest.raises(DatasetMetadataUpdateError, match="holds its record"),
     ):
-        service.update_metadata_from_request(dataset, form_data)
+        service.update_metadata(dataset, form_data)
 
-    service.repository.session.rollback.assert_called_once()
+    service.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_refuses_to_turn_a_published_dataset_into_a_draft(
@@ -359,8 +347,8 @@ def test_update_metadata_from_request_refuses_to_turn_a_published_dataset_into_a
 ):
     # It used to clear the DOI and the deposition of a record that stays at
     # its provider for good (DS-4).
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _published_at_the_fake(_mock_dataset_for_edit())
 
     form_data = MultiDict(
@@ -372,20 +360,20 @@ def test_update_metadata_from_request_refuses_to_turn_a_published_dataset_into_a
     )
 
     with pytest.raises(DatasetMetadataValidationError, match="cannot go back to draft"):
-        service.update_metadata_from_request(dataset, form_data)
+        service.update_metadata(dataset, form_data)
 
     assert dataset.ds_meta_data.dataset_doi == "10.1234/demo"
     assert dataset.ds_meta_data.deposition_id == 99
     assert provider.calls == []
-    service.repository.session.commit.assert_not_called()
-    service.repository.session.rollback.assert_called_once()
+    service.session.commit.assert_not_called()
+    service.session.rollback.assert_called_once()
 
 
 def test_update_metadata_from_request_never_publishes_a_draft(provider):
     # Publishing mints a DOI nobody can take back, so an edit that asks for
     # zenodo leaves the draft a draft (DS-4): publishing is a step of its own.
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -395,17 +383,17 @@ def test_update_metadata_from_request_never_publishes_a_draft(provider):
             ("dataset_type", "zenodo"),
         ]
     )
-    service.update_metadata_from_request(dataset, form_data)
+    service.update_metadata(dataset, form_data)
 
     assert provider.calls == []
     assert dataset.ds_meta_data.dataset_doi is None
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_of_a_draft_does_not_need_a_provider():
     # The provider down, or not installed: a draft is edited all the same.
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
 
     form_data = MultiDict(
@@ -416,17 +404,17 @@ def test_update_metadata_from_request_of_a_draft_does_not_need_a_provider():
         ]
     )
 
-    result = service.update_metadata_from_request(dataset, form_data)
+    result = service.update_metadata(dataset, form_data)
 
     assert result == {"metadata_synced": True, "sync_deferred": False}
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
 
 
 def test_update_metadata_from_request_without_type_preserves_synced_state(provider):
     # A POST that omits dataset_type must default to the dataset's current state,
     # not "draft": editing a synced dataset re-syncs its record and keeps the DOI.
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _published_at_the_fake(_mock_dataset_for_edit())
 
     form_data = MultiDict(
@@ -434,7 +422,7 @@ def test_update_metadata_from_request_without_type_preserves_synced_state(provid
     )
 
     with create_app("testing").app_context():
-        result = service.update_metadata_from_request(dataset, form_data)
+        result = service.update_metadata(dataset, form_data)
 
     assert provider.names() == ["update_metadata"]
     assert dataset.ds_meta_data.dataset_doi == "10.1234/demo"
@@ -445,8 +433,8 @@ def test_update_metadata_from_request_without_type_keeps_anonymous_synced_state(
     provider,
 ):
     # Same guard for anonymous datasets: omitting dataset_type keeps them synced.
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _published_at_the_fake(_mock_dataset_for_edit(), record_id="7")
     dataset.ds_meta_data.dataset_doi = "10.1234/anon"
     dataset.ds_meta_data.dataset_anonymous = True
@@ -454,7 +442,7 @@ def test_update_metadata_from_request_without_type_keeps_anonymous_synced_state(
     form_data = MultiDict([("title", "Anon")])
 
     with create_app("testing").app_context():
-        result = service.update_metadata_from_request(dataset, form_data)
+        result = service.update_metadata(dataset, form_data)
 
     [(name, record_id, deposit)] = provider.calls
     assert (name, record_id, deposit.title) == ("update_metadata", "7", "Anon")
@@ -464,42 +452,42 @@ def test_update_metadata_from_request_without_type_keeps_anonymous_synced_state(
 
 
 def test_replace_hubfile_rejects_published_dataset():
-    service = DataSetService()
+    service = DatasetCommands()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = "10.1234/published"
 
     with pytest.raises(DatasetMetadataUpdateError, match="versioned"):
-        service.replace_hubfile(dataset, 1, MagicMock(filename="a.uvl"))
+        service.replace_file(dataset, 1, MagicMock(filename="a.uvl"))
 
 
 def test_replace_hubfile_rejects_file_not_in_dataset():
-    service = DataSetService()
+    service = DatasetCommands()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = None
     dataset.feature_models = []
 
     with pytest.raises(DatasetMetadataValidationError, match="does not belong"):
-        service.replace_hubfile(dataset, 999, MagicMock(filename="a.uvl"))
+        service.replace_file(dataset, 999, MagicMock(filename="a.uvl"))
 
 
 def test_replace_hubfile_requires_a_file():
     """Which file it may be is its type's to say (hubfile's replace_content
     checks the new content as the file's type asks)."""
-    service = DataSetService()
+    service = DatasetCommands()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = None
     hubfile = MagicMock(id=5)
     dataset.files.return_value = [hubfile]  # hubfiles hang off the dataset here
 
     with pytest.raises(DatasetMetadataValidationError, match="A file is required"):
-        service.replace_hubfile(dataset, 5, MagicMock(filename=""))
+        service.replace_file(dataset, 5, MagicMock(filename=""))
 
 
 def test_replace_hubfile_hands_the_new_content_to_hubfile_and_resignals(tmp_path):
     from contextlib import contextmanager
 
-    service = DataSetService()
-    service.repository.session = MagicMock()
+    service = DatasetCommands()
+    service.session = MagicMock()
     dataset = _mock_dataset_for_edit()
     dataset.ds_meta_data.dataset_doi = None
     hubfile = MagicMock(id=5)
@@ -518,15 +506,15 @@ def test_replace_hubfile_hands_the_new_content_to_hubfile_and_resignals(tmp_path
     storage = MagicMock(temporary_dir=temporary_dir)
     located = {"HubfileService": hubfile_service, "StorageService": storage}
     with patch(
-        "splent_io.splent_feature_dataset.services._required",
+        "splent_io.splent_feature_dataset.editing.required",
         side_effect=located.__getitem__,
     ):
-        result = service.replace_hubfile(dataset, 5, file_storage)
+        result = service.replace_file(dataset, 5, file_storage)
 
     path = str(tmp_path / "replacement")
     file_storage.save.assert_called_once_with(path)
     hubfile_service.replace_content.assert_called_once_with(hubfile, path)
-    service.repository.session.commit.assert_called_once()
+    service.session.commit.assert_called_once()
     hubfile_service.notify_changed.assert_called_once_with(hubfile)
     assert result is hubfile
 
@@ -721,7 +709,7 @@ def test_discard_unpublished_version_refuses_a_row_that_names_a_deposition(
 
     _, (v1,) = _make_lineage("guard@example.com", versions=1)
 
-    DataSetService()._discard_unpublished_version(v1)
+    LineageService().discard_unpublished_version(v1)
 
     assert DataSetRepository().get_by_id(v1.id) is not None
 
@@ -734,7 +722,7 @@ def test_clone_does_not_inherit_the_concept_doi_of_its_origin(test_app, clean_da
         "clone-concept@example.com", versions=1, concept_doi="10.5072/zenodo.10"
     )
 
-    clone = DataSetService()._clone_as_new_version(v1, owner)
+    clone = LineageService()._clone(v1, owner)
 
     assert clone.ds_meta_data.dataset_concept_doi is None
     assert clone.dataset_origin_id == v1.id
@@ -750,7 +738,7 @@ def test_publishing_a_clone_stores_the_concept_doi_its_provider_actually_gave_it
         "clone-publish@example.com", versions=1, concept_doi="10.5072/zenodo.10"
     )
     service = DataSetService()
-    clone = service._clone_as_new_version(v1, owner)
+    clone = LineageService()._clone(v1, owner)
     store_file(clone)
 
     service.publish(clone)
@@ -772,6 +760,7 @@ def _make_lineage(email, versions=2, concept_doi=None, user=None):
     from splent_io.splent_feature_auth.repositories import UserRepository
     from splent_io.splent_feature_dataset.models import PublicationType
     from splent_io.splent_feature_dataset.repositories import (
+        AuthorRepository,
         DataSetRepository,
         DSMetaDataRepository,
     )
@@ -787,6 +776,10 @@ def _make_lineage(email, versions=2, concept_doi=None, user=None):
             dataset_doi=f"10.5072/zenodo.{version}",
             dataset_concept_doi=concept_doi,
             deposition_id=version,
+        )
+        # Its owner's own credit: a dataset is published with an author.
+        AuthorRepository().create(
+            name="Lovelace, Ada", ds_meta_data_id=meta.id, user_id=owner.id
         )
         dataset = DataSetRepository().create(
             user_id=owner.id,
@@ -805,7 +798,7 @@ def test_store_concept_doi_backfills_every_version_of_the_lineage(
 ):
     _, (v1, v2) = _make_lineage("concept-store@example.com")
 
-    DataSetService().store_concept_doi(v2, "10.5072/zenodo.0")
+    LineageService().store_concept_doi(v2, "10.5072/zenodo.0")
 
     assert v1.ds_meta_data.dataset_concept_doi == "10.5072/zenodo.0"
     assert v2.ds_meta_data.dataset_concept_doi == "10.5072/zenodo.0"
@@ -822,7 +815,7 @@ def test_store_concept_doi_overwrites_the_value_of_the_dataset_it_is_given(
         "concept-keep@example.com", concept_doi="10.5072/zenodo.0"
     )
 
-    DataSetService().store_concept_doi(v2, "10.5072/zenodo.999")
+    LineageService().store_concept_doi(v2, "10.5072/zenodo.999")
 
     assert v2.ds_meta_data.dataset_concept_doi == "10.5072/zenodo.999"
     # A sibling that already carries a different value belongs to a different
@@ -851,7 +844,7 @@ def test_a_concept_doi_that_cannot_be_kept_leaves_the_publication_done(
     service = DataSetService()
 
     with patch.object(
-        DataSetService,
+        LineageService,
         "store_concept_doi",
         side_effect=RuntimeError("lock wait timeout"),
     ):
@@ -927,7 +920,7 @@ def test_get_lineage_by_concept_doi_returns_the_chain_oldest_first(
         "lineage-concept@example.com", versions=3, concept_doi="10.5072/zenodo.0"
     )
 
-    lineage = DataSetService().get_lineage_by_concept_doi("10.5072/zenodo.0")
+    lineage = LineageService().get_lineage_by_concept_doi("10.5072/zenodo.0")
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id, v3.id]
 
@@ -937,7 +930,7 @@ def test_get_lineage_by_concept_doi_is_empty_when_unknown(test_app, clean_databa
         "lineage-unknown@example.com", versions=1, concept_doi="10.5072/zenodo.0"
     )
 
-    assert DataSetService().get_lineage_by_concept_doi("10.5072/zenodo.404") == []
+    assert LineageService().get_lineage_by_concept_doi("10.5072/zenodo.404") == []
 
 
 def test_get_lineage_by_concept_doi_keeps_versions_that_predate_the_column(
@@ -946,7 +939,7 @@ def test_get_lineage_by_concept_doi_keeps_versions_that_predate_the_column(
     _, (v1, v2) = _make_lineage("lineage-legacy@example.com", versions=2)
     v2.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.0"
 
-    lineage = DataSetService().get_lineage_by_concept_doi("10.5072/zenodo.0")
+    lineage = LineageService().get_lineage_by_concept_doi("10.5072/zenodo.0")
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
 
@@ -961,15 +954,14 @@ def test_get_lineage_by_concept_doi_leaves_out_a_version_from_another_concept(
     _, (v1, v2) = _make_lineage("lineage-divergent@example.com", versions=2)
     v1.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.10"
     v2.ds_meta_data.dataset_concept_doi = "10.5072/zenodo.20"
-    service = DataSetService()
 
     assert [
         dataset.id
-        for dataset in service.get_lineage_by_concept_doi("10.5072/zenodo.10")
+        for dataset in LineageService().get_lineage_by_concept_doi("10.5072/zenodo.10")
     ] == [v1.id]
     assert [
         dataset.id
-        for dataset in service.get_lineage_by_concept_doi("10.5072/zenodo.20")
+        for dataset in LineageService().get_lineage_by_concept_doi("10.5072/zenodo.20")
     ] == [v2.id]
 
 
@@ -1038,7 +1030,7 @@ def test_transfer_ownership_moves_the_whole_lineage_and_keeps_its_files(
     key = stored.storage_key
     old, folder = _legacy(tmp_path, owner.id, v2)
 
-    lineage = DataSetService().transfer_ownership(v2, service_account)
+    lineage = TransferService().move(v2, service_account)
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
     assert v1.user_id == service_account.id
@@ -1061,7 +1053,7 @@ def test_transfer_ownership_works_without_files_on_disk(
         email="transfer-nofiles-to@example.com", password="pw-123456"
     )
 
-    DataSetService().transfer_ownership(v1, service_account)
+    TransferService().move(v1, service_account)
 
     assert v1.user_id == service_account.id
 
@@ -1074,7 +1066,7 @@ def test_transfer_ownership_rejects_the_current_owner(
     owner, (v1,) = _make_lineage("transfer-self@example.com", versions=1)
 
     with pytest.raises(DatasetOwnershipError, match="already belongs"):
-        DataSetService().transfer_ownership(v1, owner)
+        TransferService().move(v1, owner)
 
 
 def test_transfer_ownership_refuses_a_lineage_split_across_accounts(
@@ -1094,7 +1086,7 @@ def test_transfer_ownership_refuses_a_lineage_split_across_accounts(
     v1.user_id = other.id
 
     with pytest.raises(DatasetOwnershipError, match="split across several accounts"):
-        DataSetService().transfer_ownership(v2, target)
+        TransferService().move(v2, target)
 
     assert v2.user_id == owner.id
 
@@ -1139,7 +1131,7 @@ def test_transfer_ownership_moves_every_branch_of_a_split_lineage(
     branch_b = child("10.5072/zenodo.202")
     files = [_store(tmp_path, dataset) for dataset in (v1, branch_a, branch_b)]
 
-    moved = DataSetService().transfer_ownership(branch_b, target)
+    moved = TransferService().move(branch_b, target)
 
     assert [dataset.id for dataset in moved] == [v1.id, branch_a.id, branch_b.id]
     for dataset in (v1, branch_a, branch_b):
@@ -1169,7 +1161,7 @@ def test_request_ownership_transfer_moves_nothing_until_it_is_accepted(
     with patch(
         "splent_io.splent_feature_mail.services.MailService.send"
     ) as mail_service:
-        transfer = DataSetService().request_ownership_transfer(
+        transfer = TransferService().request(
             v1, owner, recipient, message="please take it"
         )
 
@@ -1192,11 +1184,10 @@ def test_accept_ownership_transfer_moves_the_whole_lineage(
     recipient = UserRepository().create(
         email="accept-to@example.com", password="pw-123456"
     )
-    service = DataSetService()
 
     with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = service.request_ownership_transfer(v1, owner, recipient)
-        lineage = service.accept_ownership_transfer(transfer, recipient)
+        transfer = TransferService().request(v1, owner, recipient)
+        lineage = TransferService().accept(transfer, recipient)
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
     assert v1.user_id == recipient.id
@@ -1217,17 +1208,16 @@ def test_declined_transfer_leaves_the_dataset_where_it_was(
     recipient = UserRepository().create(
         email="decline-to@example.com", password="pw-123456"
     )
-    service = DataSetService()
 
     with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = service.request_ownership_transfer(v1, owner, recipient)
-        service.decline_ownership_transfer(transfer, recipient)
+        transfer = TransferService().request(v1, owner, recipient)
+        TransferService().decline(transfer, recipient)
 
     assert transfer.status == DatasetTransferStatus.DECLINED
     assert v1.user_id == owner.id
 
     with pytest.raises(DatasetOwnershipError, match="already declined"):
-        service.accept_ownership_transfer(transfer, recipient)
+        TransferService().accept(transfer, recipient)
 
 
 def test_only_the_receiving_account_can_accept_a_transfer(
@@ -1244,15 +1234,14 @@ def test_only_the_receiving_account_can_accept_a_transfer(
     stranger = UserRepository().create(
         email="wrong-accept-stranger@example.com", password="pw-123456"
     )
-    service = DataSetService()
 
     with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = service.request_ownership_transfer(v1, owner, recipient)
+        transfer = TransferService().request(v1, owner, recipient)
 
     with pytest.raises(
         DatasetOwnershipError, match="Only the account the dataset was offered to"
     ):
-        service.accept_ownership_transfer(transfer, stranger)
+        TransferService().accept(transfer, stranger)
 
     assert v1.user_id == owner.id
 
@@ -1271,14 +1260,13 @@ def test_a_second_offer_on_the_same_lineage_is_refused(
     second = UserRepository().create(
         email="double-offer-two@example.com", password="pw-123456"
     )
-    service = DataSetService()
 
     with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        service.request_ownership_transfer(v1, owner, first)
+        TransferService().request(v1, owner, first)
         with pytest.raises(DatasetOwnershipError, match="already pending"):
             # Any member of the lineage blocks the next offer: the whole chain
             # travels together.
-            service.request_ownership_transfer(v2, owner, second)
+            TransferService().request(v2, owner, second)
 
 
 def test_a_cancelled_offer_can_no_longer_be_accepted(
@@ -1293,15 +1281,14 @@ def test_a_cancelled_offer_can_no_longer_be_accepted(
     recipient = UserRepository().create(
         email="cancel-to@example.com", password="pw-123456"
     )
-    service = DataSetService()
 
     with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = service.request_ownership_transfer(v1, owner, recipient)
-    service.cancel_ownership_transfer(transfer, owner)
+        transfer = TransferService().request(v1, owner, recipient)
+    TransferService().cancel(transfer, owner)
 
     assert transfer.status == DatasetTransferStatus.CANCELLED
     with pytest.raises(DatasetOwnershipError, match="already cancelled"):
-        service.accept_ownership_transfer(transfer, recipient)
+        TransferService().accept(transfer, recipient)
     assert v1.user_id == owner.id
 
 
@@ -1326,7 +1313,7 @@ def test_transfer_ownership_puts_back_the_files_it_moved_when_it_fails(
 
     with patch.object(db.session, "commit", side_effect=RuntimeError("down")):
         with pytest.raises(RuntimeError, match="down"):
-            DataSetService().transfer_ownership(v1, target)
+            TransferService().move(v1, target)
 
     db.session.expire_all()
     assert (folder / "uvl" / "legacy.uvl").exists()

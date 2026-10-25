@@ -1,0 +1,99 @@
+{% extends shell('app') %}
+{% from "dataset/_icons.html" import icon %}
+
+{#- The claim channel of D18: anyone a published dataset credits, with an
+    account or not, asks to be taken off its authors, to have their credit
+    corrected, or to be credited. The request goes by mail to the dataset's
+    owner and the hub's administrators (credits.send_claim), who answer it;
+    nothing changes here. -#}
+{% set title = "Report an authorship or privacy issue" %}
+
+{% block head_extra %}
+    <meta name="robots" content="noindex">
+{% endblock %}
+
+{% block breadcrumb %}
+<ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="/">Home</a></li>
+    <li class="breadcrumb-item"><a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a></li>
+    <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
+</ol>
+{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-12 col-lg-9 col-xl-8">
+        <div class="card">
+            <div class="card-body p-4 p-lg-5">
+                <h1 class="h3 fw-bold mb-2">{{ title }}</h1>
+                <p class="text-muted mb-4">
+                    About <a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a>.
+                    If this dataset credits you and it should not, or its credit says something wrong about you,
+                    say so here. Its owner and the administrators of this site read it, and answer you at the address you give.
+                </p>
+
+                {% if sent %}
+                <div class="alert alert-success d-flex align-items-start gap-3 mb-0" role="status">
+                    {{ icon('check-circle', size=20, class_='mt-1') }}
+                    <div>
+                        <strong>Your request was sent.</strong>
+                        <span class="d-block mt-1">You will be answered at {{ values.email }}.</span>
+                    </div>
+                </div>
+                {% else %}
+                {% if error %}
+                <div class="alert alert-danger" role="alert">{{ error }}</div>
+                {% endif %}
+                <form method="POST" action="{{ url_for('dataset.authorship_claim', dataset_id=dataset.id) }}" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {#- Nobody fills this in but a bot. -#}
+                    <div class="d-none" aria-hidden="true">
+                        <label for="claim_website">Website</label>
+                        <input type="text" name="website" id="claim_website" tabindex="-1" autocomplete="off">
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="claim_name">Your name <span class="text-danger" aria-hidden="true">*</span></label>
+                            <input type="text" class="form-control" name="name" id="claim_name" maxlength="200" required value="{{ values.name }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="claim_email">Your email <span class="text-danger" aria-hidden="true">*</span></label>
+                            <input type="email" class="form-control" name="email" id="claim_email" maxlength="200" required value="{{ values.email }}">
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="claim_kind">What you ask for</label>
+                        <select class="form-select" name="kind" id="claim_kind">
+                            {% for value, label in kinds.items() %}
+                            <option value="{{ value }}"{% if values.kind == value %} selected{% endif %}>{{ label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% if authors %}
+                    <div class="mb-3">
+                        <label class="form-label" for="claim_author">The author it is about</label>
+                        <select class="form-select" name="author" id="claim_author">
+                            <option value="">None of them, or not one in particular</option>
+                            {% for name in authors %}
+                            <option value="{{ name }}"{% if values.author == name %} selected{% endif %}>{{ name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endif %}
+                    <div class="mb-4">
+                        <label class="form-label" for="claim_message">What is wrong <span class="text-danger" aria-hidden="true">*</span></label>
+                        <textarea class="form-control" name="message" id="claim_message" rows="5" maxlength="2000" required>{{ values.message }}</textarea>
+                    </div>
+                    <div class="d-flex justify-content-end gap-2">
+                        <a href="{{ dataset.get_uvlhub_doi() }}" class="btn btn-light">Cancel</a>
+                        <button type="submit" class="btn btn-primary">
+                            {{ icon('flag', size=16, class_='me-1') }}Send the request
+                        </button>
+                    </div>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

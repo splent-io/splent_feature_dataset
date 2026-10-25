@@ -23,6 +23,25 @@
 
 {% block content %}
 
+{#- A version draft (DL-4): a draft of its own, with the files of the version
+    it comes from, published from My datasets once it is ready. -#}
+{% if version_changes is defined and version_changes %}
+{% set origin = dataset.dataset_origin %}
+<div class="alert alert-info d-flex align-items-start gap-3 mb-4" role="status" id="version-draft-notice">
+    {{ icon('git-branch', size=20, class_='mt-1') }}
+    <div>
+        <strong>Version {{ dataset.dataset_version }} of {{ origin.ds_meta_data.title if origin else dataset.ds_meta_data.title }}, a draft.</strong>
+        It started with every file of version {{ origin.dataset_version if origin else dataset.dataset_version - 1 }}: add, replace and remove them in the last step, then publish it from My datasets, which shows what changed before it asks you to confirm.
+        <span class="d-block small mt-1">
+            {{ version_changes.kept | length }} kept,
+            {{ version_changes.replaced | length }} replaced,
+            {{ version_changes.added | length }} added,
+            {{ version_changes.removed | length }} removed.
+        </span>
+    </div>
+</div>
+{% endif %}
+
 {#- The steps. assets/js/stepper_widget.js moves between them: the nav
     entries and the panels go by data-stepper-element, the buttons by
     data-stepper-action. The edit form keeps the upload step in the page,
@@ -83,6 +102,8 @@
                     the scripts and the server know an anonymous dataset by. -#}
                 {% set published = dataset and dataset.ds_meta_data.dataset_doi %}
                 {% set anonymous = dataset and dataset.ds_meta_data.dataset_anonymous %}
+                {#- A new version names its authors as the version it comes from. -#}
+                {% set version_draft = dataset and dataset.dataset_origin_id and not published %}
                 {% if published %}
                     {% set current_type = 'zenodo_anonymous' if anonymous else 'zenodo' %}
                     {% set type_options = [
@@ -103,7 +124,7 @@
                         authors" below, which asks for a confirmation (DS-3). -#}
                     <input type="radio" class="btn-check" name="dataset_type" value="{{ type_val }}" id="{{ type_val }}"
                         {% if current_type == type_val %}checked{% endif %}
-                        {% if type_val != current_type and (published or anonymous) %}disabled{% endif %} />
+                        {% if type_val != current_type and (published or anonymous or version_draft) %}disabled{% endif %} />
                     <label class="btn btn-outline-primary dataset-type-option w-100 d-flex align-items-center gap-3 p-3 text-start" for="{{ type_val }}">
                         {{ icon(type_icon, size=28) }}
                         <span class="dataset-type-label fw-bold">{{ type_label }}</span>
@@ -115,7 +136,7 @@
                     {{ icon('info', size=14, class_='me-1') }}Saving never publishes. You publish the draft from My datasets when it is ready, which mints its DOI for good.
                 </p>
                 {% endif %}
-                {% if anonymous and not published and endpoint_exists('dataset.name_authors') %}
+                {% if anonymous and not published and not version_draft and endpoint_exists('dataset.name_authors') %}
                 <div class="border rounded p-3 mt-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
                     <span class="small">This draft names nobody. Its authors are kept apart, and only you see them.</span>
                     <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#nameAuthorsModal">
@@ -191,7 +212,10 @@
             <section class="d-none" data-stepper-element="content" aria-labelledby="dataset_step_4">
                 <div class="mb-4">
                     <h2 class="h4 mb-1" id="dataset_step_4">Setup authors</h2>
-                    <p class="text-muted mb-0">Drag an author by its handle to change the order.</p>
+                    <p class="text-muted mb-0">
+                        One author at least, in the order the citation names them: drag an author by its handle to move it.
+                        An ORCID iD linked to an account here credits that account, which is told when the dataset is published.
+                    </p>
                 </div>
                 <div class="dataset-authors" id="authors-container"></div>
                 <div class="d-flex flex-wrap gap-2">
@@ -202,6 +226,13 @@
                         {{ icon('user-plus', class_='me-1') }}Add myself
                     </button>
                 </div>
+                {#- Crediting anyone but oneself takes the depositor's word that
+                    they know (D18): shown while the list names a co-author. -#}
+                <div class="form-check border rounded p-3 ps-5 mt-4 d-none" id="authors-declaration">
+                    <input class="form-check-input" type="checkbox" name="authors_declared" value="1" id="authorsDeclared">
+                    <label class="form-check-label" for="authorsDeclared">{{ declaration_text | default("The co-authors know that their name, affiliation and ORCID are published with this dataset, permanently.", true) }}</label>
+                    <div class="form-text">Anyone credited can ask, from the dataset's page, to be taken off or corrected.</div>
+                </div>
             </section>
 
             {# ── STEP 5 — Summary / Save ── #}
@@ -211,40 +242,71 @@
                 </div>
                 <div id="summary"></div>
 
-                {# ── File management (edit mode, drafts only) ── #}
-                {% if is_edit and dataset and not dataset.ds_meta_data.dataset_doi %}
+                {# ── The files of a draft (a version draft among them, DL-4) ── #}
+                {% if is_edit and dataset and not dataset.is_synchronized() %}
                 <hr class="my-4">
                 <div id="uvl-files-manager">
                     <h3 class="h5 mb-1">{{ Files_noun }}</h3>
-                    <p class="text-muted small mb-3">Replace a file with a different one. The draft is updated in place.</p>
+                    <p class="text-muted small mb-3">Replace a file with another content, or remove it: the draft keeps one at least. The files you add below join it when you save.</p>
+                    {% set changes = version_changes if version_changes is defined and version_changes else none %}
                     {% for hf in dataset.files() %}
-                        <div class="d-flex align-items-center justify-content-between border rounded p-3 mb-2">
-                            <span class="fw-semibold">{{ icon('file-text', size=16, class_='me-2') }}{{ hf.name }}</span>
-                            <label class="btn btn-sm btn-outline-primary mb-0">
-                                Replace
-                                <input type="file"{% if hubfile_accept is defined and hubfile_accept(hf) %} accept="{{ hubfile_accept(hf) }}"{% endif %} class="d-none js-replace-uvl"
-                                       data-replace-url="{{ url_for('dataset.replace_hubfile', dataset_id=dataset.id, hubfile_id=hf.id) }}" />
-                            </label>
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 border rounded p-3 mb-2">
+                            <span class="fw-semibold">{{ icon('file-text', size=16, class_='me-2') }}{{ hf.relative_path }}
+                                {% if changes and hf.relative_path in changes.added %}<span class="badge text-bg-success ms-2">Added</span>{% endif %}
+                                {% if changes and hf.relative_path in changes.replaced %}<span class="badge text-bg-warning ms-2">Replaced</span>{% endif %}
+                            </span>
+                            <span class="d-flex gap-2">
+                                <label class="btn btn-sm btn-outline-primary mb-0">
+                                    Replace
+                                    <input type="file"{% if hubfile_accept is defined and hubfile_accept(hf) %} accept="{{ hubfile_accept(hf) }}"{% endif %} class="d-none js-replace-uvl"
+                                           data-replace-url="{{ url_for('dataset.replace_hubfile', dataset_id=dataset.id, hubfile_id=hf.id) }}" />
+                                </label>
+                                {% if endpoint_exists('dataset.remove_hubfile') %}
+                                <button type="button" class="btn btn-sm btn-outline-danger js-remove-file"
+                                        data-remove-url="{{ url_for('dataset.remove_hubfile', dataset_id=dataset.id, hubfile_id=hf.id) }}"
+                                        data-file-name="{{ hf.relative_path }}"
+                                        {% if dataset.files() | length <= 1 %}disabled title="A dataset keeps one file at least"{% endif %}>
+                                    {{ icon('x', size=14, class_='me-1') }}Remove
+                                </button>
+                                {% endif %}
+                            </span>
                         </div>
                     {% endfor %}
+                    {% if changes and changes.removed %}
+                    <p class="small text-muted mb-2">Removed from version {{ dataset.dataset_origin.dataset_version }}: {{ changes.removed | join(', ') }}.</p>
+                    {% endif %}
                     <div id="uvl-replace-msg" class="mt-3 small" aria-live="polite"></div>
+                    {#- The zone of the features that take files (hubfile), as in the
+                        upload: what it stages joins the draft when it is saved. -#}
+                    {% set add_zone %}{% for hook in get_template_hooks("dataset.form.upload") %}{{ hook([], upload_id=none) | safe }}{% endfor %}{% endset %}
+                    {% if add_zone | trim %}
+                    <h4 class="h6 mt-4 mb-2">Add files</h4>
+                    <div class="dataset-upload-zone">{{ add_zone }}</div>
+                    {% endif %}
                 </div>
-                {% elif is_edit and dataset and dataset.ds_meta_data.dataset_doi %}
+                {% elif is_edit and dataset and dataset.is_published() %}
                 <hr class="my-4">
                 <div id="uvl-version-manager">
                     <h3 class="h5 mb-1">New version</h3>
+                    {% if open_version is defined and open_version %}
                     <p class="text-muted small mb-3">
-                        Published (DOI {{ dataset.ds_meta_data.dataset_doi }}, version {{ dataset.dataset_version }}).
-                        Uploading a new file publishes a new version on Zenodo with its own DOI, linked to this one.
+                        Version {{ open_version.dataset_version }} of this dataset is a draft: change it, and publish it from My datasets.
                     </p>
-                    <label class="btn btn-sm btn-outline-primary mb-0">
-                        Upload new version{% if hubfile_accept is defined and hubfile_accept() %} ({{ hubfile_accept() }}){% endif %}
-                        <input type="file"{% if hubfile_accept is defined and hubfile_accept() %} accept="{{ hubfile_accept() }}"{% endif %} class="d-none" id="js-new-version"
-                               data-version-url="{{ url_for('dataset.new_dataset_version', dataset_id=dataset.id) }}"
-                               data-edit-url-prefix="{{ url_for('dataset.edit_metadata', dataset_id=0)[:-1] }}"
-                               data-list-url="{{ url_for('dataset.list_dataset') }}" />
-                    </label>
-                    <div id="uvl-version-msg" class="mt-3 small" aria-live="polite"></div>
+                    <a href="{{ url_for('dataset.edit_metadata', dataset_id=open_version.id) }}" class="btn btn-sm btn-outline-primary">
+                        {{ icon('git-branch', size=16, class_='me-1') }}Continue version {{ open_version.dataset_version }}
+                    </a>
+                    {% else %}
+                    <p class="text-muted small mb-3">
+                        Published ({{ dataset.identifier_label() }} {{ dataset.get_pid() }}, version {{ dataset.dataset_version }}).
+                        A new version is a draft with every file of this one: you add, replace and remove files there, and publish it from My datasets, with an identifier of its own linked to this one.
+                    </p>
+                    <form method="POST" action="{{ url_for('dataset.new_dataset_version', dataset_id=dataset.id) }}" class="d-inline">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-outline-primary" id="js-new-version">
+                            {{ icon('git-branch', size=16, class_='me-1') }}Prepare a new version
+                        </button>
+                    </form>
+                    {% endif %}
                 </div>
                 {% endif %}
             </section>
@@ -267,26 +329,14 @@
 </div>
 
 {#- What the form's scripts need from the page: whether it edits a dataset,
-    where it sends it, and the authors it already has (assets/js/config.js). -#}
-{#- The authors of an anonymous dataset are its private authorship, which
-    only its owner sees, here, and the form sends back (DS-3). -#}
-{% set form_authors = [] %}
-{% if is_edit and dataset and dataset.ds_meta_data %}
-    {% if dataset.ds_meta_data.dataset_anonymous %}
-        {% for author in dataset.ds_meta_data.private_authors or [] %}
-            {% set _ = form_authors.append({'name': author.name or '', 'affiliation': author.affiliation or '', 'orcid': author.orcid or ''}) %}
-        {% endfor %}
-    {% else %}
-        {% for author in dataset.ds_meta_data.authors %}
-            {% set _ = form_authors.append({'name': author.name, 'affiliation': author.affiliation or '', 'orcid': author.orcid or ''}) %}
-        {% endfor %}
-    {% endif %}
-{% endif %}
+    where it sends it, and the authors it already has (assets/js/config.js):
+    those of an anonymous dataset are its private authorship, which only its
+    owner sees, here, and the form sends back (DS-3). -#}
 <script type="application/json" id="dataset-form-config">{{ {
     'isEdit': is_edit | default(false, true),
     'submitUrl': url_for('dataset.edit_metadata', dataset_id=dataset.id) if is_edit and dataset else url_for('dataset.create_dataset'),
     'listUrl': url_for('dataset.list_dataset'),
-    'authors': form_authors,
+    'authors': form_authors if form_authors is defined else [],
 } | tojson }}</script>
 
 {% if is_edit and dataset and dataset.ds_meta_data.dataset_anonymous and not dataset.ds_meta_data.dataset_doi and endpoint_exists('dataset.name_authors') %}
@@ -370,24 +420,32 @@
         <span class="draggable-handle btn btn-sm btn-light" role="button" tabindex="0" title="Drag to reorder" aria-label="Drag to reorder">
             {{ icon('move', size=16) }}
         </span>
+        <span class="badge text-bg-success d-none author-myself-badge">You</span>
         <button type="button" class="btn btn-sm btn-outline-danger remove-author" data-id="[[id]]">Remove author</button>
     </div>
     <div class="card-body">
+        <input type="hidden" name="[[myselfField]]" class="author-myself">
         <div class="row g-3">
             <div class="col-md-6">
-                <label class="form-label">Name *</label>
-                <input type="text" name="[[nameField]]" class="form-control author-name" required>
+                <label class="form-label">Given names</label>
+                <input type="text" name="[[givenField]]" class="form-control author-given-name" maxlength="120">
+                <div class="invalid-feedback"></div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Family names, or the name of an organization *</label>
+                <input type="text" name="[[familyField]]" class="form-control author-name" maxlength="120" required>
                 <div class="invalid-feedback"></div>
             </div>
             <div class="col-md-6">
                 <label class="form-label">Affiliation</label>
-                <input type="text" name="[[affiliationField]]" class="form-control author-affiliation">
+                <input type="text" name="[[affiliationField]]" class="form-control author-affiliation" maxlength="120">
                 <div class="invalid-feedback"></div>
             </div>
-            <div class="col-12">
+            <div class="col-md-6">
                 <label class="form-label">ORCID</label>
-                <input type="text" name="[[orcidField]]" class="form-control orcid-input">
+                <input type="text" name="[[orcidField]]" class="form-control orcid-input" placeholder="0000-0000-0000-0000">
                 <div class="invalid-feedback"></div>
+                <div class="form-text text-warning d-none orcid-unknown">orcid.org does not know this iD: check it before you publish.</div>
             </div>
         </div>
     </div>

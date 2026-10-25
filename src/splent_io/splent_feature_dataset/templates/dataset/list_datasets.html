@@ -2,6 +2,11 @@
 {% from "dataset/_format_menu.html" import format_menu %}
 {% from "dataset/_icons.html" import icon %}
 {% set title = "My datasets" %}
+{#- What the route says of the drafts: the changes of each version draft, and
+    the drafts whose credit still lacks the declaration of its co-authors. -#}
+{% set version_changes = version_changes if version_changes is defined else {} %}
+{% set undeclared = undeclared if undeclared is defined else [] %}
+{% set declaration_text = declaration_text if declaration_text is defined else "" %}
 
 {#- The buttons of a row: square, icon-only, named by their aria-label. -#}
 {% macro delete_button(dataset) -%}
@@ -199,6 +204,9 @@
                             {% if dataset.is_anonymous() %}
                                 <span class="badge text-bg-warning ms-2">Anonymous</span>
                             {% endif %}
+                            {% if dataset.id in version_changes %}
+                                <span class="badge text-bg-primary ms-2" title="A new version of a published dataset, a draft until it is published">Version {{ dataset.dataset_version }}</span>
+                            {% endif %}
                         </td>
                         <td>{{ dataset.get_publication() }}</td>
                         <td class="text-nowrap">{{ dataset.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
@@ -231,12 +239,19 @@
                                 </form>
                                 {% endif %}
                                 {% if endpoint_exists('dataset.sync_dataset') and dataset.status != 'publishing' and not under_review %}
+                                {#- What the dialog shows before it asks to confirm: what a
+                                    version draft changes in the files of the version it
+                                    comes from (DL-4), and the declaration a credit that
+                                    names co-authors still lacks (D18). -#}
                                 <button type="button"
                                         class="btn btn-sm btn-outline-primary btn-sync d-inline-flex align-items-center gap-1"
                                         data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"
+                                        data-files-count="{{ dataset.get_files_count() }}"
+                                        {% if dataset.id in version_changes %}data-version="{{ dataset.dataset_version }}" data-version-changes="{{ version_changes[dataset.id] | tojson | forceescape }}"{% endif %}
+                                        {% if dataset.id in undeclared %}data-needs-declaration="1"{% endif %}
                                         title="Sync to Zenodo and make public">
                                     {{ icon('upload-cloud', size=16) }}
-                                    Sync to Zenodo and make public
+                                    {% if dataset.id in version_changes %}Publish version {{ dataset.dataset_version }}{% else %}Sync to Zenodo and make public{% endif %}
                                 </button>
                                 {% endif %}
                             </div>
@@ -322,6 +337,12 @@
           Synchronization with {{ _publisher }} is required for your dataset to become public.
           An anonymous draft is published anonymously: the record names nobody.
         </p>
+        {#- Filled in when the dialog opens, from the button that opened it. -#}
+        <div class="border rounded p-3 mt-3 small d-none" id="syncVersionSummary" aria-live="polite"></div>
+        <div class="form-check border rounded p-3 ps-5 mt-3 d-none" id="syncDeclaration">
+          <input class="form-check-input" type="checkbox" value="1" id="syncAuthorsDeclared">
+          <label class="form-check-label small" for="syncAuthorsDeclared">{{ declaration_text }}</label>
+        </div>
       </div>
 
       <div class="modal-footer">
@@ -528,20 +549,63 @@ document.addEventListener("DOMContentLoaded", function () {
     let syncUrl = null;
     const syncBtn = document.getElementById("confirmSyncBtn");
 
+    const versionSummary = document.getElementById("syncVersionSummary");
+    const declaration = document.getElementById("syncDeclaration");
+    const declared = document.getElementById("syncAuthorsDeclared");
+    let needsDeclaration = false;
+
+    // What a version draft changes in the files of the version it comes
+    // from, as text: its files' names are its owner's.
+    function showVersionSummary(button) {
+        versionSummary.replaceChildren();
+        if (!button.dataset.version) {
+            versionSummary.classList.add("d-none");
+            return;
+        }
+        const changes = JSON.parse(button.dataset.versionChanges || "{}");
+        const heading = document.createElement("strong");
+        heading.textContent = `Version ${button.dataset.version} holds ${button.dataset.filesCount} file(s).`;
+        versionSummary.append(heading);
+        const list = document.createElement("ul");
+        list.className = "mb-0 mt-2";
+        [
+            ["Kept", changes.kept],
+            ["Replaced", changes.replaced],
+            ["Added", changes.added],
+            ["Removed", changes.removed],
+        ].forEach(([label, paths]) => {
+            if (!paths || paths.length === 0) return;
+            const item = document.createElement("li");
+            item.textContent = `${label}: ${paths.join(", ")}`;
+            list.append(item);
+        });
+        versionSummary.append(list);
+        versionSummary.classList.remove("d-none");
+    }
+
     document.addEventListener("click", function (event) {
         const button = event.target.closest(".btn-sync");
         if (!button) return;
         event.preventDefault();
         syncUrl = button.dataset.syncUrl;
+        showVersionSummary(button);
+        needsDeclaration = button.dataset.needsDeclaration === "1";
+        declared.checked = false;
+        declaration.classList.toggle("d-none", !needsDeclaration);
         bootstrap.Modal.getOrCreateInstance(document.getElementById("syncConfirmModal")).show();
     });
 
     syncBtn.addEventListener("click", async function () {
         if (!syncUrl) return;
+        if (needsDeclaration && !declared.checked) {
+            showToast("Confirm that you may credit your co-authors.", "danger");
+            return;
+        }
         setBusy(syncBtn, "Synchronizing...");
         try {
             // Pressing "Sync now" in the dialog is what confirms it (DS-4).
             const fields = { confirm: "1" };
+            if (needsDeclaration) fields.authors_declared = "1";
             const provider = document.getElementById("syncProvider");
             if (provider) fields.provider = provider.value;
             const data = await postJson(syncUrl, fields);

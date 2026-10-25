@@ -274,9 +274,11 @@ def test_a_withdrawn_dataset_leaves_the_search_and_the_listings(
 
     assert received == [dataset_id]
     with test_client.application.app_context():
+        from splent_io.splent_feature_dataset.repositories import DataSetRepository
+
         service = DataSetService()
         assert service.count_synchronized_datasets() == 0
-        assert service.latest_synchronized() == []
+        assert DataSetRepository().newest() == []
         assert service.is_public(dataset_id) is False
 
 
@@ -329,7 +331,11 @@ def test_nobody_else_withdraws_and_nobody_else_is_offered_to(
         dataset_id = make_dataset(make_user()).id
     login()
 
-    assert "/withdraw" not in test_client.get("/doi/10.1234/test1/").data.decode()
+    # The administrators' form, which posts to /datasets/<id>/withdraw; an
+    # owner may find curation's request for a withdrawal there instead.
+    page = test_client.get("/doi/10.1234/test1/").data.decode()
+    assert f'action="/datasets/{dataset_id}/withdraw"' not in page
+    assert "withdrawDatasetModal" not in page
     response = test_client.post(
         f"/datasets/{dataset_id}/withdraw", data={"reason": "Mine"}
     )
@@ -443,25 +449,24 @@ def test_a_withdrawn_dataset_gets_no_new_version_and_no_sync(
     test_client, make_user, make_dataset, login
 ):
     from io import BytesIO
-    from unittest.mock import MagicMock
 
     from werkzeug.datastructures import FileStorage
 
+    from splent_io.splent_feature_dataset.lineage import LineageService
     from splent_io.splent_feature_dataset.services import (
         DatasetMetadataValidationError,
         DataSetService,
     )
 
     dataset_id = _withdrawn(test_client, make_user, make_dataset)
-    zenodo = MagicMock()
     with test_client.application.app_context():
         dataset = DataSetService().get_by_id(dataset_id)
         upload = FileStorage(stream=BytesIO(b"features"), filename="m.uvl")
         with pytest.raises(DatasetMetadataValidationError, match="withdrawn"):
-            DataSetService().create_new_version(
-                dataset, upload, dataset.user, zenodo_service=zenodo
-            )
-    zenodo.create_new_version_draft.assert_not_called()
+            LineageService().new_version(dataset, upload, dataset.user)
+        with pytest.raises(DatasetMetadataValidationError, match="withdrawn"):
+            LineageService().open_version(dataset, dataset.user)
+        assert dataset.dataset_versions == []
 
     login()
     assert test_client.post(f"/datasets/retry-sync/{dataset_id}").status_code == 400

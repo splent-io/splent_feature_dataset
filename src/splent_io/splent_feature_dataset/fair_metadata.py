@@ -301,6 +301,11 @@ def _authors_jsonld(dataset):
     out = []
     for a in public_authors(dataset):
         person = {"@type": "Person", "name": a.name}
+        # The names apart when the credit says them (DL-5).
+        if getattr(a, "family_name", None):
+            person["familyName"] = a.family_name
+            if getattr(a, "given_name", None):
+                person["givenName"] = a.given_name
         if a.affiliation:
             person["affiliation"] = {"@type": "Organization", "name": a.affiliation}
         orcid = _orcid_url(a.orcid)
@@ -504,6 +509,10 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
     creators = []
     for a in public_authors(dataset):
         c = {"name": a.name, "nameType": "Personal"}
+        if getattr(a, "family_name", None):
+            c["familyName"] = a.family_name
+            if getattr(a, "given_name", None):
+                c["givenName"] = a.given_name
         if a.affiliation:
             c["affiliation"] = [{"name": a.affiliation}]
         orcid = _orcid_url(a.orcid)

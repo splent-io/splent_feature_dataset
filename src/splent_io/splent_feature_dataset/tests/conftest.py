@@ -27,6 +27,14 @@ def _an_open_hub(test_app, monkeypatch):
     monkeypatch.setitem(test_app.config, "DATASET_PUBLISH_PAUSED", False)
 
 
+@pytest.fixture(autouse=True)
+def _no_look_at_orcid_org(test_app, monkeypatch):
+    """Nothing asks orcid.org whether an iD exists while the tests run
+    (DATASET_ORCID_CHECK_URL empty): the tests of the look set it
+    themselves, and answer for orcid.org."""
+    monkeypatch.setitem(test_app.config, "DATASET_ORCID_CHECK_URL", "")
+
+
 @pytest.fixture
 def make_user():
     """Create an active user (call inside an app context)."""
@@ -75,12 +83,15 @@ def make_dataset():
         )
         db.session.add(ds_meta)
         db.session.flush()
+        # Its owner's own credit: a credit of someone else would ask for
+        # the declaration of the co-authors (credits.py).
         db.session.add(
             Author(
                 name="Ada Lovelace",
                 affiliation="Analytical Engine",
                 orcid="0000-0002-1825-0097",
                 ds_meta_data_id=ds_meta.id,
+                user_id=user.id,
             )
         )
         # ``provider`` binds a published one to a provider of the test

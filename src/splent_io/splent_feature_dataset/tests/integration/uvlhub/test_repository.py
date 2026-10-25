@@ -28,7 +28,6 @@ def test_count_synchronized_only_counts_datasets_with_a_doi(test_app, clean_data
     repo = DataSetRepository()
 
     assert repo.count_synchronized_datasets() == 1
-    assert repo.count_unsynchronized_datasets() == 1
 
 
 def test_dataset_version_lineage(test_app, clean_database):

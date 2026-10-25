@@ -32,6 +32,24 @@ dataset_submitted = define_signal("dataset-submitted", "splent_feature_dataset")
 dataset_submission_cancelled = define_signal(
     "dataset-submission-cancelled", "splent_feature_dataset"
 )
+# The people a dataset credits changed (DL-6, credits.py), once the change
+# is committed: ``added`` and ``removed``, each author as {name, orcid,
+# user_id}, user_id being the account the credit is linked to, or None. For
+# whoever keeps a list of the credits of an account (academic_profile's
+# "My credits"). Nothing is sent for what uvlhub 2.12 published.
+dataset_credits_changed = define_signal(
+    "dataset-credits-changed", "splent_feature_dataset"
+)
+
+
+@connect_signal("dataset-published", "splent_feature_dataset")
+def tell_the_credited(sender, dataset, **kwargs):
+    """A dataset published tells the accounts it credits, but its owner's,
+    that it names them, and where to claim if it should not (D18)."""
+    from splent_io.splent_feature_dataset.credits import notify_credited
+
+    if not dataset.is_anonymous():
+        notify_credited(dataset)
 
 
 # ── An account that goes ─────────────────────────────────────────────────────
@@ -57,6 +75,8 @@ def forget_the_account(sender, user, session, **kwargs):
       keeps them.
     - Its visits and downloads stay counted, as a visitor's without account.
     - It is no longer named as the API publisher of a dataset.
+    - The credits linked to it stay, as the credits of a co-author without
+      an account (DL-6), and so do the declarations it made.
     - The transfer offers it made or received go.
     """
     from splent_io.splent_feature_dataset.models import (
@@ -66,7 +86,8 @@ def forget_the_account(sender, user, session, **kwargs):
         DSMetaData,
         DSViewRecord,
     )
-    from splent_io.splent_feature_dataset.services import _files, _optional
+    from splent_io.splent_feature_dataset.credits import forget_account
+    from splent_io.splent_feature_dataset.stacked import optional, storage
 
     drafts = [
         dataset
@@ -76,7 +97,7 @@ def forget_the_account(sender, user, session, **kwargs):
     if drafts:
         draft_ids = [draft.id for draft in drafts]
         # The records of a draft's files, kept by hubfile, go before the files.
-        hubfile_service = _optional("HubfileService")
+        hubfile_service = optional("HubfileService")
         if hubfile_service is not None:
             hubfile_service.delete_records_of(
                 [hubfile.id for draft in drafts for hubfile in draft.files()]
@@ -84,7 +105,7 @@ def forget_the_account(sender, user, session, **kwargs):
         for model in (DSViewRecord, DSDownloadRecord):
             for record in session.query(model).filter(model.dataset_id.in_(draft_ids)):
                 session.delete(record)
-        files = _files()
+        files = storage()
         for draft in drafts:
             if files is not None:
                 files.discard_dataset(draft, session)
@@ -99,6 +120,8 @@ def forget_the_account(sender, user, session, **kwargs):
 
     for meta in session.query(DSMetaData).filter_by(api_publisher_user_id=user.id):
         meta.api_publisher_user_id = None
+
+    forget_account(session, user.id)
 
     offers = session.query(DatasetTransferRequest).filter(
         or_(

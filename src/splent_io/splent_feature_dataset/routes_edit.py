@@ -1,12 +1,17 @@
-"""The dataset pages that change things: upload, edit metadata, replace a
-draft's file, publish a new version, publish (sync, retry), delete, and the
-TinyMCE runtime the forms load.
+"""The dataset pages that change things: upload, edit metadata and
+authors, the files of a draft (add, replace, remove), a new version, publish
+(sync, retry), withdraw, delete, and the TinyMCE runtime the forms load.
 
 The files go through hubfile (its uploads and its storage), publication
 through a provider (zenodo, local_publication: publication.py): features
-stacked on top of this one, reached through the service locator (see
-services._optional), never imported. The import of a model by URL,
-flamapyIDE's way in, is the uvl feature's (/dataset/import).
+stacked on top of this one, reached through the service locator
+(stacked.py), never imported. The import of a model by URL, flamapyIDE's
+way in, is the uvl feature's (/dataset/import).
+
+A new version is a version draft (lineage.py, DL-4): the edit page of a
+published dataset opens one, with every file of it, which its owner changes
+and then publishes from My datasets, after a summary of what changed and a
+confirmation.
 
 A publication waits at most DATASET_PUBLISH_WAIT seconds for its record
 (publishing.py); past that the page answers 202, and the list shows the
@@ -32,6 +37,7 @@ from flask import (
 )
 from flask_login import current_user
 from splent_framework.blueprints.base_blueprint import is_build_only
+from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
 
@@ -39,10 +45,16 @@ from splent_io.splent_feature_auth.decorators import (
     confirm_email_first,
     login_required,
 )
-from splent_io.splent_feature_dataset import dataset_bp
+from splent_io.splent_feature_dataset import authors as author_rules
+from splent_io.splent_feature_dataset import credits, dataset_bp
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
+from splent_io.splent_feature_dataset.editing import CONFIRM_NAMED_FIELD
+from splent_io.splent_feature_dataset.errors import (
+    DatasetMetadataUpdateError,
+    DatasetMetadataValidationError,
+)
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
 from splent_io.splent_feature_dataset.policy import AddressUnconfirmed, PublicationHeld
@@ -55,17 +67,15 @@ from splent_io.splent_feature_dataset.publishing import (
     PUBLISHING,
     SUBMITTED,
     PublicationThrottled,
-)
-from splent_io.splent_feature_dataset.services import (
-    CONFIRM_NAMED_FIELD,
-    DatasetMetadataUpdateError,
-    DatasetMetadataValidationError,
+    PublishDataset,
 )
 from splent_io.splent_feature_dataset.signals import dataset_updated
 
 logger = logging.getLogger(__name__)
 
 dataset_service = service_proxy("DataSetService")
+commands = service_proxy("DatasetCommands")
+lineage = service_proxy("LineageService")
 access = DatasetAccessPolicy()
 
 # The field the publish step's confirmation sends (DS-4): publishing mints a
@@ -115,7 +125,7 @@ def create_dataset():
         if dataset_type not in {"draft", "zenodo", "zenodo_anonymous"}:
             return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
         try:
-            draft = DatasetDraft.from_form(request.form)
+            draft = DatasetDraft.from_form(request.form, depositor=current_user)
             dataset = CreateDataset().from_upload(
                 current_user,
                 draft,
@@ -144,8 +154,36 @@ def create_dataset():
     # Nothing is emptied here: the zone draws an upload of its own, and one
     # left behind expires (hubfile's uploads-cleanup).
     return render_template(
-        "dataset/create_and_edit_dataset.html", form=form, preloaded_temp_files=[]
+        "dataset/create_and_edit_dataset.html",
+        form=form,
+        preloaded_temp_files=[],
+        declaration_text=credits.DECLARATION_TEXT,
     )
+
+
+def _form_authors(dataset) -> list[dict]:
+    """The authors the edit form starts with, in their order: those of an
+    anonymous dataset are its private authorship, which only its owner sees,
+    here, and the form sends back (DS-3). ``myself`` marks the owner's own
+    credit, which the form keeps theirs."""
+    meta = dataset.ds_meta_data
+    if meta.dataset_anonymous:
+        entries = [dict(entry) for entry in meta.private_authors or []]
+    else:
+        entries = [author.entry() for author in meta.authors]
+    unknown = author_rules.unknown_orcids(entries)
+    return [
+        {
+            "name": entry.get("name") or "",
+            "given_name": entry.get("given_name") or "",
+            "family_name": entry.get("family_name") or "",
+            "affiliation": entry.get("affiliation") or "",
+            "orcid": entry.get("orcid") or "",
+            "myself": entry.get("user_id") == dataset.user_id,
+            "orcid_unknown": (entry.get("orcid") or "") in unknown,
+        }
+        for entry in entries
+    ]
 
 
 @dataset_bp.route("/dataset/edit/<int:dataset_id>", methods=["GET", "POST"])
@@ -157,8 +195,8 @@ def edit_metadata(dataset_id):
     if request.method == "POST":
         is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
         try:
-            update_result = dataset_service.update_metadata_from_request(
-                dataset, request.form
+            update_result = commands.update_metadata(
+                dataset, request.form, user=current_user
             )
             _announce_update(dataset)  # explore re-indexes it
             if update_result.get("sync_deferred"):
@@ -218,6 +256,9 @@ def edit_metadata(dataset_id):
 
         return redirect(url_for("dataset.list_dataset"))
 
+    is_version_draft = dataset.dataset_origin_id is not None and not (
+        dataset.is_synchronized()
+    )
     return render_template(
         "dataset/create_and_edit_dataset.html",
         dataset=dataset,
@@ -225,6 +266,12 @@ def edit_metadata(dataset_id):
         form=form,
         PublicationType=PublicationType,
         preloaded_temp_files=[],
+        form_authors=_form_authors(dataset),
+        declaration_text=credits.DECLARATION_TEXT,
+        version_changes=lineage.changes(dataset) if is_version_draft else None,
+        open_version=(
+            lineage.open_draft_of(dataset) if dataset.is_published() else None
+        ),
     )
 
 
@@ -261,7 +308,7 @@ def name_authors(dataset_id):
         flash("Confirm that the dataset is to name its authors.", "danger")
     else:
         try:
-            dataset_service.name_authors(dataset)
+            commands.name_authors(dataset)
         except DatasetMetadataValidationError as exc:
             flash(str(exc), "danger")
         else:
@@ -277,58 +324,65 @@ def name_authors(dataset_id):
 def replace_hubfile(dataset_id, hubfile_id):
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     try:
-        dataset_service.replace_hubfile(dataset, hubfile_id, request.files.get("file"))
+        commands.replace_file(dataset, hubfile_id, request.files.get("file"))
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
         return jsonify({"message": str(exc)}), 400
     return jsonify({"message": "File replaced successfully"}), 200
 
 
+@dataset_bp.route(
+    "/dataset/<int:dataset_id>/hubfile/<int:hubfile_id>/remove", methods=["POST"]
+)
+@login_required
+def remove_hubfile(dataset_id, hubfile_id):
+    """Take a file out of a draft or a version draft (DL-4), which keeps one
+    at least."""
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
+    try:
+        commands.remove_file(dataset, hubfile_id)
+    except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
+        return jsonify({"message": str(exc)}), 400
+    return jsonify({"message": "File removed"}), 200
+
+
 @dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["POST"])
 @login_required
 def new_dataset_version(dataset_id):
+    """Open the version draft of a published dataset (DL-4): a draft with
+    its metadata, its authors and every one of its files, which its owner
+    changes and then publishes from My datasets. The one its owner opened
+    already, if there is one. Nothing is published here."""
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
+    # A version is made to be published, which an account carried over from
+    # uvlhub.io does once its address is confirmed.
     refusal = _must_confirm_the_address_first()
     if refusal is not None:
         return refusal
+    is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     try:
-        # Indexing: explore listens to dataset-published, sent on publication.
-        new_dataset = dataset_service.create_new_version(
-            dataset, request.files.get("file"), current_user
-        )
-    except (
-        ProviderError,
-        PublicationFailed,
-        PublicationThrottled,
-        PublicationHeld,
-    ) as exc:
-        return _refused(exc)
+        version = lineage.open_version(dataset, current_user)
     except (DatasetMetadataValidationError, DatasetMetadataUpdateError) as exc:
-        return jsonify({"message": str(exc)}), 400
-    except Exception as exc:  # noqa: BLE001 - surface the versioning failures to the client
-        logger.exception("[NEW VERSION] Unexpected error for dataset %s", dataset_id)
+        if is_ajax:
+            return jsonify({"message": str(exc)}), 400
+        flash(str(exc), "danger")
+        return redirect(url_for("dataset.edit_metadata", dataset_id=dataset_id))
+    edit_url = url_for("dataset.edit_metadata", dataset_id=version.id)
+    message = (
+        f"Version {version.dataset_version} is a draft with the files of "
+        f"version {dataset.dataset_version}: change it, and publish it from My "
+        "datasets."
+    )
+    if is_ajax:
         return jsonify(
-            {"message": f"Unexpected error creating the new version: {exc}"}
-        ), 500
-    answer = {
-        "dataset_id": new_dataset.id,
-        "doi": new_dataset.ds_meta_data.dataset_doi,
-        "pid": new_dataset.get_pid(),
-        "version": new_dataset.dataset_version,
-    }
-    if new_dataset.status == SUBMITTED:
-        answer["status"] = SUBMITTED
-        answer["message"] = (
-            "The new version was sent for review: it is published once a "
-            "curator approves it."
-        )
-        return jsonify(answer), 202
-    if not new_dataset.is_published():
-        answer["message"] = (
-            "The new version is being published: it shows as published once it is."
-        )
-        return jsonify(answer), 202
-    answer["message"] = f"New version published to {new_dataset.provider_label()}."
-    return jsonify(answer), 200
+            {
+                "message": message,
+                "dataset_id": version.id,
+                "version": version.dataset_version,
+                "edit_url": edit_url,
+            }
+        ), 200
+    flash(message, "success")
+    return redirect(edit_url)
 
 
 _DATASET_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
@@ -397,8 +451,8 @@ def retry_sync_dataset(dataset_id):
 
     label = dataset.provider_label()
     try:
-        dataset_service.sync_metadata(dataset)
-        dataset_service.mark_metadata_synced(dataset)
+        commands.sync_metadata(dataset)
+        commands.mark_metadata_synced(dataset)
         _announce_update(dataset)  # explore re-indexes it
     except ProviderError as exc:
         logger.warning("[RETRY SYNC] Dataset %s: %s", dataset_id, exc)
@@ -447,10 +501,27 @@ def sync_dataset(dataset_id):
             400,
         )
 
+    # A credit that names co-authors and has no declaration (a draft
+    # carried over from uvlhub 2.12) takes it here, in the dialog (D18).
+    if credits.needs_declaration(dataset) and not credits.is_declared(dataset):
+        if not credits.declared(payload.get(credits.DECLARATION_FIELD)):
+            return (
+                jsonify(
+                    {
+                        "error": (
+                            "Confirm that you may credit your co-authors: "
+                            f"{credits.DECLARATION_TEXT}"
+                        ),
+                        "code": "authors_undeclared",
+                    }
+                ),
+                400,
+            )
+        credits.declare(dataset.ds_meta_data, current_user)
+        db.session.commit()
+
     try:
-        outcome = dataset_service.request_publication(
-            dataset, provider=payload.get("provider") or None
-        )
+        outcome = PublishDataset().request(dataset, payload.get("provider") or None)
     except (ProviderError, PublicationThrottled, PublicationHeld) as exc:
         return _refused(exc)
     except DatasetMetadataValidationError as exc:
@@ -502,7 +573,7 @@ def cancel_submission(dataset_id):
     sent again with the publish step. Only while nobody has decided on it."""
     dataset = dataset_service.get_or_404(dataset_id)
     try:
-        dataset_service.cancel_submission(dataset)
+        commands.cancel_submission(dataset)
     except DatasetMetadataValidationError as exc:
         flash(str(exc), "danger")
     else:
@@ -525,7 +596,7 @@ def withdraw_dataset(dataset_id):
     except ValueError:
         abort(400, description="Unknown withdrawal reason.")
     try:
-        dataset_service.withdraw(
+        commands.withdraw(
             dataset, request.form.get("reason", ""), code=code, actor=current_user
         )
     except DatasetMetadataValidationError as exc:
@@ -544,11 +615,13 @@ def withdraw_dataset(dataset_id):
 @dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])
 @login_required
 def delete_dataset(dataset_id):
-    """Delete a draft that belongs to the current user.
+    """Delete a draft that belongs to the current user, a version draft
+    among them.
 
     A published dataset is never deleted: its DOI resolves to this hub for
-    good, and the deletion left a DOI pointing at nothing (DL-2). Withdrawing
-    one, with a tombstone at its DOI, comes with the dataset lifecycle (F5).
+    good, and the deletion left a DOI pointing at nothing (DL-2). An
+    administrator withdraws it instead (withdraw_dataset), and its DOI
+    answers with a tombstone.
     """
     dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
 
@@ -564,7 +637,7 @@ def delete_dataset(dataset_id):
         return redirect(url_for("dataset.list_dataset"))
 
     try:
-        dataset_service.delete_dataset(dataset)
+        commands.delete(dataset)
         flash("Dataset deleted successfully.", "success")
         return redirect(url_for("dataset.list_dataset"))
     except Exception as exc:

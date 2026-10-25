@@ -1,6 +1,7 @@
 """The background work of the dataset feature, on the framework's task
 executor (TASKS_MODE: in the request under the testing configuration, in a
-thread of the web process, or in an RQ worker)."""
+thread of the web process, or in an RQ worker): publishing a dataset, and
+asking orcid.org about the ORCID iDs it credits."""
 
 from splent_framework.tasks import task
 
@@ -19,3 +20,14 @@ def publish_dataset(dataset_id):
     from splent_io.splent_feature_dataset.publishing import PublishDataset
 
     PublishDataset().run(dataset_id)
+
+
+@task(timeout=60)
+def check_orcid(orcid):
+    """Ask orcid.org whether it knows ``orcid``, and keep its answer
+    (authors.check_later, DL-5). Run once the credit is committed; an
+    answer orcid.org cannot give is asked again the next time the iD is
+    credited, never in a loop."""
+    from splent_io.splent_feature_dataset.authors import record_check
+
+    record_check(orcid)

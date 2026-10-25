@@ -125,6 +125,15 @@ class DatasetAccessPolicy:
             abort(403)
         return dataset
 
+    def readable_versions(self, dataset, user=_CURRENT) -> list:
+        """The versions of ``dataset``'s lineage ``user`` may read, oldest
+        first: a version draft is its owner's (DL-4)."""
+        return [
+            version
+            for version in dataset.all_versions()
+            if self.can_read(version, user)
+        ]
+
     def by_doi_or_abort(self, doi: str, user=_CURRENT):
         """The dataset ``doi`` names, for the routes that take a DOI (the
         file pages and raw files of hubfile, the QR and the BibTeX here).

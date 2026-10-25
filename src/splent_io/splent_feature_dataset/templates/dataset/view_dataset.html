@@ -129,6 +129,13 @@
                         </div>
                         {% endfor %}
                     </div>
+                    {#- Anyone it credits, with an account or not, asks to be taken
+                        off or corrected (D18). -#}
+                    {% if dataset.is_published() and endpoint_exists('dataset.authorship_claim') %}
+                    <a href="{{ url_for('dataset.authorship_claim', dataset_id=dataset.id) }}" class="d-inline-block small text-muted mt-2">
+                        {{ icon('flag', size=12, class_='me-1') }}Report an authorship or privacy issue
+                    </a>
+                    {% endif %}
                 </div>
                 {% endif %}
 
@@ -160,8 +167,9 @@
                 </div>
                 {% endif %}
 
-                {% if dataset.has_versions() %}
-                {% set versions = dataset.all_versions() %}
+                {#- The versions the visitor may read: a version draft is its owner's. -#}
+                {% set versions = readable_versions(dataset) %}
+                {% if versions | length > 1 %}
                 <div class="mb-4">
                     <h3 class="dataset-meta-label">
                         Versions <span class="fw-normal">({{ versions|length }})</span>

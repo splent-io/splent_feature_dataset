@@ -5,7 +5,7 @@ from typing import List, Optional
 import pytz
 from flask_login import current_user
 from splent_framework.repositories.BaseRepository import BaseRepository
-from sqlalchemy import desc, or_
+from sqlalchemy import desc, or_, select
 
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.models import (
@@ -153,26 +153,25 @@ class DataSetRepository(BaseRepository):
     def _exclude_superseded(self, query):
         """Keep only the latest version of each lineage.
 
-        A dataset is superseded when a newer version points at it via
-        dataset_origin_id, so we drop every id that appears as some other
-        dataset's origin.
+        A dataset is superseded when a newer version with an identifier
+        points at it via dataset_origin_id. A version draft (DL-4) does not
+        supersede the published version it comes from until it is
+        published itself: until then both are listed, the published one
+        with the published, the draft with the drafts.
         """
-        superseded = self.model.query.with_entities(DataSet.dataset_origin_id).filter(
-            DataSet.dataset_origin_id.isnot(None)
+        newer = DataSet.__table__.alias("newer")
+        newer_meta = DSMetaData.__table__.alias("newer_meta")
+        superseded = (
+            select(newer.c.dataset_origin_id)
+            .select_from(
+                newer.join(newer_meta, newer_meta.c.id == newer.c.ds_meta_data_id)
+            )
+            .where(
+                newer.c.dataset_origin_id.isnot(None),
+                or_(newer_meta.c.dataset_doi.isnot(None), newer.c.pid.isnot(None)),
+            )
         )
         return query.filter(DataSet.id.notin_(superseded))
-
-    """
-        Synchronised dataset
-    """
-
-    def get_synchronized_datasets(self) -> List[DataSet]:
-        """Every public dataset, newest first."""
-        return (
-            self.model.query.filter(DatasetAccessPolicy.public_clause())
-            .order_by(self.model.created_at.desc())
-            .all()
-        )
 
     def get_synchronized_datasets_by_user(self, current_user_id: int) -> List[DataSet]:
         query = self.model.query.join(DSMetaData).filter(
@@ -182,34 +181,9 @@ class DataSetRepository(BaseRepository):
             self._exclude_superseded(query).order_by(self.model.created_at.desc()).all()
         )
 
-    def get_synchronized_dataset_by_user(
-        self, current_user_id: int, dataset_id: int
-    ) -> DataSet:
-        return (
-            self.model.query.join(DSMetaData)
-            .filter(
-                DataSet.user_id == current_user_id,
-                DataSet.id == dataset_id,
-                _has_identifier(),
-            )
-            .first()
-        )
-
     def count_synchronized_datasets(self) -> int:
         """How many datasets are public."""
         return self.model.query.filter(DatasetAccessPolicy.public_clause()).count()
-
-    """
-        Unsynchronised dataset
-    """
-
-    def get_unsynchronized_datasets(self) -> List[DataSet]:
-        return (
-            self.model.query.join(DSMetaData)
-            .filter(~_has_identifier())
-            .order_by(self.model.created_at.desc())
-            .all()
-        )
 
     def get_unsynchronized_datasets_by_user(
         self, current_user_id: int
@@ -219,34 +193,6 @@ class DataSetRepository(BaseRepository):
         )
         return (
             self._exclude_superseded(query).order_by(self.model.created_at.desc()).all()
-        )
-
-    def get_unsynchronized_dataset_by_user(
-        self, current_user_id: int, dataset_id: int
-    ) -> DataSet:
-        return (
-            self.model.query.join(DSMetaData)
-            .filter(
-                DataSet.user_id == current_user_id,
-                DataSet.id == dataset_id,
-                ~_has_identifier(),
-            )
-            .first()
-        )
-
-    def count_unsynchronized_datasets(self):
-        return self.model.query.join(DSMetaData).filter(~_has_identifier()).count()
-
-    """
-        Top X datasets...
-    """
-
-    def latest_synchronized(self) -> List[DataSet]:
-        return (
-            self.model.query.filter(DatasetAccessPolicy.public_clause())
-            .order_by(desc(self.model.id))
-            .limit(5)
-            .all()
         )
 
     def newest(self, limit: int = 5) -> List[DataSet]:
@@ -268,9 +214,6 @@ class DataSetRepository(BaseRepository):
             .limit(limit)
             .all()
         )
-
-    def get_top_5_datasets_by_feature_model_count(self) -> List[DataSet]:
-        return self.most_items(5)
 
 
 class DOIMappingRepository(BaseRepository):

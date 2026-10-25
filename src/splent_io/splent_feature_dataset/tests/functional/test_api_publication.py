@@ -53,10 +53,17 @@ def _auth(token, **headers):
 
 
 def _draft(test_client, token, title="API model") -> int:
+    # The account has no profile to credit, so the upload names its author:
+    # a dataset that is not anonymous is published with one at least.
     response = test_client.post(
         "/api/v1/datasets/upload",
         headers=_auth(token),
-        json={"title": title, "filename": "model.uvl", "uvl_content": MODEL},
+        json={
+            "title": title,
+            "filename": "model.uvl",
+            "uvl_content": MODEL,
+            "authors": [{"name": "Lovelace, Ada"}],
+        },
     )
     assert response.status_code == 201, response.get_json()
     return response.get_json()["dataset_id"]
@@ -418,6 +425,9 @@ class MarketplaceClient:
         )
 
 
+ADA = {"name": "Lovelace, Ada"}
+
+
 @pytest.fixture
 def marketplace(test_client, token, monkeypatch):
     # uvlhub names X-API-Key in APIKEYS_HEADER_ALIASES; the marketplace sends it.
@@ -460,7 +470,7 @@ def test_the_marketplace_never_reads_a_publication_under_way_as_nothing_minted(
     marketplace, provider, stalled, monkeypatch, test_client
 ):
     monkeypatch.setitem(test_client.application.config, "DATASET_PUBLISH_WAIT", 0)
-    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [])
+    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [ADA])
 
     with pytest.raises(Unavailable):
         marketplace.publish(draft["dataset_id"])
@@ -469,7 +479,7 @@ def test_the_marketplace_never_reads_a_publication_under_way_as_nothing_minted(
 def test_the_marketplace_never_reads_a_publish_that_may_have_minted_as_a_refusal(
     marketplace, provider
 ):
-    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [])
+    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [ADA])
     provider.fail["publish"] = ProviderUnavailable("connection reset")
 
     with pytest.raises(Unavailable):
@@ -479,8 +489,22 @@ def test_the_marketplace_never_reads_a_publish_that_may_have_minted_as_a_refusal
 def test_what_was_refused_before_anything_was_minted_is_a_refusal(
     marketplace, provider
 ):
-    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [])
+    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [ADA])
     provider.fail["create"] = ProviderValidationError("title: required")
 
     with pytest.raises(Rejected):
         marketplace.publish(draft["dataset_id"])
+
+
+def test_a_dataset_that_names_nobody_is_not_published_as_anonymous(
+    marketplace, provider
+):
+    """It went out as "Anonymous" when nobody chose that (A11-08): now it is
+    refused before the provider is called, and stays a draft."""
+    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [])
+
+    with pytest.raises(Rejected) as refused:
+        marketplace.publish(draft["dataset_id"])
+
+    assert refused.value.args == (400,)
+    assert provider.calls == []

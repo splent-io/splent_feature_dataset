@@ -35,6 +35,9 @@ DEFAULT_PUBLISH_POLICY = "open"
 #: Seconds a client is told to wait while publication is paused.
 DEFAULT_PUBLISH_PAUSED_RETRY_AFTER = 3600
 
+#: Where whether an ORCID iD exists is asked, after the commit (authors.py).
+DEFAULT_ORCID_CHECK_URL = "https://pub.orcid.org/v3.0"
+
 TRUE_WORDS = frozenset({"1", "true", "yes", "on"})
 
 
@@ -102,6 +105,12 @@ def inject_config(app):
             "DATASET_PUBLISH_PAUSED_RETRY_AFTER": _whole(
                 os.getenv("DATASET_PUBLISH_PAUSED_RETRY_AFTER"),
                 DEFAULT_PUBLISH_PAUSED_RETRY_AFTER,
+            ),
+            # orcid.org's public API, which is asked, in the background,
+            # whether the ORCID iDs a dataset credits exist (DL-5). Empty
+            # asks nothing: a deployment without a way out.
+            "DATASET_ORCID_CHECK_URL": os.getenv(
+                "DATASET_ORCID_CHECK_URL", DEFAULT_ORCID_CHECK_URL
             ),
         }
     )

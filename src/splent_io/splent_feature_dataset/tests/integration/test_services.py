@@ -1,13 +1,17 @@
 """Dataset services against a real database: listings, lineage, DOI
-mappings, storage zips and the view/download signals."""
+mappings, storage zips, the view/download signals and the metrics made with
+the metadata."""
 
+import warnings
 import zipfile
 from unittest.mock import patch
 
 from splent_framework.db import db
 from splent_framework.services.service_locator import service_proxy
 
+from splent_io.splent_feature_dataset import downloads
 from splent_io.splent_feature_dataset.models import DOIMapping
+from splent_io.splent_feature_dataset.repositories import DataSetRepository
 from splent_io.splent_feature_dataset.services import (
     DataSetService,
     DOIMappingService,
@@ -33,7 +37,6 @@ def test_listings_split_published_and_local_datasets(
     assert service.get_synchronized_datasets_by_user(user.id) == [published]
     assert service.get_unsynchronized_datasets_by_user(user.id) == [local]
     assert service.count_synchronized_datasets() == 2
-    assert service.count_unsynchronized_datasets() == 1
     assert service.is_synchronized(published.id)
     assert not service.is_synchronized(local.id)
 
@@ -50,6 +53,20 @@ def test_only_the_latest_version_of_a_lineage_is_listed(
     assert v1.latest_version() == v2
     assert v1.is_superseded() and not v2.is_superseded()
     assert v2.version_root() == v1
+
+
+def test_a_version_draft_hides_nothing_until_it_is_published(
+    clean_database, make_user, make_dataset
+):
+    """A version draft (DL-4) is listed with the drafts, and the published
+    version it comes from stays with the published until it is published."""
+    user = make_user()
+    v1 = make_dataset(user, doi="10.1234/v1")
+    v2 = make_dataset(user, doi=None, origin=v1)
+    service = DataSetService()
+
+    assert service.get_synchronized_datasets_by_user(user.id) == [v1]
+    assert service.get_unsynchronized_datasets_by_user(user.id) == [v2]
 
 
 def test_the_latest_version_is_the_newest_published_one(
@@ -71,7 +88,7 @@ def test_top_datasets_rank_by_feature_model_count(
     many.feature_model_count = 9
     db.session.commit()
 
-    top = DataSetService().get_top_5_datasets_by_feature_model_count()
+    top = DataSetRepository().most_items(5)
     assert top[:2] == [many, few]
 
 
@@ -95,14 +112,14 @@ def test_zip_from_storage_takes_the_selected_formats(
     with service_proxy("StorageService").writing_derived(hubfile, "splot") as path:
         open(path, "w").write("<splot/>")
 
-    zip_path = DataSetService().zip_from_storage(dataset, formats=["uvl"])
-    both = DataSetService().zip_from_storage(dataset, formats=["uvl", "splot"])
+    zip_path = downloads.zip_of(dataset, formats=["uvl"])
+    both = downloads.zip_of(dataset, formats=["uvl", "splot"])
 
     with zipfile.ZipFile(zip_path) as zf:
         assert zf.namelist() == ["uvl/sub/model.uvl"]
     with zipfile.ZipFile(both) as zf:
         assert zf.namelist() == ["uvl/sub/model.uvl", "splot/sub/model.splx"]
-    assert DataSetService().zip_from_storage(dataset, formats=["dimacs"]) is None
+    assert downloads.zip_of(dataset, formats=["dimacs"]) is None
 
 
 def test_zip_of_all_datasets_skips_unpublished_ones(
@@ -116,7 +133,7 @@ def test_zip_of_all_datasets_skips_unpublished_ones(
             store_file(dataset)
 
     zip_path = str(tmp_path / "all.zip")
-    DataSetService().zip_all_datasets_by_formats(zip_path)
+    downloads.zip_all(zip_path)
 
     with zipfile.ZipFile(zip_path) as zf:
         assert zf.namelist() == [f"dataset_{published.id}/uvl/m.uvl"]
@@ -127,15 +144,13 @@ def test_without_hubfile_a_dataset_has_no_files_to_zip(
 ):
     """hubfile keeps the files (its StorageService): a product without it has
     none, and its ZIPs are empty instead of failing."""
-    from splent_io.splent_feature_dataset import services
-
-    monkeypatch.setattr(services, "_files", lambda: None)
+    monkeypatch.setattr(downloads, "storage", lambda: None)
     dataset = make_dataset(make_user())
 
     every = str(tmp_path / "all.zip")
-    DataSetService().zip_all_datasets_by_formats(every)
+    downloads.zip_all(every)
 
-    assert DataSetService().zip_from_storage(dataset) is None
+    assert downloads.zip_of(dataset) is None
     with zipfile.ZipFile(every) as zf:
         assert zf.namelist() == []
 
@@ -184,7 +199,13 @@ def test_a_download_is_announced_once_per_visitor(
 
 
 def test_metrics_are_created_with_the_metadata(clean_database, make_user, make_dataset):
-    dataset = make_dataset(make_user())
+    """Made with the metadata, so its flush saves them too: they were added
+    in the middle of the flush, which SQLAlchemy warned about."""
+    from sqlalchemy.exc import SAWarning
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", SAWarning)
+        dataset = make_dataset(make_user())
 
     assert dataset.ds_meta_data.ds_metrics is not None
     assert dataset.ds_meta_data.ds_metrics.number_of_models == 0

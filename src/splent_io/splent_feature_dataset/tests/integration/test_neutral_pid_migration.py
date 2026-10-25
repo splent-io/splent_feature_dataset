@@ -29,6 +29,7 @@ PRIVATE_AUTHORSHIP = _load("dataset0003_private_authorship.py")
 ORPHANS = _load("dataset0004_orphan_metadata.py")
 MIGRATION = _load("dataset0005_neutral_pid.py")
 KEYS = _load("dataset0006_idempotency_keys.py")
+AUTHORS = _load("dataset0007_authors.py")
 
 
 def _columns():
@@ -85,6 +86,8 @@ def test_the_upgrade_agrees_with_the_rule_for_rows_inserted_without_a_state(
 
     _run(MIGRATION, "upgrade")
     _run(KEYS, "upgrade")
+    # The models write the columns of the revisions after it too.
+    _run(AUTHORS, "upgrade")
     meta = DSMetaData(title="by the models", description="d")
     meta.dataset_doi, meta.deposition_id = "10.5281/zenodo.7", 7
     db.session.add(meta)

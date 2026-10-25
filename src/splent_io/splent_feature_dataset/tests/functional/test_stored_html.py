@@ -19,7 +19,7 @@ from html.parser import HTMLParser
 import pytest
 
 from splent_io.splent_feature_dataset.models import DSMetaData
-from splent_io.splent_feature_dataset.services import DataSetService
+from splent_io.splent_feature_dataset.creation import clean_description
 
 DOI_PAGE = "/doi/10.1234/test1/"
 
@@ -287,14 +287,14 @@ def test_a_description_keeps_what_its_editor_writes():
     # The editor writes strong, em, u, lists and links. The old allowlist
     # kept only b, i, u, a, p and br, so bold and lists made in the editor
     # were lost on saving.
-    cleaned = DataSetService.sanitize_description(DESCRIPTION)
+    cleaned = clean_description(DESCRIPTION)
 
     for kept in KEPT:
         assert kept in cleaned
 
 
 def test_a_description_loses_its_scripts_and_their_text():
-    cleaned = DataSetService.sanitize_description(DESCRIPTION)
+    cleaned = clean_description(DESCRIPTION)
 
     for marker in ("desc-script", "desc-onerror", "desc-js-link"):
         assert marker not in cleaned
@@ -320,6 +320,8 @@ def _upload(test_client, stage, **fields):
         "authors[0][name]": "Ada Lovelace",
         "authors[0][affiliation]": "Analytical Engine",
         "authors[0][orcid]": "",
+        # The depositor's own credit ("Add myself").
+        "authors[0][myself]": "1",
         "upload_id": upload_id,
         "upload_parts[]": parts,
     }
@@ -385,6 +387,8 @@ def _edit_form(**fields):
         "authors[0][name]": "Ada Lovelace",
         "authors[0][affiliation]": "Analytical Engine",
         "authors[0][orcid]": "",
+        # The depositor's own credit ("Add myself").
+        "authors[0][myself]": "1",
     }
     data.update(fields)
     return data

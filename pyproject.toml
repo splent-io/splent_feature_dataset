@@ -42,13 +42,13 @@ description = "Datasets: metadata, authors, versions, DOI landing pages (with FA
 archetype = "full"
 
 [tool.splent.contract.provides]
-routes     = ["/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary"]
+routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary"]
 blueprints = ["dataset_bp"]
-models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey"]
+models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey", "OrcidCheck"]
 commands   = ["publication-reconcile", "purge", "withdraw"]
 hooks      = ["home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
-services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
-signals    = ["dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
+services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService", "TransferService"]
+signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
 docker     = []
 
@@ -60,13 +60,13 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 [tool.splent.contract.requires]
 features = ["apikeys", "auth>=1.23.0"]
 features_optional = ["curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
-signals  = ["user-deleting"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+signals  = ["dataset-published", "user-deleting"]
 
 [tool.splent.contract.extensible]
-services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy"]
-templates = ["dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
-models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey"]
+services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService", "TransferService"]
+templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
+models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey", "OrcidCheck"]
 hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
@@ -136,6 +136,11 @@ DATASET_PUBLISH_POLICY = "open"
 DATASET_PUBLISH_PAUSED = false
 # The seconds that Retry-After says while publication is paused.
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = 3600
+# orcid.org's public API: whether an ORCID iD a dataset credits exists is
+# asked there once the credit is saved, in the background, and the edit form
+# warns about one it does not know; a credit is never refused for it (DL-5).
+# Empty asks nothing, for a deployment that cannot reach it.
+DATASET_ORCID_CHECK_URL = "https://pub.orcid.org/v3.0"
 
 # ── Parameters ────────────────────────────────────────────────────────────
 # The type and limits of each key above, which product:validate checks a
@@ -169,3 +174,4 @@ DATASET_DEPOSIT_CONTENT = { type = "enum", choices = ["sources", "sources_and_de
 DATASET_PUBLISH_POLICY = { type = "enum", choices = ["open", "verified", "curated"], bind = "derivation", uvl = true, help = "Who publishes (PB-8): any owner, an owner with a confirmed address, or that and a reviewer's approval for the accounts it does not trust (curated needs curation)." }
 DATASET_PUBLISH_PAUSED = { type = "bool", bind = "deploy", help = "Hold every publication (a cutover): the web sends it to review, API v1 answers 423 publication_paused." }
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = { type = "int", min = 1, max = 604800, bind = "deploy", help = "Seconds the Retry-After of a paused publication says." }
+DATASET_ORCID_CHECK_URL = { type = "url", bind = "deploy", help = "orcid.org's public API, asked in the background whether a credited ORCID iD exists (DL-5). Empty asks nothing." }

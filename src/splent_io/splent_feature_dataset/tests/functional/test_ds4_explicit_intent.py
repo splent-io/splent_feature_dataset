@@ -23,13 +23,13 @@ from werkzeug.datastructures import MultiDict
 
 
 def test_a_get_cannot_publish_a_draft(test_client, make_user, make_dataset, login):
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
 
     with test_client.application.app_context():
         draft_id = make_dataset(make_user(), doi=None).id
     login()
 
-    with patch.object(DataSetService, "request_publication") as publish:
+    with patch.object(PublishDataset, "request") as publish:
         response = test_client.get(f"/datasets/sync/{draft_id}")
 
     assert response.status_code == 405
@@ -58,13 +58,13 @@ def test_a_post_without_the_confirmation_publishes_nothing(
 ):
     """The publish step's dialog sends its confirmation; a bare POST (a
     script, a form somewhere else on the site) is refused."""
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
 
     with test_client.application.app_context():
         draft_id = make_dataset(make_user(), doi=None).id
     login()
 
-    with patch.object(DataSetService, "request_publication") as publish:
+    with patch.object(PublishDataset, "request") as publish:
         response = test_client.post(f"/datasets/sync/{draft_id}")
 
     assert response.status_code == 400
@@ -154,7 +154,7 @@ def test_the_upload_creates_a_draft_even_when_asked_to_publish(
     and publishing is a step of its own."""
     from splent_io.splent_feature_auth.repositories import UserRepository
     from splent_io.splent_feature_dataset.models import DataSet
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
 
     with test_client.application.app_context():
         user = UserRepository().create(
@@ -162,15 +162,15 @@ def test_the_upload_creates_a_draft_even_when_asked_to_publish(
         )
         upload_id, parts = stage(user)
     login()
-    with patch.object(
-        DataSetService, "upload_to_zenodo", return_value="10.5072/zenodo.7"
-    ) as upload:
+    with patch.object(PublishDataset, "request") as upload:
         response = test_client.post(
             "/datasets/upload",
             data={
                 "title": "t",
                 "description": "d",
                 "dataset_type": "zenodo",
+                "authors[0][name]": "Lovelace, Ada",
+                "authors[0][myself]": "1",
                 "upload_id": upload_id,
                 "upload_parts[]": parts,
             },

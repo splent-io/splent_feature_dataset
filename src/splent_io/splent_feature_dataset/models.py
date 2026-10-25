@@ -1,15 +1,12 @@
 from datetime import datetime
 from enum import Enum
 from typing import List
-from urllib.parse import urlsplit
 
 import pytz
-from flask import request
-from flask_login import current_user
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlalchemy import UniqueConstraint, event, select
-from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.ext.orderinglist import ordering_list
 
 from splent_framework.db import db
 
@@ -133,15 +130,69 @@ def public_authors(dataset) -> list:
     return list(meta.authors or [])
 
 
+#: What an author of a dataset is made of, as the authorship of an anonymous
+#: dataset keeps it (DSMetaData.private_authors) and the validator gives it
+#: (authors.py).
+AUTHOR_FIELDS = ("name", "given_name", "family_name", "affiliation", "orcid", "user_id")
+
+
 class Author(db.Model):
+    """One author a dataset credits, at its place in the credit (DL-5)."""
+
+    __table_args__ = (
+        db.Index("ix_author_ds_meta_data_id_position", "ds_meta_data_id", "position"),
+    )
+
     id = db.Column(db.Integer, primary_key=True)
+    # The credit as it is published: "Family, Given" for a person whose
+    # names are known apart, or the name as written (an organization, a
+    # single name, a credit carried over from uvlhub 2.12).
     name = db.Column(db.String(120), nullable=False)
+    # The names apart, for the citations (DataCite's givenName and
+    # familyName); None when the credit does not say them.
+    given_name = db.Column(db.String(120))
+    family_name = db.Column(db.String(120))
     affiliation = db.Column(db.String(120))
-    orcid = db.Column(db.String(19))
-    ds_meta_data_id = db.Column(db.Integer, db.ForeignKey("ds_meta_data.id"))
+    orcid = db.Column(db.String(19), index=True)
+    # Its place in the credit, from 0: the order a citation names them in.
+    position = db.Column(db.Integer, nullable=False, default=0, server_default="0")
+    # NOT NULL, and gone with its metadata: an edit left the authors it
+    # replaced behind with no metadata at all, and the counts of authors
+    # counted them (A10-04).
+    ds_meta_data_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "ds_meta_data.id",
+            ondelete="CASCADE",
+            name="fk_author_ds_meta_data_id_ds_meta_data",
+        ),
+        nullable=False,
+    )
+    # The account the credit belongs to: the one its ORCID is linked to
+    # here, or the depositor for the credit they gave themselves. None for a
+    # co-author without an account (D18), and once the account goes.
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="SET NULL", name="fk_author_user_id_user"),
+        nullable=True,
+        index=True,
+    )
 
     def to_dict(self):
-        return {"name": self.name, "affiliation": self.affiliation, "orcid": self.orcid}
+        """The author as API v1 and the FAIR metadata name them: the names
+        apart came in dataset 0.9.0, after the keys v1 always had."""
+        return {
+            "name": self.name,
+            "affiliation": self.affiliation,
+            "orcid": self.orcid,
+            "given_name": self.given_name,
+            "family_name": self.family_name,
+        }
+
+    def entry(self) -> dict:
+        """Everything the credit says of the author, the account included,
+        as the private authorship of an anonymous dataset keeps it."""
+        return {field: getattr(self, field) for field in AUTHOR_FIELDS}
 
 
 class DSMetrics(db.Model):
@@ -180,12 +231,36 @@ class DSMetaData(db.Model):
     ds_metrics = db.relationship(
         "DSMetrics", uselist=False, backref="ds_meta_data", cascade="all, delete"
     )
+    # In the order of the credit. An author taken out of the list is
+    # deleted with it (A10-04), and the list keeps the places in order as
+    # authors join it.
     authors = db.relationship(
-        "Author", backref="ds_meta_data", lazy=True, cascade="all, delete"
+        "Author",
+        backref="ds_meta_data",
+        lazy=True,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by=(Author.position, Author.id),
+        collection_class=ordering_list("position"),
+    )
+    # The depositor's declaration that the co-authors know their name,
+    # affiliation and ORCID are published for good (D18): when, and by
+    # whom. Asked for whenever the credit names someone but the depositor;
+    # empty for a credit that names only them, and for what uvlhub 2.12
+    # published.
+    authors_declared_at = db.Column(db.DateTime)
+    authors_declared_by_id = db.Column(
+        db.Integer,
+        db.ForeignKey(
+            "user.id",
+            ondelete="SET NULL",
+            name="fk_ds_meta_data_authors_declared_by_id_user",
+        ),
+        nullable=True,
     )
     dataset_anonymous = db.Column(Boolean, default=False)
-    # Who really wrote an anonymous dataset (DS-3): name, affiliation and
-    # ORCID of each author, as Author.to_dict() gives them. Its authors are
+    # Who really wrote an anonymous dataset (DS-3): each author as
+    # Author.entry() gives it, in the order of the credit. Its authors are
     # kept here and not as Author rows, so no output can name them, whether
     # or not it remembers to check the anonymity; naming them (with the
     # confirmation the lifecycle asks for) moves them back.
@@ -195,11 +270,8 @@ class DSMetaData(db.Model):
     def conceal_authors(self) -> None:
         """Move the authors to the private authorship."""
         concealed = list(self.private_authors or [])
-        for author in list(self.authors):
-            concealed.append(author.to_dict())
-            self.authors.remove(author)
-            if sa_inspect(author).persistent:
-                db.session.delete(author)
+        concealed.extend(author.entry() for author in self.authors)
+        self.authors.clear()
         self.private_authors = concealed or None
 
     def reveal_authors(self) -> None:
@@ -207,12 +279,23 @@ class DSMetaData(db.Model):
         for entry in self.private_authors or []:
             self.authors.append(
                 Author(
+                    **{
+                        field: entry.get(field) or None
+                        for field in AUTHOR_FIELDS
+                        if field != "name"
+                    },
                     name=entry.get("name"),
-                    affiliation=entry.get("affiliation") or None,
-                    orcid=entry.get("orcid") or None,
                 )
             )
         self.private_authors = None
+
+    def credited_authors(self) -> list:
+        """Who the credit names, public or kept apart, each as
+        Author.entry() gives it: what the declaration of the co-authors is
+        about (credits.py)."""
+        if self.private_authors:
+            return [dict(entry) for entry in self.private_authors]
+        return [author.entry() for author in self.authors]
 
 
 class DataSet(db.Model):
@@ -305,10 +388,11 @@ class DataSet(db.Model):
     # uvlhub gave the column), and the home ranks by it (home.py).
     feature_model_count = db.Column(db.Integer, nullable=False, default=0)
 
-    # Versioning / lineage: replacing a UVL on a published dataset creates a new
-    # dataset (a new version) that points at the one it was derived from via
-    # dataset_origin_id, so the history stays navigable (mirrors Zenodo's
-    # concept-DOI version chain). Version 1 with origin=None is an original.
+    # Versioning (DL-4, lineage.py): a new version of a published dataset is
+    # a dataset of its own, a draft until it is published, that points at
+    # the version it comes from through dataset_origin_id, as Zenodo's
+    # versions share a concept DOI. Version 1 with origin=None is an
+    # original.
     dataset_version = db.Column(db.Integer, nullable=False, default=1)
     dataset_origin_id = db.Column(
         db.Integer, db.ForeignKey("datasets.id"), nullable=True
@@ -373,10 +457,10 @@ class DataSet(db.Model):
         """Return the newest version of this dataset's lineage.
 
         Published versions win over unpublished ones. A version with no DOI is
-        useless as an answer to "where do I find the newest record", and an
-        unpublished row inside a published lineage only ever happens when
-        something went wrong, so it must never shadow a real Zenodo record.
-        Nor does a withdrawn one, whose DOI answers with a tombstone.
+        useless as an answer to "where do I find the newest record": a version
+        draft its owner is preparing (DL-4), or one whose publication failed,
+        must never shadow a real record. Nor does a withdrawn one, whose DOI
+        answers with a tombstone.
         """
         versions = self.all_versions()
         published = [
@@ -461,14 +545,6 @@ class DataSet(db.Model):
         except ValueError:
             return "Withdrawn"
 
-    def can_be_read_by(self, user) -> bool:
-        """Whether ``user`` may read this dataset. The access policy's answer
-        (DatasetAccessPolicy.can_read), kept here for the callers that ask
-        the dataset."""
-        from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-
-        return DatasetAccessPolicy().can_read(self, user)
-
     def public_authors(self) -> list:
         """The authors every public output names: the page, the FAIR
         metadata, the citation, the API. None for an anonymous dataset."""
@@ -499,9 +575,6 @@ class DataSet(db.Model):
 
         return provider_label(self.provider) or "Zenodo"
 
-    def count_feature_models(self) -> int:
-        return self.feature_model_count or 0
-
     def get_files_count(self) -> int:
         return len(self.files())
 
@@ -509,24 +582,21 @@ class DataSet(db.Model):
         return sum(file.size for file in self.files())
 
     def get_file_total_size_for_human(self) -> str:
-        from splent_io.splent_feature_dataset.services import SizeService
+        from splent_io.splent_feature_dataset.sizes import human_size
 
-        return SizeService().get_human_readable_size(self.get_file_total_size())
+        return human_size(self.get_file_total_size())
 
     def get_uvlhub_doi(self) -> str:
-        from splent_io.splent_feature_dataset.services import DataSetService
+        """Its public landing (urls.landing_url): /doi/<doi>/, or the one its
+        provider names for an identifier of the hub's own."""
+        from splent_io.splent_feature_dataset.urls import landing_url
 
-        return DataSetService().get_uvlhub_doi(self)
+        return landing_url(self)
 
     def get_uvlhub_doi_path(self) -> str:
-        doi = self.get_uvlhub_doi()
-        # If "/doi" is present, return the substring starting there.
-        idx = doi.find("/doi")
-        if idx != -1:
-            return doi[idx:]
-        # The landing a provider of the hub's own identifiers names
-        # (/records/<pid>/): its path.
-        return urlsplit(doi).path or doi
+        from splent_io.splent_feature_dataset.urls import landing_path
+
+        return landing_path(self)
 
     def is_anonymous(self) -> bool:
         return self.get_visibility() is DatasetVisibility.ANONYMOUS
@@ -540,39 +610,10 @@ class DataSet(db.Model):
         return self.ds_meta_data.publication_type.name.replace("_", " ").title()
 
     def to_dict(self):
-        return {
-            "title": self.ds_meta_data.title,
-            "id": self.id,
-            "created_at": self.created_at.isoformat() if self.created_at else None,
-            "created_at_timestamp": int(self.created_at.timestamp()),
-            "description": self.ds_meta_data.description,
-            "authors": [author.to_dict() for author in self.public_authors()],
-            "publication_type": self.get_cleaned_publication_type(),
-            "publication_doi": self.ds_meta_data.publication_doi,
-            "dataset_doi": self.ds_meta_data.dataset_doi,
-            "dataset_concept_doi": self.ds_meta_data.dataset_concept_doi,
-            "dataset_version": self.dataset_version,
-            "dataset_origin_id": self.dataset_origin_id,
-            "metadata_synced": self.ds_meta_data.metadata_synced,
-            "tags": self.ds_meta_data.tags.split(",") if self.ds_meta_data.tags else [],
-            "url": self.get_uvlhub_doi(),
-            "download": f"{request.host_url.rstrip('/')}/dataset/download/{self.id}",
-            "zenodo": self.get_zenodo_url(),
-            "files": [file.to_dict() for file in self.files()],
-            "files_count": self.get_files_count(),
-            "total_size_in_bytes": self.get_file_total_size(),
-            "total_size_in_human_format": self.get_file_total_size_for_human(),
-            # Added in dataset 0.7.0, after the keys v1 always had: the
-            # lifecycle, and the identifier whatever its scheme (F5-3).
-            "status": self.get_status().value,
-            "provider": self.provider,
-            "pid": self.get_pid(),
-            "pid_scheme": self.pid_scheme or ("doi" if self.has_doi() else None),
-            "landing_url": self.get_uvlhub_doi() if self.is_synchronized() else None,
-        }
+        """The dataset as API v1 answers it (api_export.dataset_payload)."""
+        from splent_io.splent_feature_dataset.api_export import dataset_payload
 
-    def get_zenodo_deposition(self) -> int:
-        return self.ds_meta_data.deposition_id
+        return dataset_payload(self)
 
     def get_zenodo_metadata(self):
         metadata = {
@@ -588,11 +629,6 @@ class DataSet(db.Model):
 
         return metadata
 
-    def is_mine(self):
-        if not current_user.is_authenticated:
-            return False
-        return self.user_id == current_user.id
-
     def is_deletable(self) -> bool:
         """Whether this dataset may be deleted: a draft always, whatever its
         age, and nothing that was ever published, whoever is asking
@@ -601,7 +637,7 @@ class DataSet(db.Model):
         Published datasets could be deleted within 30 days of their creation,
         and that left their DOI, permanent at the publisher, leading to a
         dataset that no longer existed (DL-2). They are withdrawn instead
-        (DataSetService.withdraw), and their DOI answers with a tombstone.
+        (DatasetCommands.withdraw), and their DOI answers with a tombstone.
         Nor does a dataset that is being published go, or a version others
         were made from: deleting it would break their lineage.
         """
@@ -771,14 +807,37 @@ class IdempotencyKey(db.Model):
     )
 
 
-# Evento: Crear automáticamente ds_metrics cuando se crea un nuevo dataset
-@event.listens_for(DSMetaData, "after_insert")
-def create_ds_metrics_on_metadata_create(mapper, connection, target):
-    """Crea automáticamente DSMetrics cuando se crea DSMetaData sin métricas"""
-    if target.ds_metrics is None:
-        metrics = DSMetrics(number_of_features=0, number_of_models=0)
-        db.session.add(metrics)
-        target.ds_metrics = metrics
+class OrcidCheck(db.Model):
+    """Whether orcid.org knows an ORCID iD, as the last look found it (DL-5).
+
+    An iD is checked offline as it comes in (its shape and its check
+    digit, authors.py), and its existence after the commit, in the
+    background, once in a while: a credit is never refused because
+    orcid.org is slow or down, and the edit form warns about an iD that
+    orcid.org does not know. An iD linked to an account here is never
+    looked up: its holder signed in with it.
+    """
+
+    __tablename__ = "dataset_orcid_check"
+
+    orcid = db.Column(db.String(19), primary_key=True)
+    # True: orcid.org has it. False: it answered that it has not. None: it
+    # could not say (a timeout, an error), and it is looked at again.
+    found = db.Column(db.Boolean)
+    checked_at = db.Column(db.DateTime, nullable=False)
+
+
+@event.listens_for(DSMetaData, "init")
+def _metrics_of_new_metadata(target, args, kwargs):
+    """Give new metadata its DSMetrics as it is made, so the flush that
+    saves it saves them too.
+
+    They were added in an after_insert listener, in the middle of the
+    flush, which SQLAlchemy warns does not work reliably. Metadata made
+    with its metrics (a seeder's) keeps them.
+    """
+    if "ds_metrics" not in kwargs and "ds_metrics_id" not in kwargs:
+        kwargs["ds_metrics"] = DSMetrics(number_of_features=0, number_of_models=0)
 
 
 #: The scheme of a DOI, in DataSet.pid_scheme.

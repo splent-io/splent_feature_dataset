@@ -133,11 +133,17 @@ def test_the_edit_form_hands_its_scripts_the_authors(
 
     assert settings["isEdit"] is True
     assert settings["submitUrl"] == f"/dataset/edit/{dataset_id}"
+    # With the names apart when the credit says them, and whether it is the
+    # owner's own credit, which the form keeps theirs (DL-5).
     assert settings["authors"] == [
         {
             "name": "Ada Lovelace",
+            "given_name": "",
+            "family_name": "",
             "affiliation": "Analytical Engine",
             "orcid": "0000-0002-1825-0097",
+            "myself": True,
+            "orcid_unknown": False,
         }
     ]
 
@@ -182,7 +188,9 @@ def test_the_author_block_takes_its_values_through_the_inputs(
     assert re.findall(r"\[\[(\w+)\]\]", template) == [
         "id",
         "id",
-        "nameField",
+        "myselfField",
+        "givenField",
+        "familyField",
         "affiliationField",
         "orcidField",
     ]

@@ -1,4 +1,5 @@
-"""Pure helpers of the dataset feature: sizes, download formats, BibTeX."""
+"""Pure helpers of the dataset feature: sizes, download formats, BibTeX, the
+landing's address and the author a profile credits."""
 
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -6,14 +7,16 @@ from types import SimpleNamespace
 import pytest
 import pytz
 
-from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
-from splent_io.splent_feature_dataset.routes import _generate_bibtex
-from splent_io.splent_feature_dataset.services import (
+from splent_io.splent_feature_dataset import downloads
+from splent_io.splent_feature_dataset.authors import (
     AUTHOR_FIELD_MAX_LENGTH,
-    DataSetService,
-    SizeService,
     profile_author,
 )
+from splent_io.splent_feature_dataset.citation import bibtex as _generate_bibtex
+from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
+from splent_io.splent_feature_dataset.services import SizeService
+from splent_io.splent_feature_dataset.sizes import human_size
+from splent_io.splent_feature_dataset.urls import landing_url
 
 
 @pytest.mark.parametrize(
@@ -26,6 +29,8 @@ from splent_io.splent_feature_dataset.services import (
     ],
 )
 def test_human_readable_size(size, expected):
+    assert human_size(size) == expected
+    # By the name hubfile 0.7.0 imports.
     assert SizeService().get_human_readable_size(size) == expected
 
 
@@ -34,33 +39,25 @@ def uvlhub_folders(monkeypatch):
     """The folders of an archive in uvlhub, outside an app (no hubfile to
     ask): the UVL models and their three formats."""
     monkeypatch.setattr(
-        DataSetService,
-        "AVAILABLE_DOWNLOAD_FORMATS",
-        ("uvl", "glencoe", "dimacs", "splot"),
+        downloads,
+        "available_formats",
+        lambda: ["uvl", "glencoe", "dimacs", "splot"],
     )
 
 
 def test_resolve_download_formats_defaults_to_all(uvlhub_folders):
-    service = DataSetService.__new__(DataSetService)
-    assert service.resolve_download_formats(None) == [
-        "uvl",
-        "glencoe",
-        "dimacs",
-        "splot",
-    ]
+    assert downloads.resolve_formats(None) == ["uvl", "glencoe", "dimacs", "splot"]
 
 
 def test_resolve_download_formats_keeps_the_canonical_order(uvlhub_folders):
-    service = DataSetService.__new__(DataSetService)
-    assert service.resolve_download_formats([" SPLOT", "uvl"]) == ["uvl", "splot"]
+    assert downloads.resolve_formats([" SPLOT", "uvl"]) == ["uvl", "splot"]
 
 
 def test_resolve_download_formats_rejects_unknown_or_empty(uvlhub_folders):
-    service = DataSetService.__new__(DataSetService)
     with pytest.raises(ValueError, match="Invalid format"):
-        service.resolve_download_formats(["uvl", "pdf"])
+        downloads.resolve_formats(["uvl", "pdf"])
     with pytest.raises(ValueError, match="No download formats"):
-        service.resolve_download_formats([" "])
+        downloads.resolve_formats([" "])
 
 
 def _fake_dataset(anonymous=False, description="<p>Some <b>text</b>\nhere</p>"):
@@ -123,7 +120,7 @@ def test_the_public_doi_url_outside_a_request_comes_from_the_environment(monkeyp
     dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(dataset_doi="10.1/x"))
 
     with Flask(__name__).app_context():
-        url = DataSetService.__new__(DataSetService).get_uvlhub_doi(dataset)
+        url = landing_url(dataset)
 
     assert url == "https://hub.example.org/doi/10.1/x"
 
@@ -136,7 +133,7 @@ def test_a_draft_gets_a_doi_none_url_inside_a_request():
     dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(dataset_doi=None))
 
     with Flask(__name__).test_request_context("/", base_url="http://hub.test"):
-        url = DataSetService.__new__(DataSetService).get_uvlhub_doi(dataset)
+        url = landing_url(dataset)
 
     assert url == "http://hub.test/doi/None"
 
@@ -150,8 +147,11 @@ def test_a_profile_without_affiliation_credits_the_name_alone():
 
     assert profile_author(profile) == {
         "name": "Lovelace, Ada",
+        "given_name": "Ada",
+        "family_name": "Lovelace",
         "affiliation": "",
         "orcid": "",
+        "myself": True,
     }
 
 
@@ -165,8 +165,11 @@ def test_a_profile_with_affiliation_and_orcid_credits_both():
 
     assert profile_author(profile) == {
         "name": "Lovelace, Ada",
+        "given_name": "Ada",
+        "family_name": "Lovelace",
         "affiliation": "Analytical Engine",
         "orcid": "0000-0002-1825-0097",
+        "myself": True,
     }
 
 

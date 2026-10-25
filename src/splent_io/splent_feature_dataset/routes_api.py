@@ -44,8 +44,16 @@ from splent_io.splent_feature_apikeys.decorators import (
     resolve_token,
 )
 from splent_io.splent_feature_auth.models import User
-from splent_io.splent_feature_dataset import dataset_bp, sign_in_links
+from splent_io.splent_feature_dataset import api_export, credits, dataset_bp
+from splent_io.splent_feature_dataset import sign_in_links
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
+from splent_io.splent_feature_dataset.authors import authors_from_request
+from splent_io.splent_feature_dataset.creation import import_draft
+from splent_io.splent_feature_dataset.errors import (
+    DatasetMetadataUpdateError,
+    DatasetMetadataValidationError,
+    DatasetOwnershipError,
+)
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.idempotency import answer_once
 from splent_io.splent_feature_dataset.models import DataSet, DatasetStatus
@@ -59,19 +67,17 @@ from splent_io.splent_feature_dataset.publishing import (
     PUBLISHING,
     SUBMITTED,
     PublicationThrottled,
+    PublishDataset,
 )
-from splent_io.splent_feature_dataset.services import (
-    DatasetMetadataUpdateError,
-    DatasetMetadataValidationError,
-    DatasetOwnershipError,
-    _optional,
-    _required,
-)
+from splent_io.splent_feature_dataset.stacked import optional, required
 from splent_io.splent_feature_dataset.uvl import is_uvl
 
 logger = logging.getLogger(__name__)
 
 dataset_service = service_proxy("DataSetService")
+commands = service_proxy("DatasetCommands")
+lineage_service = service_proxy("LineageService")
+transfer_service = service_proxy("TransferService")
 
 
 def _readable(dataset) -> bool:
@@ -86,7 +92,7 @@ def _readable_lineage(dataset) -> list[DataSet]:
     """The versions of ``dataset``'s lineage the token's owner may read."""
     return [
         version
-        for version in dataset_service.get_lineage(dataset)
+        for version in lineage_service.get_lineage(dataset)
         if _readable(version)
     ]
 
@@ -131,7 +137,7 @@ def _check_uvl_content(uvl_content: str, filename: str | None) -> str | None:
             check_file.write(uvl_content or "")
         # The UVL layer validates (uvl's FlamapyService); a product without it
         # accepts the model unchecked.
-        flamapy_service = _optional("FlamapyService")
+        flamapy_service = optional("FlamapyService")
         if flamapy_service is None:
             return None
         result, status_code = flamapy_service.check_uvl(check_path)
@@ -141,80 +147,6 @@ def _check_uvl_content(uvl_content: str, filename: str | None) -> str | None:
         return " ".join(errors)
     finally:
         shutil.rmtree(check_dir, ignore_errors=True)
-
-
-def _api_version_entry(dataset: DataSet, latest_id: int) -> dict:
-    """One node of a version lineage as returned by the API.
-
-    ``publication_date`` is the moment the version record was created, which is
-    when it was published for datasets minted through the API. It is null while
-    a version has no DOI, so an unpublished draft never looks published.
-    """
-    doi = dataset.ds_meta_data.dataset_doi
-    return {
-        "dataset_id": dataset.id,
-        "version": dataset.dataset_version,
-        "doi": doi,
-        "publication_date": dataset.created_at.isoformat()
-        if (doi and dataset.created_at)
-        else None,
-        "created_at": dataset.created_at.isoformat() if dataset.created_at else None,
-        "is_latest": dataset.id == latest_id,
-    }
-
-
-def _api_latest_of(lineage: list[DataSet]) -> DataSet:
-    """The version a client should be sent to.
-
-    Published versions win over unpublished ones. The last element of the
-    lineage is not good enough on its own: a version whose publication failed
-    would be advertised as the newest record with a null DOI, sending clients
-    at something that does not exist on Zenodo.
-    """
-    published = [dataset for dataset in lineage if dataset.ds_meta_data.dataset_doi]
-    return (published or lineage)[-1]
-
-
-def _api_lineage_payload(lineage: list[DataSet]) -> dict:
-    """Serialize a whole version lineage, oldest first."""
-    latest = _api_latest_of(lineage)
-    concept_doi = next(
-        (
-            ds.ds_meta_data.dataset_concept_doi
-            for ds in lineage
-            if ds.ds_meta_data.dataset_concept_doi
-        ),
-        None,
-    )
-    return {
-        "concept_doi": concept_doi,
-        "total_versions": len(lineage),
-        "latest": {
-            "dataset_id": latest.id,
-            "version": latest.dataset_version,
-            "doi": latest.ds_meta_data.dataset_doi,
-        },
-        "versions": [_api_version_entry(dataset, latest.id) for dataset in lineage],
-    }
-
-
-def _api_dataset_files_payload(dataset: DataSet) -> list[dict]:
-    """Serialize a dataset's files for API responses, with the public raw URL
-    (/doi/<doi>/files/raw/<name>/) when the dataset has a DOI, and hubfile's
-    (/hubfiles/raw/<id>/<name>) when it is published under an identifier
-    that is no DOI."""
-    doi = dataset.ds_meta_data.dataset_doi
-    published = doi or dataset.is_synchronized()
-    host_url = request.host_url.rstrip("/")
-    files = []
-    for hubfile in dataset.files():
-        entry = {"name": hubfile.name}
-        if doi:
-            entry["raw_url"] = f"{host_url}/doi/{doi}/files/raw/{hubfile.name}/"
-        elif published:
-            entry["raw_url"] = f"{host_url}/hubfiles/raw/{hubfile.id}/{hubfile.name}"
-        files.append(entry)
-    return files
 
 
 # ── Publishing: how long a call waits, and what it answers ──────────────────
@@ -359,24 +291,6 @@ def _publication_under_way(dataset: DataSet, asynchronous: bool, before: bool):
     )
 
 
-def _published_payload(dataset: DataSet, message: str) -> dict:
-    """What v1 answers for a published dataset, its keys first, then those
-    added in dataset 0.7.0 (pid, pid_scheme, provider, landing_url)."""
-    meta = dataset.ds_meta_data
-    return {
-        "message": message,
-        "dataset_id": dataset.id,
-        "doi": meta.dataset_doi,
-        "concept_doi": meta.dataset_concept_doi,
-        "deposition_id": meta.deposition_id,
-        "files": _api_dataset_files_payload(dataset),
-        "pid": dataset.get_pid(),
-        "pid_scheme": dataset.pid_scheme or ("doi" if dataset.has_doi() else None),
-        "provider": dataset.provider,
-        "landing_url": dataset.get_uvlhub_doi(),
-    }
-
-
 @dataset_bp.route("/api/v1/datasets/upload", methods=["POST"])
 def api_upload_dataset():
     """
@@ -420,15 +334,20 @@ def api_upload_dataset():
         type: string
         required: false
         description: >
-          Optional JSON array of authors to credit, each with name (required),
+          Optional JSON array of authors to credit, in their order, each with
+          name (or given_name and family_name, credited as "Family, Given"),
           affiliation and orcid; a plain string entry is read as a name. In a
           JSON body it is a real array. When omitted, the dataset is credited
           to the account owning the request, exactly as before. These authors
-          are the creators sent to Zenodo on publication. An orcid is only
-          accepted when that ORCID has signed in to this hub at least once, since
-          it becomes a permanent public link to a named researcher; authors
-          without one are credited by name. The publishing account is recorded
-          and published in the Zenodo record's notes.
+          are the creators sent to Zenodo on publication. An orcid is checked
+          offline (its shape and its check digit); one linked to an account on
+          this hub makes the credit that account's, which is told when the
+          dataset is published. Sending authors is the depositor's
+          declaration that the co-authors know their name, affiliation and
+          ORCID are published with the dataset, permanently; anyone credited
+          can ask from the dataset page to be taken off or corrected. The
+          publishing account is recorded and published in the Zenodo
+          record's notes.
       - name: Idempotency-Key
         in: header
         type: string
@@ -442,8 +361,8 @@ def api_upload_dataset():
         description: Draft dataset created successfully
       400:
         description: >
-          Invalid import payload, invalid or unverifiable author data, or UVL
-          that does not parse
+          Invalid import payload, invalid author data, or UVL that does not
+          parse
       401:
         description: Authentication required
       403:
@@ -518,20 +437,21 @@ def _upload(authenticated_user, api_key_user):
     # dataset is attributed to the real developer. Validated before anything
     # is written, same discipline as the UVL payload.
     try:
-        authors = dataset_service.extract_authors_from_request(payload, request.form)
+        authors = authors_from_request(payload, request.form)
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
 
     try:
-        dataset, created_fms = dataset_service.create_draft_from_uvl_import(
-            current_user=authenticated_user,
-            title=title,
-            uvl_content=uvl_content,
+        dataset = import_draft(
+            authenticated_user,
+            title,
+            uvl_content,
             filename=filename,
             description=description,
             authors=authors,
             api_publisher=api_key_user,
         )
+        created_fms = list(getattr(dataset, "feature_models", None) or [])
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:
@@ -609,6 +529,15 @@ def api_publish_dataset(dataset_id):
         description: >
           The provider to publish through (zenodo, local_publication) when
           the hub has several. The hub's default otherwise.
+      - name: authors_declared
+        in: formData
+        type: boolean
+        required: false
+        description: >
+          The depositor's declaration that the co-authors know their name,
+          affiliation and ORCID are published, permanently, for a draft that
+          credits co-authors and was made without it (one carried over from
+          uvlhub 2.12). A draft uploaded with its authors has it already.
     responses:
       200:
         description: Dataset published, with the identifier it was minted under
@@ -660,7 +589,9 @@ def api_publish_dataset(dataset_id):
           Only with Prefer: respond-async. The publication is under way;
           Location and status_url say where to follow it.
       400:
-        description: Dataset already published, or it cannot be published (no files, no provider)
+        description: >
+          Dataset already published, or it cannot be published: no files, no
+          author while it is not anonymous, no provider
       403:
         description: API key invalid, missing write_dataset scope, or not the dataset owner
       404:
@@ -705,6 +636,24 @@ def api_publish_dataset(dataset_id):
     return answer_once(g.api_user, lambda resumed: _publish(dataset, resumed))
 
 
+def _keep_the_declaration(dataset: DataSet) -> None:
+    """The depositor's declaration that the co-authors know (credits.py),
+    when the call sends it (``authors_declared``) for a dataset whose
+    credit needs one and has none: a draft carried over from uvlhub 2.12.
+    A draft the upload made with its authors has it already."""
+    payload = request.get_json(silent=True) if request.is_json else None
+    value = (payload or {}).get(credits.DECLARATION_FIELD) or request.form.get(
+        credits.DECLARATION_FIELD
+    )
+    if (
+        credits.declared(value)
+        and credits.needs_declaration(dataset)
+        and not credits.is_declared(dataset)
+    ):
+        credits.declare(dataset.ds_meta_data, g.api_user)
+        db.session.commit()
+
+
 def _publish(dataset: DataSet, resumed: bool):
     """The publication of ``dataset`` (api_publish_dataset). ``resumed``: a
     call with the same Idempotency-Key ran before and did not settle, so a
@@ -712,15 +661,19 @@ def _publish(dataset: DataSet, resumed: bool):
     if dataset.is_synchronized():
         if resumed and dataset.is_published():
             return _answer(
-                _published_payload(dataset, "Dataset published successfully."), 200
+                api_export.published_payload(
+                    dataset, "Dataset published successfully."
+                ),
+                200,
             )
         return jsonify({"error": "Dataset already synchronized"}), 400
     before = dataset.get_status() is DatasetStatus.PUBLISHING
     asynchronous = _asynchronous()
+    _keep_the_declaration(dataset)
     try:
         # A pause answers 423 and sends nothing to review: a client cannot
         # follow a review it did not ask for.
-        outcome = dataset_service.request_publication(
+        outcome = PublishDataset().request(
             dataset,
             provider=_requested_provider(),
             wait=_wait(),
@@ -740,7 +693,9 @@ def _publish(dataset: DataSet, resumed: bool):
     # Indexing: explore listens to dataset-published, sent on publication.
     if outcome.state == PUBLISHED:
         return _answer(
-            _published_payload(outcome.dataset, "Dataset published successfully."),
+            api_export.published_payload(
+                outcome.dataset, "Dataset published successfully."
+            ),
             200,
         )
     if outcome.state == PUBLISHING:
@@ -763,11 +718,15 @@ def api_new_dataset_version(dataset_id):
     consumes:
       - multipart/form-data
     description: >
-      Mints the new version's identifier at the provider of the dataset,
-      which cannot be taken back, and waits for it as publish does: 200 only
-      with the identifier, 503 publication_pending past the wait, 202 at once
-      with Prefer: respond-async. A version that fails before anything was
-      minted is removed again.
+      The new version holds every file of the version it comes from, and the
+      uploaded file replaces the one at its path (whatever the case of its
+      extension), or the only file of a dataset that has one, and joins the
+      others otherwise; replaces names the file it replaces. It mints the new
+      version's identifier at the provider of the dataset, which cannot be
+      taken back, and waits for it as publish does: 200 only with the
+      identifier, 503 publication_pending past the wait, 202 at once with
+      Prefer: respond-async. A version that fails before anything was minted
+      is removed again.
     parameters:
       - name: dataset_id
         in: path
@@ -779,6 +738,13 @@ def api_new_dataset_version(dataset_id):
         type: file
         required: true
         description: Replacement .uvl file for the new version
+      - name: replaces
+        in: formData
+        type: string
+        required: false
+        description: >
+          The path in the dataset of the file it replaces, when that is not
+          the uploaded file's own
       - name: Prefer
         in: header
         type: string
@@ -819,7 +785,10 @@ def api_new_dataset_version(dataset_id):
       202:
         description: Only with Prefer: respond-async. The new version is being published
       400:
-        description: Missing or invalid .uvl file, or dataset not published yet
+        description: >
+          Missing or invalid .uvl file, a replaces the dataset does not have,
+          a dataset not published yet, or one whose new version is being
+          prepared on the web already
       403:
         description: API key invalid, missing write_dataset scope, or not the dataset owner
       404:
@@ -850,23 +819,6 @@ def api_new_dataset_version(dataset_id):
     return answer_once(g.api_user, lambda resumed: _new_version(dataset, resumed))
 
 
-def _version_payload(new_dataset: DataSet) -> dict:
-    meta = new_dataset.ds_meta_data
-    return {
-        "message": "New version published.",
-        "dataset_id": new_dataset.id,
-        "doi": meta.dataset_doi,
-        "concept_doi": meta.dataset_concept_doi,
-        "version": new_dataset.dataset_version,
-        "files": _api_dataset_files_payload(new_dataset),
-        "pid": new_dataset.get_pid(),
-        "pid_scheme": new_dataset.pid_scheme
-        or ("doi" if new_dataset.has_doi() else None),
-        "provider": new_dataset.provider,
-        "landing_url": new_dataset.get_uvlhub_doi(),
-    }
-
-
 def _new_version(dataset: DataSet, resumed: bool):
     """The new version of ``dataset`` (api_new_dataset_version). ``resumed``
     as for _publish: the version a call with the same key started answers
@@ -876,7 +828,7 @@ def _new_version(dataset: DataSet, resumed: bool):
             dataset.dataset_versions, key=lambda v: (v.dataset_version or 1, v.id)
         )
         if successor.is_published():
-            return _answer(_version_payload(successor), 200)
+            return _answer(api_export.version_payload(successor), 200)
         if successor.get_status() is DatasetStatus.PUBLISHING:
             return _publication_under_way(successor, False, True)
         if successor.get_status() is DatasetStatus.SUBMITTED:
@@ -898,18 +850,19 @@ def _new_version(dataset: DataSet, resumed: bool):
     uvl_error = _check_uvl_content(uvl_content, uploaded_file.filename)
     if uvl_error:
         return jsonify({"error": uvl_error}), 400
-    # create_new_version re-reads the file, so rewind after the checks.
+    # The version reads the file again, so rewind after the checks.
     uploaded_file.stream.seek(0)
 
     asynchronous = _asynchronous()
     try:
-        new_dataset = dataset_service.create_new_version(
+        new_dataset = lineage_service.new_version(
             dataset,
             uploaded_file,
             g.api_user,
             wait=_wait(),
             asynchronous=asynchronous,
             submit_when_paused=False,
+            replaces=request.form.get("replaces") or None,
         )
     except (
         ProviderError,
@@ -930,7 +883,7 @@ def _new_version(dataset: DataSet, resumed: bool):
 
     # Indexing: explore listens to dataset-published, sent on publication.
     if new_dataset.is_published():
-        return _answer(_version_payload(new_dataset), 200)
+        return _answer(api_export.version_payload(new_dataset), 200)
     if new_dataset.get_status() is DatasetStatus.SUBMITTED:
         return _publication_held(UnderReview(), new_dataset)
     return _publication_under_way(new_dataset, asynchronous, False)
@@ -1088,7 +1041,7 @@ def api_transfer_dataset_ownership(dataset_id):
         return jsonify({"error": "message must be a string."}), 400
 
     try:
-        transfer = dataset_service.request_ownership_transfer(
+        transfer = transfer_service.request(
             dataset, g.api_user, new_owner, message=note
         )
     except DatasetOwnershipError as exc:
@@ -1099,7 +1052,7 @@ def api_transfer_dataset_ownership(dataset_id):
         )
         return jsonify({"error": f"Unexpected error offering the transfer: {exc}"}), 400
 
-    lineage = dataset_service.get_lineage(dataset)
+    lineage = lineage_service.get_lineage(dataset)
     return (
         jsonify(
             _transfer_payload(
@@ -1163,7 +1116,7 @@ def api_list_dataset_transfers():
         description: API key invalid or missing the read_dataset scope
     """
     try:
-        transfers = dataset_service.get_transfer_requests_for_user(
+        transfers = transfer_service.involving(
             g.api_user.id, request.args.get("status")
         )
     except DatasetOwnershipError as exc:
@@ -1182,7 +1135,7 @@ def api_list_dataset_transfers():
 
 
 def _load_transfer_or_error(transfer_id):
-    transfer = dataset_service.get_transfer_request(transfer_id)
+    transfer = transfer_service.get(transfer_id)
     if transfer is None:
         return None, (jsonify({"error": "Transfer not found"}), 404)
     if g.api_user.id not in (transfer.from_user_id, transfer.to_user_id):
@@ -1252,7 +1205,7 @@ def api_accept_dataset_transfer(transfer_id):
 
     previous_owner_id = transfer.from_user_id
     try:
-        lineage = dataset_service.accept_ownership_transfer(transfer, g.api_user)
+        lineage = transfer_service.accept(transfer, g.api_user)
     except DatasetOwnershipError as exc:
         return jsonify({"error": str(exc)}), 400
     except Exception as exc:  # noqa: BLE001 - surface storage/DB failures to the client
@@ -1272,7 +1225,7 @@ def api_accept_dataset_transfer(transfer_id):
                     "previous_owner_id": previous_owner_id,
                     "new_owner_id": g.api_user.id,
                     "transferred_dataset_ids": [version.id for version in lineage],
-                    "versions": _api_lineage_payload(lineage)["versions"],
+                    "versions": api_export.lineage_payload(lineage)["versions"],
                 },
             )
         ),
@@ -1324,7 +1277,7 @@ def api_decline_dataset_transfer(transfer_id):
         return jsonify({"error": "Forbidden: this dataset was not offered to you"}), 403
 
     try:
-        dataset_service.decline_ownership_transfer(transfer, g.api_user)
+        transfer_service.decline(transfer, g.api_user)
     except DatasetOwnershipError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -1375,7 +1328,7 @@ def api_cancel_dataset_transfer(transfer_id):
         return jsonify({"error": "Forbidden: you did not offer this dataset"}), 403
 
     try:
-        dataset_service.cancel_ownership_transfer(transfer, g.api_user)
+        transfer_service.cancel(transfer, g.api_user)
     except DatasetOwnershipError as exc:
         return jsonify({"error": str(exc)}), 400
 
@@ -1433,7 +1386,7 @@ def api_delete_dataset(dataset_id):
         )
 
     try:
-        dataset_service.delete_dataset(dataset)
+        commands.delete(dataset)
         return jsonify({"message": "Dataset deleted successfully"}), 200
     except Exception as exc:
         current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")
@@ -1518,7 +1471,7 @@ def api_dataset_by_doi(doi):
         return jsonify({"error": "Dataset not found"}), 404
 
     ds_meta_data = dataset.ds_meta_data
-    lineage_payload = _api_lineage_payload(_readable_lineage(dataset))
+    lineage_payload = api_export.lineage_payload(_readable_lineage(dataset))
 
     # Additive only: dataset_id, doi, title and files keep their meaning and
     # position so existing clients are unaffected.
@@ -1527,7 +1480,7 @@ def api_dataset_by_doi(doi):
             "dataset_id": dataset.id,
             "doi": ds_meta_data.dataset_doi,
             "title": ds_meta_data.title,
-            "files": _api_dataset_files_payload(dataset),
+            "files": api_export.files_payload(dataset),
             "concept_doi": lineage_payload["concept_doi"],
             "version": dataset.dataset_version,
             "total_versions": lineage_payload["total_versions"],
@@ -1619,7 +1572,7 @@ def api_dataset_versions(dataset_id):
     if not _readable(dataset):
         return jsonify({"error": "Dataset not found"}), 404
 
-    payload = _api_lineage_payload(_readable_lineage(dataset))
+    payload = api_export.lineage_payload(_readable_lineage(dataset))
     payload["dataset_id"] = dataset.id
     return jsonify(payload)
 
@@ -1683,13 +1636,13 @@ def api_dataset_lineage_by_concept_doi(concept_doi):
     """
     lineage = [
         version
-        for version in dataset_service.get_lineage_by_concept_doi(concept_doi)
+        for version in lineage_service.get_lineage_by_concept_doi(concept_doi)
         if _readable(version)
     ]
     if not lineage:
         return jsonify({"error": "Dataset not found"}), 404
 
-    payload = _api_lineage_payload(lineage)
+    payload = api_export.lineage_payload(lineage)
     payload["concept_doi"] = concept_doi
     return jsonify(payload)
 
@@ -2032,7 +1985,7 @@ def api_file_detail(file_id):
       404:
         description: File not found
     """
-    file = _required("HubfileService").get_by_id(file_id)
+    file = required("HubfileService").get_by_id(file_id)
     if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
@@ -2072,12 +2025,12 @@ def api_file_raw(file_id):
       500:
         description: Error reading file from disk
     """
-    file = _required("HubfileService").get_by_id(file_id)
+    file = required("HubfileService").get_by_id(file_id)
     if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 
     try:
-        content = _required("StorageService").read_text(file)
+        content = required("StorageService").read_text(file)
         return content, 200, {"Content-Type": "text/plain; charset=utf-8"}
     except Exception as e:
         return jsonify({"error": str(e)}), 500
@@ -2147,7 +2100,7 @@ def api_file_metadata(file_id):
       404:
         description: File not found or metadata not available
     """
-    file = _required("HubfileService").get_by_id(file_id)
+    file = required("HubfileService").get_by_id(file_id)
     if not file or not _readable(file.dataset):
         return jsonify({"error": "File not found"}), 404
 

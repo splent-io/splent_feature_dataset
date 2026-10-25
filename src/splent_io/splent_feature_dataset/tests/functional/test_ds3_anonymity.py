@@ -162,7 +162,16 @@ def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user,
         # Who wrote it is kept, apart from every output (DS-3), checked as
         # every author is.
         assert meta.authors == []
-        assert meta.private_authors == [{"name": ADA, "affiliation": "", "orcid": ""}]
+        assert meta.private_authors == [
+            {
+                "name": ADA,
+                "given_name": None,
+                "family_name": None,
+                "affiliation": "",
+                "orcid": "",
+                "user_id": None,
+            }
+        ]
 
 
 # ── Becoming a named dataset ─────────────────────────────────────────────────
@@ -171,12 +180,8 @@ def test_an_anonymous_upload_is_anonymous_from_the_start(test_client, make_user,
 def test_naming_the_authors_of_an_anonymous_draft_asks_for_confirmation(
     test_client, make_user, make_dataset
 ):
-    from unittest.mock import MagicMock
-
-    from splent_io.splent_feature_dataset.services import (
-        DatasetMetadataValidationError,
-        DataSetService,
-    )
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
+    from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
 
     with test_client.application.app_context():
         draft = make_dataset(make_user(), doi=None, dataset_anonymous=True)
@@ -185,9 +190,7 @@ def test_naming_the_authors_of_an_anonymous_draft_asks_for_confirmation(
         )
         refused = False
         try:
-            DataSetService().update_metadata_from_request(
-                draft, form, zenodo_service=MagicMock()
-            )
+            DatasetCommands().update_metadata(draft, form)
         except DatasetMetadataValidationError:
             refused = True
 
@@ -208,12 +211,12 @@ def _anonymous_draft(make_user, make_dataset):
 def test_a_named_draft_made_anonymous_keeps_its_authors_apart(
     test_client, make_user, make_dataset
 ):
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
     from splent_io.splent_feature_dataset.models import DatasetVisibility
-    from splent_io.splent_feature_dataset.services import DataSetService
 
     with test_client.application.app_context():
         draft = make_dataset(make_user(), doi=None)
-        DataSetService().set_visibility(draft, DatasetVisibility.ANONYMOUS)
+        DatasetCommands().set_visibility(draft, DatasetVisibility.ANONYMOUS)
 
         assert draft.ds_meta_data.authors == []
         assert draft.ds_meta_data.private_authors[0]["name"] == ADA
@@ -221,9 +224,7 @@ def test_a_named_draft_made_anonymous_keeps_its_authors_apart(
 
 
 def test_confirming_names_the_authors_kept_apart(test_client, make_user, make_dataset):
-    from unittest.mock import MagicMock
-
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
 
     with test_client.application.app_context():
         draft = _anonymous_draft(make_user, make_dataset)
@@ -235,11 +236,10 @@ def test_confirming_names_the_authors_kept_apart(test_client, make_user, make_da
                 ("confirm_named", "1"),
                 ("authors[0][name]", ADA),
                 ("authors[0][affiliation]", "Analytical Engine"),
+                ("authors[0][myself]", "1"),
             ]
         )
-        DataSetService().update_metadata_from_request(
-            draft, form, zenodo_service=MagicMock()
-        )
+        DatasetCommands().update_metadata(draft, form)
 
         assert draft.visibility == "public"
         assert draft.ds_meta_data.dataset_anonymous is False
@@ -292,17 +292,15 @@ def test_nobody_else_names_the_authors_of_a_draft(
 def test_a_published_anonymous_dataset_names_nobody_even_confirmed(
     test_client, anonymous_dataset
 ):
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
+    from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
     from splent_io.splent_feature_dataset.models import DatasetVisibility
-    from splent_io.splent_feature_dataset.services import (
-        DatasetMetadataValidationError,
-        DataSetService,
-    )
 
     _, dataset_id = anonymous_dataset
     with test_client.application.app_context():
         dataset = _load(test_client, dataset_id)
         with pytest.raises(DatasetMetadataValidationError):
-            DataSetService().set_visibility(
+            DatasetCommands().set_visibility(
                 dataset, DatasetVisibility.PUBLIC, confirmed=True
             )
 

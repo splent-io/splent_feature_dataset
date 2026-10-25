@@ -16,6 +16,8 @@ from splent_io.splent_feature_dataset.access import (
     DatasetAccessPolicy,
 )
 from splent_io.splent_feature_dataset.downloads import download_formats
+from splent_io.splent_feature_dataset.editing import DatasetCommands
+from splent_io.splent_feature_dataset.lineage import LineageService
 from splent_io.splent_feature_dataset.policy import (
     PublicationReviewer,
     check_at_boot,
@@ -34,6 +36,7 @@ from splent_io.splent_feature_dataset.services import (
     DSMetaDataService,
     DSViewRecordService,
 )
+from splent_io.splent_feature_dataset.transfers import TransferService
 
 # What a publication provider (zenodo, local_publication) implements and
 # registers itself with, from its init_feature (publication.py), and what
@@ -63,6 +66,11 @@ def init_feature(app):
     )
     _exempt_api_from_csrf(app)
     register_service(app, "DataSetService", DataSetService)
+    # What changes a dataset, its versions and its transfers (DL-8), by
+    # name, so a product refines them as it does any service.
+    register_service(app, "DatasetCommands", DatasetCommands)
+    register_service(app, "LineageService", LineageService)
+    register_service(app, "TransferService", TransferService)
     register_service(app, "DSMetaDataService", DSMetaDataService)
     register_service(app, "AuthorService", AuthorService)
     register_service(app, "DOIMappingService", DOIMappingService)
@@ -73,6 +81,11 @@ def init_feature(app):
     # features stacked on top.
     register_service(app, "DatasetAccessPolicy", DatasetAccessPolicy)
     register_file_access_resolver(FILE_ACCESS_OWNER, DatasetAccessPolicy().resolve)
+    # The versions of a lineage the visitor may read, for the dataset page,
+    # which hubfile draws too.
+    app.add_template_global(
+        DatasetAccessPolicy().readable_versions, name="readable_versions"
+    )
     # The formats of the download menus, a global: the menus are macros
     # other templates import, which see no context (downloads.py).
     app.add_template_global(download_formats, name="download_formats")

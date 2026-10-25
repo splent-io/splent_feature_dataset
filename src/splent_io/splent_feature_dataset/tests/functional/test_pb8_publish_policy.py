@@ -203,6 +203,8 @@ def test_under_verified_an_unconfirmed_owner_reaches_no_provider_by_any_route(
             "title": "Uploaded",
             "description": "d",
             "dataset_type": "zenodo",
+            "authors[0][name]": "Lovelace, Ada",
+            "authors[0][myself]": "1",
             "upload_id": upload_id,
             "upload_parts[]": parts,
         },
@@ -489,13 +491,16 @@ def test_while_paused_the_marketplace_reads_a_refusal_not_an_unknown(
     that mints would leave its release undetermined."""
     account = owner()
     marketplace = MarketplaceClient(test_client, account.token)
-    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [])
+    author = {"name": "Lovelace, Ada"}
+    draft = marketplace.upload(MODEL.encode(), "model.uvl", "A line", "d", [author])
     published = marketplace.publish(draft["dataset_id"])
     policy("open", paused=True)
 
     with pytest.raises(Rejected) as publish_refused:
         marketplace.publish(
-            marketplace.upload(MODEL.encode(), "two.uvl", "Two", "d", [])["dataset_id"]
+            marketplace.upload(MODEL.encode(), "two.uvl", "Two", "d", [author])[
+                "dataset_id"
+            ]
         )
     with pytest.raises(Rejected) as version_refused:
         marketplace.new_version(published["dataset_id"], MODEL.encode(), "model.uvl")

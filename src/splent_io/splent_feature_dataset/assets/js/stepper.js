@@ -1,7 +1,6 @@
 import tinymce from 'tinymce';
 
-import { findDuplicateAuthor, validateAllAuthors } from './authors.js';
-import { formConfig } from './config.js';
+import { authorCards, authorValues, declarationGiven, findDuplicateAuthor, validateAllAuthors } from './authors.js';
 import { hideError, showError } from './errors.js';
 import { Stepper } from './stepper_widget.js';
 import { buildSummary } from './summary_view.js';
@@ -124,16 +123,25 @@ async function handleNextStep(stepperObj) {
         }
     }
 
+    // A dataset that names its authors names one at least (A11-08), each
+    // of them once, and crediting anyone but oneself takes the declaration
+    // that they know (D18).
     if (currentStep === STEP_AUTHORS) {
-        if (formConfig().isEdit) {
-            const duplicate = findDuplicateAuthor();
-            if (duplicate) {
-                showError(duplicate);
-                return;
-            }
-            hideError();
+        if (authorCards().length === 0) {
+            showError('Add one author at least: "Add myself" credits you.');
+            return;
         }
-        if (!(await validateAllAuthors())) return;
+        const duplicate = findDuplicateAuthor();
+        if (duplicate) {
+            showError(duplicate);
+            return;
+        }
+        if (!validateAllAuthors()) return;
+        if (!declarationGiven()) {
+            showError('Confirm that you may credit your co-authors.');
+            return;
+        }
+        hideError();
     }
 
     stepperObj.goNext();
@@ -214,12 +222,14 @@ function getSummary() {
         }
     }
 
-    const authorCards = document.querySelectorAll('#authors-container .dataset-author');
-    const authors = Array.from(authorCards).map((authorCard) => ({
-        name: authorCard.querySelector('input[name*="[name]"]')?.value.trim() || 'No name provided',
-        affiliation: authorCard.querySelector('input[name*="[affiliation]"]')?.value.trim() || 'No affiliation provided',
-        orcid: authorCard.querySelector('input[name*="[orcid]"]')?.value.trim() || 'No ORCID provided',
-    }));
+    const authors = authorCards().map((card) => {
+        const values = authorValues(card);
+        return {
+            name: values.name.trim() || 'No name provided',
+            affiliation: values.affiliation.trim() || 'No affiliation provided',
+            orcid: values.orcid.trim() || 'No ORCID provided',
+        };
+    });
 
     document.getElementById('summary')?.replaceChildren(...buildSummary(document, {
         datasetType,

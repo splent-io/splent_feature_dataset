@@ -63,14 +63,14 @@ def _describe(dataset) -> str:
 @click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
 def withdraw(dataset_id, reason, code, yes):
     """Withdraw a published dataset: its DOI answers with a tombstone."""
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
 
     dataset = _dataset_or_fail(dataset_id)
     click.echo(_describe(dataset))
     if not yes:
         click.confirm("Withdraw it? Its DOI will answer with a tombstone", abort=True)
     try:
-        DataSetService().withdraw(dataset, reason, code=WithdrawalReason(code))
+        DatasetCommands().withdraw(dataset, reason, code=WithdrawalReason(code))
     except DatasetMetadataValidationError as exc:
         raise click.ClickException(str(exc)) from exc
     status = 451 if dataset.is_legally_withdrawn() else 410
@@ -86,7 +86,7 @@ def withdraw(dataset_id, reason, code, yes):
 @click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
 def purge(dataset_id, yes):
     """Take away the files of a withdrawn dataset, keeping its tombstone."""
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.editing import DatasetCommands
 
     dataset = _dataset_or_fail(dataset_id)
     click.echo(_describe(dataset))
@@ -101,7 +101,7 @@ def purge(dataset_id, yes):
             abort=True,
         )
     try:
-        DataSetService().purge(dataset)
+        DatasetCommands().purge(dataset)
     except DatasetMetadataValidationError as exc:
         raise click.ClickException(str(exc)) from exc
     click.echo(click.style(f"✅ Dataset {dataset_id} purged.", fg="green"))

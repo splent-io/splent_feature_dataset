@@ -14,7 +14,10 @@ import pytz
 from click.testing import CliRunner
 from splent_framework.db import db
 
-from splent_io.splent_feature_dataset.errors import DatasetStateError
+from splent_io.splent_feature_dataset.errors import (
+    DatasetMetadataValidationError,
+    DatasetStateError,
+)
 from splent_io.splent_feature_dataset.models import DataSet, DatasetStatus
 from splent_io.splent_feature_dataset.publication import (
     EXTENSION,
@@ -268,12 +271,26 @@ def test_a_retry_lets_go_of_a_draft_that_never_went_public(draft, provider):
 def test_a_dataset_with_no_files_is_not_sent(
     test_app, clean_database, make_user, make_dataset, provider
 ):
+    """Refused before anything is asked of anyone (DL-4): it stays a draft."""
     with test_app.app_context():
         empty = make_dataset(make_user(), doi=None)
-        with pytest.raises(PublicationFailed, match="no files"):
+        with pytest.raises(DatasetMetadataValidationError, match="no files"):
             DataSetService().publish(empty)
+        assert empty.status == DatasetStatus.DRAFT.value
 
     assert provider.calls == []
+
+
+def test_a_dataset_that_names_nobody_is_not_sent(draft, provider):
+    """It went out as "Anonymous" when nobody chose that (A11-08)."""
+    draft.ds_meta_data.authors.clear()
+    db.session.commit()
+
+    with pytest.raises(DatasetMetadataValidationError, match="Add an author"):
+        PublishDataset().request(draft)
+
+    assert provider.calls == []
+    assert _fresh(draft.id).status == DatasetStatus.DRAFT.value
 
 
 def test_two_requests_cannot_both_claim_a_draft(draft, provider):

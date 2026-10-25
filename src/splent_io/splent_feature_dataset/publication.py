@@ -3,7 +3,7 @@
 A dataset is published by a provider: zenodo deposits it and gets a DOI,
 local_publication publishes it on the hub itself under an identifier of its
 own. This module is the interface they implement and the place that picks
-one; DataSetService.publish is the one place that drives it.
+one; PublishDataset (publishing.py) is the one place that drives it.
 
 - ``DepositionProvider``: what a provider implements. It registers itself
   with ``register_deposition_provider`` from its ``init_feature`` and does

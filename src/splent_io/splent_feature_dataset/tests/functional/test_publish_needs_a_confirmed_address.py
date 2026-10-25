@@ -47,11 +47,11 @@ def _refused(response):
 def test_an_unconfirmed_carried_over_account_does_not_publish(
     test_client, legacy_draft, login
 ):
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
 
     login(LEGACY)
 
-    with patch.object(DataSetService, "request_publication") as publish:
+    with patch.object(PublishDataset, "request") as publish:
         response = test_client.post(
             f"/datasets/sync/{legacy_draft['draft']}", data={"confirm": "1"}
         )
@@ -63,11 +63,11 @@ def test_an_unconfirmed_carried_over_account_does_not_publish(
 def test_nor_does_it_version_or_resync_a_published_one(
     test_client, legacy_draft, login
 ):
-    from splent_io.splent_feature_dataset.services import DataSetService
+    from splent_io.splent_feature_dataset.lineage import LineageService
 
     login(LEGACY)
 
-    with patch.object(DataSetService, "create_new_version") as version:
+    with patch.object(LineageService, "open_version") as version:
         _refused(test_client.post(f"/dataset/{legacy_draft['published']}/new-version"))
     version.assert_not_called()
     _refused(test_client.post(f"/datasets/retry-sync/{legacy_draft['published']}"))
