@@ -154,7 +154,9 @@
                 {% if dataset.ds_meta_data.description %}
                 <div class="mb-4 dataset-description" data-description-collapsed="true">
                     <h3 class="dataset-meta-label">Description</h3>
-                    <div class="dataset-description-body small">{{ dataset.ds_meta_data.description | rich_text }}</div>
+                    {#- Rendered and cleaned on the server, its Markdown or its inherited
+                        HTML (descriptions.py, D21). -#}
+                    <div class="dataset-description-body small">{{ dataset.ds_meta_data.description_html }}</div>
                     <button type="button" class="btn btn-link btn-sm p-0 fw-semibold dataset-description-toggle">Show more</button>
                 </div>
                 {% endif %}
@@ -227,8 +229,11 @@
                         {{ icon('external-link', size=16) }}
                     </a>
                     {% endif %}
-                    {% if dataset.ds_meta_data.publication_doi %}
-                    <a href="{{ dataset.ds_meta_data.publication_doi | safe_url }}" target="_blank" rel="noopener"
+                    {#- https://doi.org/<doi> for the DOI the field holds, its http(s)
+                        address otherwise, and no link for anything else (DS-1). -#}
+                    {% set _publication = dataset.publication_url() %}
+                    {% if _publication %}
+                    <a href="{{ _publication }}" target="_blank" rel="noopener"
                        class="btn btn-sm btn-light dataset-icon-btn"
                        data-bs-toggle="tooltip" title="Associated publication" aria-label="Associated publication">
                         {{ icon('book-open', size=16) }}

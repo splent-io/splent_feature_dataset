@@ -6,6 +6,7 @@ leaves this feature (H7). They keep v1's keys, and what came later goes
 after them (CO-1: additive only).
 """
 
+from splent_io.splent_feature_dataset import descriptions
 from splent_io.splent_feature_dataset.sizes import human_size
 from splent_io.splent_feature_dataset.urls import download_url, site_root
 
@@ -20,7 +21,9 @@ def dataset_payload(dataset) -> dict:
         "id": dataset.id,
         "created_at": dataset.created_at.isoformat() if dataset.created_at else None,
         "created_at_timestamp": int(dataset.created_at.timestamp()),
-        "description": meta.description,
+        # HTML, as v1 always answered it: the description as a reader is
+        # shown it, rendered and cleaned (D21).
+        "description": str(meta.description_html),
         "authors": [author.to_dict() for author in dataset.public_authors()],
         "publication_type": dataset.get_cleaned_publication_type(),
         "publication_doi": meta.publication_doi,
@@ -44,6 +47,10 @@ def dataset_payload(dataset) -> dict:
         "pid": dataset.get_pid(),
         "pid_scheme": dataset.pid_scheme or ("doi" if dataset.has_doi() else None),
         "landing_url": dataset.landing_url() if dataset.is_synchronized() else None,
+        # Added in dataset 0.13.0 (D21): the Markdown its author wrote, None
+        # for one inherited as HTML, and which of the two it is.
+        "description_markdown": meta.description_markdown,
+        "description_format": descriptions.of(meta)[1],
     }
 
 

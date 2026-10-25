@@ -14,6 +14,7 @@ from splent_framework.refinement.registry import get_registry
 from splent_framework.services.file_access import register_file_access_resolver
 from splent_framework.services.service_locator import register_service
 
+from splent_io.splent_feature_dataset import descriptions
 from splent_io.splent_feature_dataset.access import (
     FILE_ACCESS_OWNER,
     DatasetAccessPolicy,
@@ -156,6 +157,9 @@ def init_feature(app):
     # What the pages call a dataset's files, from the features that hold
     # them (stacked.py): files, or uvl's models.
     app.add_template_global(files_nouns, name="dataset_files_nouns")
+    # The longest description the forms take (descriptions.py), for the
+    # textarea of every page that draws the form, uvl's import's included.
+    app.add_template_global(descriptions.MAX_LENGTH, name="description_max_length")
 
 
 def register_menus():

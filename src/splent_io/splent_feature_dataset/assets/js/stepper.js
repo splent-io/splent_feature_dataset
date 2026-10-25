@@ -1,6 +1,5 @@
-import tinymce from 'tinymce';
-
 import { authorCards, authorValues, declarationGiven, findDuplicateAuthor, validateAllAuthors } from './authors.js';
+import { descriptionField, descriptionText } from './editor.js';
 import { hideError, showError } from './errors.js';
 import { Stepper } from './stepper_widget.js';
 import { buildSummary } from './summary_view.js';
@@ -69,27 +68,17 @@ const stepHandlers = {
 
 function validateStep3() {
     const title = document.querySelector('input[name="title"]')?.value.trim();
-    const description = tinymce.get('dataset_editor')?.getContent({ format: 'text' }).trim();
-    toggleContinueButton(Boolean(title && description));
+    toggleContinueButton(Boolean(title && descriptionText()));
 }
 
 function initializeStep3Listeners() {
     document.querySelector('input[name="title"]')?.addEventListener('input', validateStep3);
-    // The editor sends its own events, not the textarea's.
-    const editor = tinymce.get('dataset_editor');
-    if (editor) {
-        editor.on('input', validateStep3);
-        editor.on('keyup', validateStep3);
-    }
+    descriptionField()?.addEventListener('input', validateStep3);
 }
 
 function removeStep3Listeners() {
     document.querySelector('input[name="title"]')?.removeEventListener('input', validateStep3);
-    const editor = tinymce.get('dataset_editor');
-    if (editor) {
-        editor.off('input', validateStep3);
-        editor.off('keyup', validateStep3);
-    }
+    descriptionField()?.removeEventListener('input', validateStep3);
 }
 
 function toggleContinueButton(enable) {
@@ -203,7 +192,7 @@ function getSummary() {
         : 'Not selected';
 
     const title = document.querySelector('input[name="title"]')?.value.trim() || 'No title provided';
-    const description = tinymce.get('dataset_editor')?.getContent({ format: 'text' }).trim() || 'No description provided';
+    const description = descriptionText() || 'No description provided';
 
     const publicationTypeElement = document.querySelector('select[name="publication_type"]');
     const publicationType = publicationTypeElement

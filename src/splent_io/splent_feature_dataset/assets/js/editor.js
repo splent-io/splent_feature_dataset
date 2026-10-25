@@ -1,52 +1,66 @@
-import tinymce from 'tinymce';
-import 'tinymce/icons/default';
-import 'tinymce/themes/silver';
-import 'tinymce/plugins/lists';
-import 'tinymce/plugins/link';
+// The description of the upload and edit forms (D21): a textarea of
+// Markdown, and its preview, which the server renders with the sanitiser
+// the dataset page draws the description with (dataset.preview_description).
+// The preview's markup is that sanitiser's, parsed here in a document of its
+// own, where no script runs and nothing loads, before its nodes move into
+// the page, as explore draws a description.
 
-export function initializeTinyMCE() {
-  tinymce.init({
-    selector: '#dataset_editor',
-    plugins: 'lists link',
-    toolbar: 'undo redo | bold italic underline | bullist numlist | link removeformat',
-    menubar: false,
-    branding: false,
-    promotion: false,
-    license_key: 'gpl',
+const SOURCE = '#dataset_editor';
+const PREVIEW = '#dataset_editor_preview';
 
-    base_url: '/dataset/dist',
-    skin_url: '/dataset/dist/skins/ui/oxide',
-    content_css: false, // TinyMCE's own content stylesheet is left out
+export function descriptionField() {
+    return document.querySelector(SOURCE);
+}
 
-    // The editor writes in an iframe of its own, which the page's stylesheets
-    // and variables do not reach, so its text takes plain values close to
-    // the shell's Bootstrap ones.
-    content_style: `
-      body {
-        font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-        font-size: 0.875rem;
-        color: #212529;
-        background-color: transparent;
-        line-height: 1.5;
-      }
-      a {
-        color: #0d6efd;
-        text-decoration: underline;
-      }
-      ul, ol {
-        margin-left: 1rem;
-      }
-      p {
-        margin-bottom: 0.5rem;
-      }
-    `,
+// The description as it will be sent, without the blanks around it.
+export function descriptionText() {
+    return descriptionField()?.value.trim() || '';
+}
 
-    // No inline styles or custom fonts
-    valid_elements: 'p,strong,em,b,i,ul,ol,li,a[href|title|target]',
-    invalid_styles: {
-      '*': 'color,font,font-size,font-family,background,background-color'
-    },
-    // Text pasted with formatting does not bring its styles along
-    paste_as_text: true,
-  });
+function fill(preview, html) {
+    const parsed = new DOMParser().parseFromString(html || '', 'text/html');
+    preview.replaceChildren(...parsed.body.childNodes);
+}
+
+async function render(url, text) {
+    const body = new FormData();
+    body.append('description', text);
+    const response = await fetch(url, { method: 'POST', body });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || answer.message || response.statusText);
+    return answer.html || '';
+}
+
+export function initializeDescriptionEditor() {
+    const source = descriptionField();
+    const preview = document.querySelector(PREVIEW);
+    const editor = source?.closest('[data-preview-url]');
+    if (!source || !preview || !editor) return;
+
+    const buttons = editor.querySelectorAll('[data-description-mode]');
+    const show = (mode) => {
+        buttons.forEach((button) => {
+            const active = button.dataset.descriptionMode === mode;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', String(active));
+        });
+        source.classList.toggle('d-none', mode !== 'write');
+        preview.classList.toggle('d-none', mode !== 'preview');
+    };
+
+    buttons.forEach((button) => button.addEventListener('click', async () => {
+        const mode = button.dataset.descriptionMode;
+        show(mode);
+        if (mode !== 'preview') {
+            source.focus();
+            return;
+        }
+        preview.textContent = 'Rendering…';
+        try {
+            fill(preview, await render(editor.dataset.previewUrl, source.value));
+            if (!preview.childNodes.length) preview.textContent = 'Nothing to preview.';
+        } catch (error) {
+            preview.textContent = `The preview could not be drawn: ${error.message}`;
+        }
+    }));
 }

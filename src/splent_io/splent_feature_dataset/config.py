@@ -106,6 +106,14 @@ def inject_config(app):
                 os.getenv("DATASET_PUBLISH_PAUSED_RETRY_AFTER"),
                 DEFAULT_PUBLISH_PAUSED_RETRY_AFTER,
             ),
+            # What a description keeps (descriptions.py, DS-1): element
+            # names, comma separated, of descriptions.SAFE_TAGS. Empty keeps
+            # descriptions.DEFAULT_ALLOWED_TAGS.
+            "DATASET_DESCRIPTION_ALLOWED_TAGS": [
+                tag.strip()
+                for tag in os.getenv("DATASET_DESCRIPTION_ALLOWED_TAGS", "").split(",")
+                if tag.strip()
+            ],
             # orcid.org's public API, which is asked, in the background,
             # whether the ORCID iDs a dataset credits exist (DL-5). Empty
             # asks nothing: a deployment without a way out.

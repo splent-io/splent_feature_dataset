@@ -1,6 +1,6 @@
 import { initializeStepper } from './stepper.js';
 import { initializeAuthors } from './authors.js';
-import { initializeTinyMCE } from './editor.js';
+import { initializeDescriptionEditor } from './editor.js';
 import { initializeTagify } from './tagify.js';
 import { initializeSummary } from './summary.js';
 import { initializeSubmit } from './submit.js';
@@ -9,7 +9,7 @@ import { initializeEditFiles } from './edit_files.js';
 document.addEventListener('DOMContentLoaded', function () {
     initializeStepper();
     initializeAuthors();
-    initializeTinyMCE();
+    initializeDescriptionEditor();
     initializeTagify();
     initializeSummary();
     initializeSubmit();

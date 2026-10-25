@@ -745,6 +745,56 @@
     max-height: none;
 }
 
+/* What a description's Markdown writes (descriptions.py): headings from h4
+   on, code, quotes and tables, at the size of the text around them. */
+:is(.dataset-description-body, .dataset-description-preview, .datasets-home-description) :is(h4, h5, h6) {
+    margin: 0.75rem 0 0.375rem;
+    font-size: 1em;
+    font-weight: 700;
+}
+
+:is(.dataset-description-body, .dataset-description-preview, .datasets-home-description) pre {
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.375rem;
+    background-color: var(--bs-tertiary-bg, #f8f9fa);
+    font-size: 0.85em;
+    white-space: pre-wrap;
+}
+
+:is(.dataset-description-body, .dataset-description-preview, .datasets-home-description) blockquote {
+    margin: 0 0 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 3px solid var(--bs-border-color, #dee2e6);
+    color: var(--dataset-muted);
+}
+
+:is(.dataset-description-body, .dataset-description-preview, .datasets-home-description) table {
+    margin-bottom: 0.5rem;
+    border-collapse: collapse;
+}
+
+:is(.dataset-description-body, .dataset-description-preview, .datasets-home-description) :is(th, td) {
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--bs-border-color, #dee2e6);
+}
+
+/* The form's description: its Markdown, and the preview the server renders
+   in its place. */
+.dataset-description-source {
+    font-family: SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    font-size: 0.875rem;
+}
+
+.dataset-description-preview {
+    min-height: 15rem;
+    height: auto;
+    overflow-wrap: anywhere;
+}
+
+.dataset-description-preview > :last-child {
+    margin-bottom: 0;
+}
+
 .dataset-bibtex-mark {
     font-family: Georgia, serif;
     letter-spacing: 0.05em;

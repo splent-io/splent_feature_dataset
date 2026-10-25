@@ -184,9 +184,26 @@
                     <input type="text" name="title" id="dataset_title" class="form-control" required value="{{ dataset.ds_meta_data.title if dataset else '' }}">
                 </div>
 
-                <div class="mb-4">
-                    <label class="form-label" for="dataset_editor">Description <span class="text-danger" aria-hidden="true">*</span></label>
-                    <textarea name="description" id="dataset_editor">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
+                {#- The description is Markdown (D21), a plain textarea whose preview
+                    the server renders with the sanitiser the pages use
+                    (assets/js/editor.js, dataset.preview_description). An
+                    inherited HTML description is offered as its HTML, and stays
+                    HTML until it is changed. -#}
+                {% set _legacy = dataset and dataset.ds_meta_data.description_markdown is none %}
+                <div class="mb-4 dataset-description-editor" data-preview-url="{{ url_for('dataset.preview_description') }}">
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <label class="form-label mb-0" for="dataset_editor">{{ _('Description') }} <span class="text-danger" aria-hidden="true">*</span></label>
+                        <div class="btn-group btn-group-sm" role="group" aria-label="{{ _('Description') }}">
+                            <button type="button" class="btn btn-outline-secondary active" data-description-mode="write" aria-pressed="true">{{ _('Write') }}</button>
+                            <button type="button" class="btn btn-outline-secondary" data-description-mode="preview" aria-pressed="false">{{ _('Preview') }}</button>
+                        </div>
+                    </div>
+                    <textarea name="description" id="dataset_editor" class="form-control dataset-description-source" rows="10" maxlength="{{ description_max_length }}" aria-describedby="dataset_editor_help">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
+                    <div class="dataset-description-preview form-control d-none" id="dataset_editor_preview" aria-live="polite"></div>
+                    <div class="form-text" id="dataset_editor_help">
+                        {{ _('Markdown: **bold**, *italic*, [a link](https://example.org), lists that start with - or 1., and a blank line between paragraphs.') }}
+                        {% if _legacy %}{{ _('This description comes from the previous version of the site and is kept as its HTML. Write it in Markdown if you change it: the HTML you leave in it shows as it does now.') }}{% endif %}
+                    </div>
                 </div>
 
                 <div class="mb-4">

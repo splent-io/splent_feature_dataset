@@ -1,6 +1,7 @@
 """The dataset pages that change things: upload, edit metadata and
 authors, the files of a draft (add, replace, remove), a new version, publish
-(sync, retry), withdraw, delete, and the TinyMCE runtime the forms load.
+(sync, retry), withdraw, delete, the preview of a description and the
+bundle the forms load.
 
 The files go through hubfile (its uploads and its storage), publication
 through a provider (zenodo, local_publication: publication.py): features
@@ -46,7 +47,7 @@ from splent_io.splent_feature_auth.decorators import (
     login_required,
 )
 from splent_io.splent_feature_dataset import authors as author_rules
-from splent_io.splent_feature_dataset import credits, dataset_bp
+from splent_io.splent_feature_dataset import credits, dataset_bp, descriptions
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.creation import (
     CreateDataset,
@@ -394,6 +395,20 @@ def new_dataset_version(dataset_id):
     return redirect(edit_url)
 
 
+@dataset_bp.route("/datasets/description/preview", methods=["POST"])
+@login_required
+def preview_description():
+    """A description's Markdown as the dataset page will draw it, for the
+    preview of the upload and edit forms (D21): rendered and cleaned by the
+    one sanitiser (descriptions.py), as {"html"}. Nothing is stored."""
+    text = descriptions.normalized(request.form.get("description"))
+    try:
+        descriptions.check_length(text)
+    except DatasetMetadataValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify({"html": str(descriptions.render(text))})
+
+
 _DATASET_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
 
 _ASSET_MIMETYPES = {
@@ -405,13 +420,7 @@ _ASSET_MIMETYPES = {
 
 @dataset_bp.route("/dataset/dist/<path:filename>", methods=["GET"])
 def dist_asset(filename):
-    """Serve the dataset's bundle and the TinyMCE runtime the editor loads.
-
-    The description editor loads its runtime (models/, themes/, skins/,
-    icons/, plugins/) from base_url '/dataset/dist', and that runtime is the
-    vendored package rather than a copy in dist/. This route answers the
-    prefix ahead of the blueprint's asset route: dist/ first, then
-    vendor/npm/tinymce, binary-safe and with a path converter.
+    """Serve the dataset's bundle, binary-safe and with a path converter.
 
     dist/ is the one of the copy the app imported, or, when that copy has no
     build, the one of the working copy at the workspace root, as the
@@ -427,12 +436,9 @@ def dist_asset(filename):
     dist = os.path.join(_DATASET_ASSETS_DIR, "dist")
     if not os.path.isfile(os.path.join(dist, filename)):
         borrowed, folder = dataset_bp._resolve_asset_path("dist", filename)
-        # TinyMCE's runtime is served from the vendored package, not copied.
-        dist = (
-            folder
-            if borrowed
-            else os.path.join(_DATASET_ASSETS_DIR, "vendor", "npm", "tinymce")
-        )
+        if not borrowed:
+            abort(404)
+        dist = folder
     response = send_from_directory(dist, filename)
     mimetype = _ASSET_MIMETYPES.get(os.path.splitext(filename)[1])
     if mimetype:

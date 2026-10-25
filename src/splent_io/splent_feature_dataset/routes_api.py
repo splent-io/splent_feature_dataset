@@ -330,7 +330,12 @@ def api_upload_dataset():
         in: formData
         type: string
         required: false
-        description: Optional draft description.
+        description: Optional draft description, HTML as uvlhub 2.12 takes it, kept as inherited HTML.
+      - name: description_markdown
+        in: formData
+        type: string
+        required: false
+        description: Optional draft description in Markdown, which wins over description.
       - name: filename
         in: formData
         type: string
@@ -428,6 +433,9 @@ def _upload(authenticated_user, api_key_user):
     description = (
         (payload or {}).get("description") or request.form.get("description") or ""
     )
+    description_markdown = (payload or {}).get(
+        "description_markdown"
+    ) or request.form.get("description_markdown")
     filename = (payload or {}).get("filename") or request.form.get("filename")
     uvl_content = (payload or {}).get("uvl_content") or request.form.get("uvl_content")
 
@@ -469,6 +477,7 @@ def _upload(authenticated_user, api_key_user):
             uvl_content,
             filename=filename,
             description=description,
+            description_markdown=description_markdown,
             authors=authors,
             api_publisher=api_key_user,
         )
@@ -512,6 +521,9 @@ def _upload_file(authenticated_user, api_key_user, payload, uploaded_file):
     payload = payload or {}
     title = payload.get("title") or request.form.get("title")
     description = payload.get("description") or request.form.get("description") or ""
+    description_markdown = payload.get("description_markdown") or request.form.get(
+        "description_markdown"
+    )
     filename = payload.get("filename") or request.form.get("filename")
     text = payload.get("content") or request.form.get("content")
     if payload.get("uvl_content") or request.form.get("uvl_content"):
@@ -543,6 +555,7 @@ def _upload_file(authenticated_user, api_key_user, payload, uploaded_file):
             filename,
             content,
             description=description,
+            description_markdown=description_markdown,
             authors=authors,
             api_publisher=api_key_user,
         )

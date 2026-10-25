@@ -35,6 +35,8 @@ KEYS = _load("dataset0006_idempotency_keys.py")
 AUTHORS = _load("dataset0007_authors.py")
 CHECKS = _load("dataset0008_orcid_checks.py")
 MIGRATION = _load("dataset0009_public_ids.py")
+# The models write the columns of the revisions after it too.
+DESCRIPTION_FORMAT = _load("dataset0010_description_format.py")
 
 
 def _id(title):
@@ -169,6 +171,7 @@ def test_the_models_write_what_the_migration_made(tables, test_app):
     from splent_io.splent_feature_dataset.models import DataSet, DSMetaData
 
     _run(MIGRATION, "upgrade")
+    _run(DESCRIPTION_FORMAT, "upgrade")
     meta = DSMetaData(title="by the models", description="d")
     db.session.add(meta)
     db.session.flush()

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-25 13:14+0000\n"
+"POT-Creation-Date: 2026-10-25 14:51+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -16,23 +16,23 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:170
+#: src/splent_io/splent_feature_dataset/__init__.py:174
 msgid "Datasets"
 msgstr "Datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:173
+#: src/splent_io/splent_feature_dataset/__init__.py:177
 msgid "Upload dataset"
 msgstr "Subir dataset"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:182
+#: src/splent_io/splent_feature_dataset/__init__.py:186
 msgid "My datasets"
 msgstr "Mis datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:220
+#: src/splent_io/splent_feature_dataset/__init__.py:224
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:222
+#: src/splent_io/splent_feature_dataset/__init__.py:226
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
 
@@ -110,9 +110,40 @@ msgstr ""
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:138
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:17
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:40
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:296
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:301
 msgid "identifier"
 msgstr "identificador"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:195
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:196
+msgid "Description"
+msgstr "Descripción"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:197
+msgid "Write"
+msgstr "Escribir"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:198
+msgid "Preview"
+msgstr "Vista previa"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:204
+msgid ""
+"Markdown: **bold**, *italic*, [a link](https://example.org), lists that "
+"start with - or 1., and a blank line between paragraphs."
+msgstr ""
+"Markdown: **negrita**, *cursiva*, [un enlace](https://example.org), listas "
+"que empiezan por - o 1., y una línea en blanco entre párrafos."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:205
+msgid ""
+"This description comes from the previous version of the site and is kept "
+"as its HTML. Write it in Markdown if you change it: the HTML you leave in"
+" it shows as it does now."
+msgstr ""
+"Esta descripción viene de la versión anterior del sitio y se conserva como "
+"su HTML. Escríbela en Markdown si la cambias: el HTML que dejes en ella se "
+"ve como ahora."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:18
 #, python-format
@@ -375,12 +406,12 @@ msgstr ""
 "enviar a %(provider)s, así que el registro público estará desactualizado "
 "hasta que vuelva la conexión."
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:269
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:274
 #, python-format
 msgid "No %(nouns)s in this dataset yet"
 msgstr "Todavía no hay %(nouns)s en este dataset"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:296
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:301
 #, python-format
 msgid ""
 "Its %(identifier)s stays, and answers with a tombstone: how to cite it, "

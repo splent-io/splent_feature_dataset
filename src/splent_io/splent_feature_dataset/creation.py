@@ -6,8 +6,9 @@ is there or nothing is:
 
 1. DatasetDraft reads and checks what the dataset says of itself, with the
    same rules wherever it comes from: the title as plain text, the
-   description cleaned (DS-1), the publication DOI a DOI or an http(s)
-   address, the tags, and the authors (AuthorValidator, authors.py, with
+   description in its format (descriptions.py, D21: Markdown, or the HTML a
+   client of uvlhub 2.12 sends, cleaned), the publication DOI a DOI or an
+   http(s) address, the tags, and the authors (AuthorValidator, authors.py, with
    the depositor's declaration when they name co-authors, credits.py),
    each one no longer than its column. A field that does not fit is
    refused before anything is written, with a message that names it.
@@ -28,15 +29,15 @@ is there or nothing is:
 
 import logging
 import os
+import re
 from dataclasses import dataclass, field
 
-from splent_framework.rich_text import is_safe_url, sanitize_html
 from werkzeug.datastructures import MultiDict
 
 from splent_framework.db import db
 
 from splent_io.splent_feature_dataset import authors as author_rules
-from splent_io.splent_feature_dataset import credits
+from splent_io.splent_feature_dataset import credits, descriptions
 from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
 from splent_io.splent_feature_dataset.models import (
     DataSet,
@@ -104,36 +105,61 @@ def clean_title(value) -> str:
     return title
 
 
-def clean_description(value) -> str:
-    """A dataset description cut down to what a stored body may hold.
+def clean_description(value, fmt: str = descriptions.MARKDOWN) -> str:
+    """The text of a description in the format ``fmt``, no longer than a
+    description may be (descriptions.py).
 
-    It is the platform's one allowlist, splent_framework's sanitize_html,
-    which the rich_text filter the pages draw the description with runs
-    too. That list holds everything the description editor writes
-    (paragraphs, bold, italic, underline, lists and links) and drops
-    scripts with their text, event handlers, styles and javascript:
-    links. Cleaning on the way in as well keeps the stored copy, the
-    search index and the record the provider receives free of them, and
-    cleaning a cleaned body again changes nothing.
+    Markdown is kept as its author wrote it, its line ends made "\\n": it is
+    rendered and cleaned whenever it is shown, and nothing reads it as
+    markup before. Inherited HTML, what a client of uvlhub 2.12 sends, is
+    cleaned on the way in as well, with the allowlist it is shown with, so
+    the stored copy is free of scripts and handlers; cleaning it again
+    changes nothing.
     """
-    return str(sanitize_html(value or "")).strip()
+    if fmt == descriptions.MARKDOWN:
+        text = descriptions.normalized(value)
+    else:
+        text = str(descriptions.clean_html(value)).strip()
+    return descriptions.check_length(text)
+
+
+#: A DOI the field holds as it is: bare, doi:, or a doi.org address.
+_DOI_FIELD = re.compile(
+    r"^(?:doi:\s*|https?://(?:dx\.)?doi\.org/)?(10\.\d{4,9}/\S+)$", re.IGNORECASE
+)
+
+
+def publication_doi_of(raw: str) -> str | None:
+    """What a publication DOI field says: its DOI bare, an http(s) address,
+    "" for nothing, or None for what is neither."""
+    raw = (raw or "").strip()
+    if not raw:
+        return ""
+    match = _DOI_FIELD.match(raw)
+    if match:
+        return match.group(1)
+    if raw.lower().startswith(("http://", "https://")) and " " not in raw:
+        return raw
+    return None
 
 
 def clean_publication_doi(value) -> str:
-    """The publication DOI a form or a request sent, trimmed, no longer than
-    its column.
+    """The publication DOI a form or a request sent: the DOI read in it,
+    bare (10.1234/abcd, whether it came as https://doi.org/10.1234/abcd or
+    doi:10.1234/abcd), else an http or https address, trimmed and no longer
+    than its column.
 
-    The dataset page links it, so an address a browser would run is
-    refused: javascript:, data: and every scheme but http, https and
-    mailto, read the way is_safe_url reads them. A bare DOI (10.1234/abcd)
-    has no scheme and passes.
+    The dataset page links it, as https://doi.org/<doi> for a DOI, so
+    anything else (javascript:, data:, a word) is refused. Empty is none.
     """
-    doi = (value or "").strip()
-    if not is_safe_url(doi):
+    raw = (value or "").strip()
+    doi = publication_doi_of(raw)
+    if raw and doi is None:
         raise DatasetMetadataValidationError(
             "The publication DOI must be a DOI, such as 10.1234/abcd, or an "
             "http or https address."
         )
+    doi = doi or ""
     if len(doi) > PUBLICATION_DOI_MAX_LENGTH:
         raise DatasetMetadataValidationError(
             f"The publication DOI is longer than the {PUBLICATION_DOI_MAX_LENGTH} "
@@ -173,6 +199,7 @@ class DatasetDraft:
 
     title: str
     description: str = ""
+    description_format: str = descriptions.MARKDOWN
     publication_type: PublicationType | None = None
     publication_doi: str = ""
     tags: list[str] = field(default_factory=list)
@@ -196,6 +223,7 @@ class DatasetDraft:
         depositor=None,
         declared=False,
         authors_required=False,
+        description_format=descriptions.MARKDOWN,
     ) -> "DatasetDraft":
         """The draft these values describe, or DatasetMetadataValidationError
         naming the first one that does not fit. ``depositor`` is the account
@@ -203,7 +231,9 @@ class DatasetDraft:
         caps how many authors there are (API v1's is lower), and
         ``authors_required`` asks for one at least (the form's, for a draft
         that names them). A credit that names co-authors takes the
-        depositor's declaration (``declared``)."""
+        depositor's declaration (``declared``). ``description`` is in
+        ``description_format``, Markdown unless a client of uvlhub 2.12
+        sent HTML; an empty one is ``default_description``, Markdown."""
         if publication_type in (None, ""):
             kind = None
         elif isinstance(publication_type, PublicationType):
@@ -217,9 +247,11 @@ class DatasetDraft:
                 )
 
         anonymous = read_dataset_type(dataset_type) == "anonymous"
+        text = clean_description(description, description_format)
         draft = cls(
             title=clean_title(title),
-            description=clean_description(description) or default_description,
+            description=text or default_description,
+            description_format=(description_format if text else descriptions.MARKDOWN),
             publication_type=kind,
             publication_doi=clean_publication_doi(publication_doi),
             tags=clean_tags(tags),
@@ -312,6 +344,7 @@ class CreateDataset:
             meta = DSMetaData(
                 title=draft.title,
                 description=draft.description,
+                description_format=draft.description_format,
                 publication_type=draft.publication_type,
                 publication_doi=draft.publication_doi,
                 tags=",".join(draft.tags),
@@ -364,18 +397,33 @@ class CreateDataset:
         return dataset
 
 
-def _api_draft(user, title, description, authors, default_description):
+def api_description(description, description_markdown=None) -> tuple[str, str]:
+    """(text, format) of the description an upload by API v1 sends (D21):
+    ``description_markdown``, Markdown, when it sends one; else
+    ``description``, HTML, as a client of uvlhub 2.12 sends it, cleaned and
+    kept as inherited HTML. A client that sends both is read by a hub of
+    2.12 and by this one alike."""
+    if (description_markdown or "").strip():
+        return description_markdown, descriptions.MARKDOWN
+    return description or "", descriptions.HTML_LEGACY
+
+
+def _api_draft(
+    user, title, description, authors, default_description, description_markdown=None
+):
     """The DatasetDraft of an upload by API v1: ``authors`` as the request
     sent them, which is the depositor's declaration that the co-authors
     know (credits.py), or the uploading account's profile when it sent
-    none."""
+    none; the description as api_description reads it."""
     declared = authors is not None
     if authors is None:
         author = author_rules.profile_author(getattr(user, "profile", None))
         authors = [author] if author else []
+    text, fmt = api_description(description, description_markdown)
     return DatasetDraft.build(
         title=title,
-        description=description,
+        description=text,
+        description_format=fmt,
         authors=authors,
         default_description=default_description,
         max_authors=author_rules.MAX_API_AUTHORS,
@@ -392,6 +440,7 @@ def file_draft(
     description="",
     authors=None,
     api_publisher=None,
+    description_markdown=None,
 ) -> DataSet:
     """A draft made of one file of any kind, ``content`` named ``filename``:
     API v1's upload on a hub without the UVL layer, in one transaction.
@@ -401,10 +450,10 @@ def file_draft(
     HUBFILE_FILE_EXTENSIONS on a hub of any file), and it is refused when
     the hub takes no such file, when it is bigger than its type allows
     (FileRefused with 413) or when the type's check finds it wrong. Its
-    bytes are kept as they came, and its name too. ``authors`` and
-    ``api_publisher`` as import_draft's.
+    bytes are kept as they came, and its name too. ``authors``,
+    ``api_publisher`` and the description as import_draft's.
     """
-    draft = _api_draft(user, title, description, authors, "")
+    draft = _api_draft(user, title, description, authors, "", description_markdown)
     name = os.path.basename((filename or "").replace("\\", "/")).strip()
     if not name:
         raise DatasetMetadataValidationError("The file has no name.")
@@ -421,6 +470,7 @@ def import_draft(
     description="",
     authors=None,
     api_publisher=None,
+    description_markdown=None,
 ) -> DataSet:
     """A draft made of one UVL model, ``content``: API v1's upload, and
     flamapyIDE's way of saving a model, in one transaction.
@@ -432,7 +482,9 @@ def import_draft(
     omitted the draft credits the uploading account's profile.
     ``api_publisher`` is the account whose API key made the request,
     recorded on the metadata so a credit given to somebody else stays
-    traceable back to whoever made the claim.
+    traceable back to whoever made the claim. ``description`` is HTML, as a
+    client of uvlhub 2.12 sends it, and ``description_markdown`` Markdown,
+    which wins when both come (api_description).
 
     The model is checked as every file that comes in is (hubfile's file
     types): one that does not parse is refused, and leaves no draft.
@@ -441,7 +493,14 @@ def import_draft(
 
     if not (content or "").strip():
         raise DatasetMetadataValidationError("UVL content is required.")
-    draft = _api_draft(user, title, description, authors, "Imported from flamapyIDE.")
+    draft = _api_draft(
+        user,
+        title,
+        description,
+        authors,
+        "Imported from flamapyIDE.",
+        description_markdown,
+    )
     # The name as it was written, Unicode and all (hubfile's uploads clean
     # it), or the title's: secure_filename turned 模型.uvl into "uvl" (DL-4).
     name = os.path.basename((filename or "").replace("\\", "/")).strip()

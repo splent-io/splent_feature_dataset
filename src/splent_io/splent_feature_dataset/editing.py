@@ -23,7 +23,7 @@ from werkzeug.datastructures import MultiDict
 from splent_framework.db import db
 
 from splent_io.splent_feature_dataset import authors as author_rules
-from splent_io.splent_feature_dataset import credits
+from splent_io.splent_feature_dataset import credits, descriptions
 from splent_io.splent_feature_dataset.errors import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
@@ -196,8 +196,14 @@ class DatasetCommands:
         publication_doi = clean_publication_doi(form.get("publication_doi"))
         title = clean_title(form.get("title", ""))
         tags = clean_tags(tags_from_form(form))
+        description = clean_description(form.get("description", ""))
         meta.title = title
-        meta.description = clean_description(form.get("description", ""))
+        # An inherited HTML description (D21) stays as it is while the form
+        # sends it back as it offered it, its HTML; once it changes it is
+        # Markdown, which shows the HTML kept in it as before.
+        if not self._unchanged_legacy_description(meta, description):
+            meta.description = description
+            meta.description_format = descriptions.MARKDOWN
         meta.publication_doi = publication_doi
         meta.tags = ",".join(tags)
 
@@ -209,6 +215,15 @@ class DatasetCommands:
             meta.publication_type = PublicationType(kind)
         except ValueError:
             meta.publication_type = PublicationType.OTHER
+
+    @staticmethod
+    def _unchanged_legacy_description(meta, description: str) -> bool:
+        """Whether ``description`` is the inherited HTML of ``meta`` as the
+        edit form offered it."""
+        text, fmt = descriptions.of(meta)
+        return fmt == descriptions.HTML_LEGACY and descriptions.normalized(
+            text
+        ) == descriptions.normalized(description)
 
     def _replace_authors(self, dataset: DataSet, form) -> None:
         """The form's authors in place of the dataset's, checked. Those of

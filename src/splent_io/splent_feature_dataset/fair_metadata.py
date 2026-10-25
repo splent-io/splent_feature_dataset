@@ -34,6 +34,7 @@ from urllib.parse import quote, urlsplit
 
 from flask import current_app, has_app_context, has_request_context, request
 
+from splent_io.splent_feature_dataset import descriptions
 from splent_io.splent_feature_dataset.models import LEGACY_PROVIDER, public_authors
 from splent_io.splent_feature_dataset.publication import (
     DOI,
@@ -400,7 +401,7 @@ def build_json_ld(dataset, host_url, publisher: Publisher | None = None):
         "url": landing,
         "identifier": identifiers,
         "name": meta.title,
-        "description": meta.description,
+        "description": descriptions.text_of(meta),
         "creator": _authors_jsonld(dataset),
         "publisher": _organization(publisher),
         "provider": _organization(publisher),
@@ -442,8 +443,8 @@ def build_dublin_core_tags(dataset, publisher: Publisher | None = None):
     base = [
         ("DC.title", meta.title),
         ("DCTERMS.title", meta.title),
-        ("DC.description", meta.description),
-        ("DCTERMS.description", meta.description),
+        ("DC.description", descriptions.text_of(meta)),
+        ("DCTERMS.description", descriptions.text_of(meta)),
         ("DC.publisher", publisher.name),
         ("DCTERMS.publisher", publisher.name),
         ("DC.type", "Dataset"),
@@ -546,7 +547,7 @@ def build_datacite_json(dataset, publisher: Publisher | None = None):
         },
         "descriptions": [
             {
-                "description": meta.description,
+                "description": str(descriptions.html_of(meta)),
                 "descriptionType": "Abstract",
                 "lang": "en",
             }
@@ -657,7 +658,8 @@ def deposit_for(dataset) -> Deposit:
     article = article_identifier(meta)
     return Deposit(
         title=meta.title,
-        description=meta.description or "",
+        # Shown, rendered and cleaned: a provider's record takes HTML (D21).
+        description=str(descriptions.html_of(meta)),
         creators=creators or (Creator("Anonymous"),),
         keywords=tuple(normalized_keywords(meta.tags)),
         license=dataset_license().spdx,
@@ -705,8 +707,8 @@ def build_turtle(dataset, host_url, publisher: Publisher | None = None):
         f"<{subject_iri}> a schema:Dataset , dcat:Dataset ;",
         f'    schema:name "{esc(meta.title)}" ;',
         f'    dcterms:title "{esc(meta.title)}" ;',
-        f'    schema:description "{esc(meta.description)}" ;',
-        f'    dcterms:description "{esc(meta.description)}" ;',
+        f'    schema:description "{esc(descriptions.text_of(meta))}" ;',
+        f'    dcterms:description "{esc(descriptions.text_of(meta))}" ;',
         f"    schema:url <{landing}> ;",
         "    schema:publisher [ a schema:Organization ; "
         f'schema:name "{esc(publisher.name)}" ; schema:url <{publisher.url}> ] ;',

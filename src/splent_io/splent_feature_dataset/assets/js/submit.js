@@ -1,7 +1,6 @@
-import tinymce from 'tinymce';
-
 import { authorCards, authorValues, declarationGiven, findDuplicateAuthor } from './authors.js';
 import { formConfig } from './config.js';
+import { descriptionText } from './editor.js';
 import { hideError, showError } from './errors.js';
 
 // The upload provider (hubfile's zone), through the contract.
@@ -32,7 +31,8 @@ function buildFormData() {
 
     // Dataset fields
     formData.append("title", document.querySelector('input[name="title"]')?.value || '');
-    formData.append("description", tinymce.get("dataset_editor")?.getContent() || '');
+    // Markdown, which the server renders and cleans (D21).
+    formData.append("description", descriptionText());
     formData.append("publication_type", document.querySelector('select[name="publication_type"]')?.value || '');
     formData.append("publication_doi", document.querySelector('input[name="publication_doi"]')?.value || '');
 

@@ -12,6 +12,8 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from splent_framework.db import db
 
+from splent_io.splent_feature_dataset import descriptions
+
 
 class PublicationType(Enum):
     ANNOTATION_COLLECTION = "annotationcollection"
@@ -215,7 +217,17 @@ class DSMetaData(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     deposition_id = db.Column(db.Integer)
     title = db.Column(db.String(120), nullable=False)
+    # What its author wrote, in the format beside it (descriptions.py, D21):
+    # Markdown, or the HTML of uvlhub 2.12's editor, kept until its owner
+    # edits it. A row written without the format, as the migration from
+    # 2.12 writes them, is that HTML; one the models write is Markdown.
     description = db.Column(db.Text, nullable=False)
+    description_format = db.Column(
+        db.String(16),
+        nullable=False,
+        default=descriptions.MARKDOWN,
+        server_default=descriptions.HTML_LEGACY,
+    )
     publication_type = db.Column(SQLAlchemyEnum(PublicationType))
     publication_doi = db.Column(db.String(120))
     dataset_doi = db.Column(db.String(120))
@@ -273,6 +285,26 @@ class DSMetaData(db.Model):
     # confirmation the lifecycle asks for) moves them back.
     private_authors = db.Column(db.JSON)
     metadata_synced = db.Column(Boolean, nullable=False, default=True)
+
+    @property
+    def description_html(self):
+        """The description as a reader is shown it, rendered and cleaned
+        (Markup): what the pages, API v1's ``description`` and a deposit
+        carry."""
+        return descriptions.html_of(self)
+
+    @property
+    def description_text(self) -> str:
+        """The description as words on one line: what the search index,
+        the citations and the FAIR metadata say."""
+        return descriptions.text_of(self)
+
+    @property
+    def description_markdown(self) -> str | None:
+        """The Markdown its author wrote, or None for an inherited HTML
+        description."""
+        text, fmt = descriptions.of(self)
+        return text if fmt == descriptions.MARKDOWN else None
 
     def conceal_authors(self) -> None:
         """Move the authors to the private authorship."""
@@ -523,7 +555,9 @@ class DataSet(db.Model):
         return self.ds_meta_data.title
 
     def description(self) -> str:
-        return self.ds_meta_data.description
+        """Its description as a reader is shown it, HTML, as uvlhub 2.12's
+        callers read it (descriptions.py)."""
+        return str(self.ds_meta_data.description_html)
 
     def files(self) -> List[any]:
         """The dataset's files (hubfile's backref), [] without the hubfile feature."""
@@ -594,6 +628,20 @@ class DataSet(db.Model):
         from splent_io.splent_feature_dataset.fair_metadata import record_url
 
         return record_url(self)
+
+    def publication_url(self) -> str | None:
+        """The address of the article it comes with: https://doi.org/<doi>
+        for the DOI its publication DOI field holds, the field itself when
+        it is an http(s) address, None for anything else (DS-1)."""
+        from splent_io.splent_feature_dataset.fair_metadata import (
+            article_identifier,
+        )
+
+        article = article_identifier(self.ds_meta_data)
+        if article is None:
+            return None
+        identifier, scheme = article
+        return identifier if scheme == "url" else f"https://doi.org/{identifier}"
 
     def get_zenodo_url(self) -> str | None:
         """record_url, by the name API v1 and the pages of uvlhub 2.12
@@ -689,7 +737,7 @@ class DataSet(db.Model):
     def get_zenodo_metadata(self):
         metadata = {
             "title": self.ds_meta_data.title,
-            "description": self.ds_meta_data.description,
+            "description": str(self.ds_meta_data.description_html),
             "creators": [author.to_dict() for author in self.public_authors()],
             "upload_type": "publication",
             "tags": self.ds_meta_data.tags.split(",") if self.ds_meta_data.tags else [],

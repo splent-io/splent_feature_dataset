@@ -3,9 +3,9 @@ the keys uvlhub sets (DATASET_PUBLISHER_NAME, DATASET_CATALOG_URL,
 DATASET_QR_LOGO), the ones 01 §5.5 keeps (DATASET_LICENSE,
 DATASET_HOME_ORDER) and those of the publication (H6: the provider, the
 wait of D5, the publications under way at once, the deposit's content; PB-8:
-who publishes, and the pause of a cutover). The import by URL went to the
-uvl feature with its DATASET_IMPORT_* keys, and DL-2 took the deletion
-window away."""
+who publishes, and the pause of a cutover; D21: what a description keeps).
+The import by URL went to the uvl feature with its DATASET_IMPORT_* keys,
+and DL-2 took the deletion window away."""
 
 import tomllib
 from pathlib import Path
@@ -45,6 +45,7 @@ def test_every_key_has_a_schema_that_reads(declared):
         "DATASET_PUBLISH_PAUSED",
         "DATASET_PUBLISH_PAUSED_RETRY_AFTER",
         "DATASET_ORCID_CHECK_URL",
+        "DATASET_DESCRIPTION_ALLOWED_TAGS",
     }
     for param in declared.params.values():
         param.convert(param.default)

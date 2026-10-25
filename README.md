@@ -33,6 +33,7 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_PUBLISH_POLICY` | `"open"` | Who publishes (PB-8): `open`, any owner; `verified`, an owner whose address is confirmed; `curated`, that, and a review of the accounts the reviewer does not trust. `curated` needs a reviewer (curation), or the product does not start. See "Who publishes" |
 | `DATASET_PUBLISH_PAUSED` | `false` | Holds every publication, whatever the policy: a cutover. API v1 answers 423 `publication_paused`, the web sends the dataset to review. A deployment's setting |
 | `DATASET_PUBLISH_PAUSED_RETRY_AFTER` | `3600` | The seconds the Retry-After of a paused publication says. A deployment's setting |
+| `DATASET_DESCRIPTION_ALLOWED_TAGS` | `["p", "br", "hr", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "code"]` | The elements a description keeps, Markdown or inherited HTML (see "The description"). The schema's choices are the safe ones (`descriptions.SAFE_TAGS`: no script, style, iframe or form ever); `img` is among them, off by default |
 | `DATASET_ORCID_CHECK_URL` | `"https://pub.orcid.org/v3.0"` | Where whether a credited ORCID iD exists is asked, after the credit is saved, in the background (DL-5). Empty asks nothing: a deployment that cannot reach orcid.org. A deployment's setting |
 
 ```toml
@@ -75,7 +76,10 @@ the shell but Bootstrap's: the form's steps are the feature's own
 (`assets/js/stepper_widget.js`), and My datasets is a plain table that
 answers in Bootstrap toasts. The libraries the form's bundle takes ship in
 `assets/vendor/npm`, each with its licence, which the wheel carries too:
-TinyMCE (GPL-2.0-or-later), Mustache, SortableJS and Tagify (MIT).
+Mustache, SortableJS and Tagify (MIT). The description is a textarea of
+Markdown with a preview the server renders (below), so no editor ships:
+TinyMCE (GPL) went in 0.13.0, its vendored copy and the route that served
+its runtime under `/dataset/dist/` with it.
 
 What the pages say of publishing and of the files comes from what the
 product installs, never from a product's copy of a template:
@@ -127,16 +131,63 @@ hides or reorders either by key in its `[tool.splent.layout.menu]`. The
 feature fills no sidebar slot: a shell that draws its menus from slots
 shows no Datasets section until it draws the registry.
 
-## Stored descriptions and links
+## The description (D21, DS-1)
 
-A dataset's description is HTML, written in the upload form's editor or
-sent through the API. It is cleaned with the framework's `sanitize_html`
-when it is saved, and the dataset page and the home section draw it
-through the `rich_text` filter, so it keeps its paragraphs, bold, italic,
-underline, lists and links and loses scripts, event handlers and
-`javascript:` links. The page links the publication DOI through the
-`safe_url` filter, and the upload and the edit forms refuse a publication
-DOI that `is_safe_url` rejects.
+A dataset's description is Markdown, and the HTML uvlhub 2.12 stored is
+kept as it is (`descriptions.py`). The column `ds_meta_data.description`
+holds the text, and `description_format` what it is:
+
+| Format | What writes it |
+|--------|----------------|
+| `markdown` | The upload and edit forms, uvl's import, API v1's `description_markdown`, and the models by default |
+| `html_legacy` | The migration from 2.12 (TinyMCE's HTML), and API v1's `description` from a client of 2.12, cleaned on the way in. A row written without the format is this one: the column's default in the database |
+
+- **One sanitiser for every path.** nh3 with the allowlist
+  `DATASET_DESCRIPTION_ALLOWED_TAGS` cuts both formats down wherever a
+  description goes: the dataset page and the home section
+  (`ds_meta_data.description_html`, Markup), the forms' preview, API v1's
+  `description`, and the deposit a provider gets. Scripts, styles, iframes
+  and templates go with what they hold; any other element it does not name
+  leaves its text; links keep http, https and mailto addresses and get
+  `rel="nofollow ugc noopener"`; no class, id or style on anything. A
+  Markdown heading starts at h4, under the page's own headings, and a file
+  name (`model.uvl`, `README.md`) is no link: only an address with its
+  scheme is. Cleaning twice changes nothing. Markdown reads raw HTML and
+  passes it to the same sanitiser.
+- **The words.** `ds_meta_data.description_text` is the description as
+  words on one line: what explore indexes and what the citations, the
+  DataCite, JSON-LD and RDF records say (citation's record reads it).
+- **The form.** A textarea of Markdown (at most 16,000 characters, which
+  the TEXT column holds whatever the script) with Write and Preview; the
+  preview is `POST /datasets/description/preview` (`dataset.
+  preview_description`, signed in, the form's CSRF), which answers
+  `{"html"}`, the description as the page will draw it, and stores nothing.
+- **Editing an inherited description.** The edit form offers its HTML as
+  the text to edit, and says it is kept as HTML. Sent back as it was
+  offered, it stays `html_legacy`, untouched. Changed, it becomes
+  `markdown`: the HTML left in it shows as before, since Markdown passes it
+  to the same sanitiser, and what is written around it is Markdown. A new
+  version keeps the format of the version it comes from.
+- **API v1.** The upload takes `description_markdown`, Markdown, and
+  `description`, HTML as a 2.12 client sends it, kept as inherited HTML;
+  with both, `description_markdown` wins, so a client that sends both is
+  read alike by a hub of 2.12 and by this one. The answers keep
+  `description` as HTML, rendered and cleaned, and add
+  `description_markdown` (None for inherited HTML) and
+  `description_format` after the keys v1 had (CO-1).
+- **The migration** `dataset0010_description_format` adds the column, with
+  `html_legacy` for every row there is, and cleans the stored descriptions
+  again with today's allowlist; `splent feature:explore reindex` brings the
+  index up to date. Its downgrade writes each Markdown description as the
+  HTML it renders to, which a release before 0.13.0 shows, and drops the
+  column.
+
+The page links the publication DOI as `https://doi.org/<doi>` for the DOI
+its field holds (`DataSet.publication_url()`), or as the http(s) address it
+is, and draws no link for anything else. The upload and the edit forms keep
+a DOI bare, whether it came as `10.1234/abcd`, `doi:10.1234/abcd` or
+`https://doi.org/10.1234/abcd`, take an http(s) address as it is, and
+refuse anything else.
 
 The home section's download menus send the formats ticked in them. A menu
 sent with none ticked is answered with a 400 and a message, while a link to
@@ -329,6 +380,10 @@ back for a day, with `Idempotent-Replayed: true`, and nothing runs again;
 the same key with another call is a 422. An answer that does not settle the
 call (a 503, a 202, a 423) keeps nothing, so the same key sent later answers how
 the publication ended.
+
+Since 0.13.0 (D21) the upload also takes `description_markdown`, and the
+answers say `description_markdown` and `description_format` (see "The
+description").
 
 Since 0.9.0 (H5), additive: a publish of a dataset that names no author and
 is not anonymous, or that has no file, is a 400 before the provider is
@@ -616,6 +671,7 @@ part does (DL-8), and the models read no request and call no service:
 | Module | What it holds |
 |--------|---------------|
 | `creation.py` | `CreateDataset` and `DatasetDraft`: a new dataset, in one go (DL-3), and API v1's import |
+| `descriptions.py` | The description: its two formats, the renderer, the one sanitiser and its words (D21, DS-1) |
 | `editing.py` | `DatasetCommands`: the metadata and authors of a dataset, the files of a draft, its deletion, withdrawal and purge, the decisions of a review |
 | `authors.py`, `credits.py` | The validator of the authors, the ORCID checks, the declaration, the notices and the claims |
 | `lineage.py` | `LineageService`: the versions, version drafts and the concept DOI |

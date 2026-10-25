@@ -232,7 +232,10 @@ class LineageService:
         # concept DOI behind on any clone that ends up in its own deposition.
         meta = DSMetaData(
             title=src.title,
+            # In its format: an inherited HTML description stays one
+            # until the version's owner edits it (D21).
             description=src.description,
+            description_format=src.description_format,
             publication_type=src.publication_type,
             publication_doi=src.publication_doi,
             api_publisher_user_id=src.api_publisher_user_id,

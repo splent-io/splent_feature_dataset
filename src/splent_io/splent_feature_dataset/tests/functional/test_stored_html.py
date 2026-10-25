@@ -2,11 +2,12 @@
 
 Any registered user writes a dataset's title, description, tags, authors
 and publication DOI, and the dataset page and the home section show them to
-every visitor. The description is HTML from the editor or the API, so the
-pages draw it through the framework's rich_text filter instead of | safe,
-and the description is cleaned with the same allowlist when it is saved.
-The publication DOI is an address the page links, so it goes through
-safe_url, and the forms that store one refuse a javascript: address.
+every visitor. The description is Markdown from the forms, or the HTML
+uvlhub 2.12 stored and a client of it still sends (D21), so the pages draw
+it rendered and cleaned by the one sanitiser (descriptions.py), never with
+| safe, and inherited HTML is cleaned with the same allowlist when it is
+saved. The publication DOI is linked as https://doi.org/<doi>, or as the
+http(s) address it is, and the forms that store one refuse anything else.
 
 Each hostile part below carries a marker. A page passes when no marker
 reaches a script a browser would run, an event handler or a javascript:
@@ -18,8 +19,9 @@ from html.parser import HTMLParser
 
 import pytest
 
-from splent_io.splent_feature_dataset.models import DSMetaData
+from splent_io.splent_feature_dataset import descriptions
 from splent_io.splent_feature_dataset.creation import clean_description
+from splent_io.splent_feature_dataset.models import DSMetaData
 
 DOI_PAGE = "/doi/10.1234/test1/"
 
@@ -151,8 +153,15 @@ def _setup(test_client, make_user, make_dataset, **kwargs):
         return user.id, dataset.id
 
 
-def _hostile_dataset(test_client, make_user, make_dataset, description=DESCRIPTION):
-    """A published dataset whose every stored text field is hostile."""
+def _hostile_dataset(
+    test_client,
+    make_user,
+    make_dataset,
+    description=DESCRIPTION,
+    description_format=descriptions.HTML_LEGACY,
+):
+    """A published dataset whose every stored text field is hostile: its
+    description inherited HTML, unless it says otherwise."""
     from splent_framework.db import db
 
     from splent_io.splent_feature_dataset.models import Author
@@ -163,6 +172,7 @@ def _hostile_dataset(test_client, make_user, make_dataset, description=DESCRIPTI
             user,
             title=TITLE,
             description=description,
+            description_format=description_format,
             tags=f"{TAG}, models",
         )
         db.session.add(
@@ -184,10 +194,12 @@ def _home_section(test_client):
 # ── What the pages draw ─────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("fmt", descriptions.FORMATS)
 def test_the_dataset_page_draws_a_stored_description_without_its_scripts(
-    test_client, make_user, make_dataset
+    test_client, make_user, make_dataset, fmt
 ):
-    _hostile_dataset(test_client, make_user, make_dataset)
+    # Markdown passes raw HTML on to the sanitiser, which cuts it down alike.
+    _hostile_dataset(test_client, make_user, make_dataset, description_format=fmt)
 
     response = test_client.get(DOI_PAGE)
 
@@ -255,8 +267,8 @@ def test_a_stored_javascript_publication_doi_links_nowhere(
 
     html = test_client.get(DOI_PAGE).get_data(as_text=True)
 
-    (link,) = _links(html, PUBLICATION_LABEL)
-    assert link["href"] == ""
+    # Neither a DOI nor an http(s) address: no link at all.
+    assert _links(html, PUBLICATION_LABEL) == []
     # Nowhere else on the page is it an address a click would run.
     for _, attributes in _read(html).elements:
         for value in attributes.values():
@@ -280,28 +292,54 @@ def test_an_ordinary_publication_doi_keeps_its_link(
     assert "noopener" in link["rel"]
 
 
+@pytest.mark.parametrize(
+    "stored, address",
+    [
+        ("10.1000/xyz", "https://doi.org/10.1000/xyz"),
+        ("doi:10.1000/xyz", "https://doi.org/10.1000/xyz"),
+        ("https://example.org/paper", "https://example.org/paper"),
+    ],
+)
+def test_a_publication_doi_is_linked_at_doi_org(
+    test_client, make_user, make_dataset, stored, address
+):
+    # A bare DOI linked as itself was a path on the hub (DS-1).
+    _setup(test_client, make_user, make_dataset, publication_doi=stored)
+
+    html = test_client.get(DOI_PAGE).get_data(as_text=True)
+
+    (link,) = _links(html, PUBLICATION_LABEL)
+    assert link["href"] == address
+
+
 # ── What is stored ──────────────────────────────────────────────────────────
 
 
-def test_a_description_keeps_what_its_editor_writes():
-    # The editor writes strong, em, u, lists and links. The old allowlist
-    # kept only b, i, u, a, p and br, so bold and lists made in the editor
-    # were lost on saving.
-    cleaned = clean_description(DESCRIPTION)
+def test_inherited_html_keeps_what_its_editor_writes():
+    # uvlhub 2.12's editor wrote strong, em, u, lists and links.
+    cleaned = clean_description(DESCRIPTION, descriptions.HTML_LEGACY)
 
     for kept in KEPT:
         assert kept in cleaned
 
 
-def test_a_description_loses_its_scripts_and_their_text():
-    cleaned = clean_description(DESCRIPTION)
+def test_inherited_html_loses_its_scripts_and_their_text():
+    cleaned = clean_description(DESCRIPTION, descriptions.HTML_LEGACY)
 
     for marker in ("desc-script", "desc-onerror", "desc-js-link"):
         assert marker not in cleaned
     assert "javascript:" not in cleaned
     assert "<script" not in cleaned
-    # The image stays, as the platform's list keeps images, without its handler.
-    assert '<img src="/static/photo.png" alt="A photo">' in cleaned
+    # No image by default (DATASET_DESCRIPTION_ALLOWED_TAGS): one loads from
+    # wherever it names for every visitor.
+    assert "<img" not in cleaned
+    # Every link says it is the author's, not the hub's.
+    assert 'rel="nofollow ugc noopener"' in cleaned
+
+
+def test_markdown_is_kept_as_its_author_wrote_it():
+    # Rendered whenever it is shown, never before.
+    assert clean_description("**bold**\r\n\r\n- one\r\n") == "**bold**\n\n- one"
 
 
 def _upload(test_client, stage, **fields):
@@ -335,7 +373,7 @@ def _stored(test_client, title):
         return None if meta is None else (meta.description, meta.publication_doi)
 
 
-def test_the_upload_cleans_the_description_it_stores(
+def test_the_upload_stores_markdown_and_its_page_draws_it_clean(
     test_client, make_user, login, stage
 ):
     with test_client.application.app_context():
@@ -345,11 +383,17 @@ def test_the_upload_cleans_the_description_it_stores(
     response = _upload(test_client, stage, description=DESCRIPTION)
 
     assert response.status_code == 200, response.get_data(as_text=True)
-    description, _ = _stored(test_client, "Uploaded dataset")
+    with test_client.application.app_context():
+        meta = DSMetaData.query.filter_by(title="Uploaded dataset").one()
+        assert (meta.description, meta.description_format) == (
+            DESCRIPTION,
+            descriptions.MARKDOWN,
+        )
+        html = str(meta.description_html)
     for kept in KEPT:
-        assert kept in description
+        assert kept in html
     for marker in ("desc-script", "desc-onerror", "desc-js-link"):
-        assert marker not in description
+        assert marker not in html
 
 
 def test_the_upload_refuses_a_javascript_publication_doi(
@@ -431,7 +475,7 @@ def test_the_edit_request_refuses_a_javascript_publication_doi(
     assert _stored(test_client, "Edited dataset") is None
 
 
-def test_the_edit_form_cleans_the_description_and_keeps_an_address(
+def test_the_edit_form_draws_its_description_clean_and_keeps_the_doi(
     test_client, make_user, make_dataset, login
 ):
     _, dataset_id = _setup(test_client, make_user, make_dataset, doi=None)
@@ -446,7 +490,10 @@ def test_the_edit_form_cleans_the_description_and_keeps_an_address(
     )
 
     assert response.status_code == 200, response.get_data(as_text=True)
-    description, publication_doi = _stored(test_client, "Edited dataset")
-    assert publication_doi == "https://doi.org/10.1000/xyz"
-    assert "<strong>bold</strong>" in description
-    assert "desc-onerror" not in description
+    with test_client.application.app_context():
+        meta = DSMetaData.query.filter_by(title="Edited dataset").one()
+        html = str(meta.description_html)
+        # The DOI the address names, bare (DS-1).
+        assert meta.publication_doi == "10.1000/xyz"
+    assert "<strong>bold</strong>" in html
+    assert "desc-onerror" not in html

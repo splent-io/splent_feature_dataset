@@ -11,7 +11,7 @@ working copy clean before there is a release.
 
 It reads templates/, assets/ and the Python modules, which drew the sidebar
 section as markup, leaving out vendor/ (libraries the feature ships as they
-come: TinyMCE, Mustache, SortableJS, Tagify), the built dist/ and these
+come: Mustache, SortableJS, Tagify), the built dist/ and these
 tests, which name what they look for.
 """
 

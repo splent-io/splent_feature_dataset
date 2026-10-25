@@ -17,6 +17,10 @@ dependencies = [
     # executor a publication runs on (TASKS_MODE), in 1.21.0.
     "splent_framework>=1.21.0",
     "qrcode==7.4.2",
+    # The description (D21, DS-1): Markdown rendered by markdown-it, and
+    # every description cleaned by nh3, which the framework installs too.
+    "markdown-it-py[linkify]>=3.0",
+    "nh3>=0.3",
 ]
 
 [tool.setuptools]
@@ -69,14 +73,14 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 [tool.splent.contract.requires]
 features = ["auth>=1.23.0"]
 features_optional = ["apikeys", "curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_DESCRIPTION_ALLOWED_TAGS", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["dataset-published", "user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService", "TransferService"]
 templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey", "OrcidCheck"]
-hooks     = ["dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
+hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
 # ── Configuration ─────────────────────────────────────────────────────────────
@@ -145,6 +149,11 @@ DATASET_PUBLISH_POLICY = "open"
 DATASET_PUBLISH_PAUSED = false
 # The seconds that Retry-After says while publication is paused.
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = 3600
+# The elements a description keeps (D21, DS-1), whether it is Markdown or
+# the HTML of uvlhub 2.12: what its editor wrote and what Markdown writes for
+# prose, no image. A product names others among the safe ones (the schema's
+# choices); everything else goes, and a script or a style with its content.
+DATASET_DESCRIPTION_ALLOWED_TAGS = ["p", "br", "hr", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "code"]
 # orcid.org's public API: whether an ORCID iD a dataset credits exists is
 # asked there once the credit is saved, in the background, and the edit form
 # warns about one it does not know; a credit is never refused for it (DL-5).
@@ -183,4 +192,5 @@ DATASET_DEPOSIT_CONTENT = { type = "enum", choices = ["sources", "sources_and_de
 DATASET_PUBLISH_POLICY = { type = "enum", choices = ["open", "verified", "curated"], bind = "derivation", uvl = true, help = "Who publishes (PB-8): any owner, an owner with a confirmed address, or that and a reviewer's approval for the accounts it does not trust (curated needs curation)." }
 DATASET_PUBLISH_PAUSED = { type = "bool", bind = "deploy", help = "Hold every publication (a cutover): the web sends it to review, API v1 answers 423 publication_paused." }
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = { type = "int", min = 1, max = 604800, bind = "deploy", help = "Seconds the Retry-After of a paused publication says." }
+DATASET_DESCRIPTION_ALLOWED_TAGS = { type = "list", choices = ["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup", "mark", "small", "abbr", "code", "kbd", "img"], bind = "derivation", help = "The elements a dataset's description keeps, Markdown or inherited HTML (DS-1). Empty keeps the default." }
 DATASET_ORCID_CHECK_URL = { type = "url", bind = "deploy", help = "orcid.org's public API, asked in the background whether a credited ORCID iD exists (DL-5). Empty asks nothing." }

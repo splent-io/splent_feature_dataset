@@ -5,8 +5,7 @@ the authors every public output names (DataSet.public_authors): nobody for
 an anonymous dataset.
 """
 
-import re
-
+from splent_io.splent_feature_dataset import descriptions
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
 from splent_io.splent_feature_dataset.models import public_authors
 
@@ -22,10 +21,7 @@ def bibtex(dataset) -> str:
 
     year = dataset.created_at.year if dataset.created_at else ""
 
-    description = ""
-    if meta.description:
-        text = re.sub(r"<[^>]+>", "", meta.description.strip())
-        description = " ".join(text.replace("\n", " ").replace("\r", " ").split())
+    description = descriptions.text_of(meta)
 
     entry = f"@dataset{{dataset{dataset.id},\n  title = {{{title}}},\n"
     if authors:

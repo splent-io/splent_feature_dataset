@@ -1134,7 +1134,7 @@ def test_api_upload_publish_lookup_happy_path(test_client, provider):
 
 # --- Compiled asset serving (nested paths) -------------------------------
 # dist/ holds webpack build artifacts (git-ignored, not built in CI), so these
-# probe the route with a temporary nested tree instead of the real TinyMCE files.
+# probe the route with a temporary nested tree instead of a real build.
 
 
 def test_dist_asset_borrows_a_missing_bundle_from_the_working_copy(
@@ -1177,7 +1177,7 @@ def test_dist_asset_keeps_the_source_maps_back(test_client, tmp_path, monkeypatc
 
 def test_dist_asset_serves_nested_js(test_client, tmp_path, monkeypatch):
     # BaseBlueprint's single-segment asset route 404s on nested paths; dist_asset
-    # must serve them so the TinyMCE editor loads from base_url /dataset/dist.
+    # serves them, a chunk webpack writes in a folder of its own included.
     nested = tmp_path / "dist" / "models" / "dom"
     nested.mkdir(parents=True)
     (nested / "model.js").write_text("// probe")
@@ -1190,12 +1190,12 @@ def test_dist_asset_serves_nested_js(test_client, tmp_path, monkeypatch):
 
 
 def test_dist_asset_pins_css_mimetype(test_client, tmp_path, monkeypatch):
-    nested = tmp_path / "dist" / "skins" / "ui" / "oxide"
+    nested = tmp_path / "dist" / "styles"
     nested.mkdir(parents=True)
-    (nested / "skin.min.css").write_text("body{}")
+    (nested / "form.css").write_text("body{}")
     monkeypatch.setattr(dataset_routes_edit, "_DATASET_ASSETS_DIR", str(tmp_path))
 
-    response = test_client.get("/dataset/dist/skins/ui/oxide/skin.min.css")
+    response = test_client.get("/dataset/dist/styles/form.css")
 
     assert response.status_code == 200
     assert "text/css" in response.headers["Content-Type"]
@@ -1859,8 +1859,9 @@ def test_api_upload_credits_an_orcid_that_belongs_to_nobody_here(
 
 
 def test_api_upload_sanitizes_the_description_it_stores(test_client):
-    # The pages draw the description through rich_text, and it is cleaned
-    # with the same list when it is saved, so an API key stores no script.
+    # The HTML a client of 2.12 sends is kept as inherited HTML (D21),
+    # cleaned with the list the pages draw it with, so an API key stores no
+    # script.
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 
@@ -1883,9 +1884,11 @@ def test_api_upload_sanitizes_the_description_it_stores(test_client):
     # The script goes with its text, and the image stays without its handler,
     # as the platform's one list keeps images.
     assert "alert(2)" not in description
-    assert '<img src="x">' in description
+    # No image by default (DATASET_DESCRIPTION_ALLOWED_TAGS).
+    assert "<img" not in description
     # The formatting the web upload has always allowed survives.
     assert "<b>bold</b>" in description
+    assert dataset.ds_meta_data.description_format == "html_legacy"
 
 
 def test_api_upload_strips_control_characters_from_the_author_name(test_client):
