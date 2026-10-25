@@ -33,6 +33,7 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 | `DATASET_PUBLISH_POLICY` | `"open"` | Who publishes (PB-8): `open`, any owner; `verified`, an owner whose address is confirmed; `curated`, that, and a review of the accounts the reviewer does not trust. `curated` needs a reviewer (curation), or the product does not start. See "Who publishes" |
 | `DATASET_PUBLISH_PAUSED` | `false` | Holds every publication, whatever the policy: a cutover. API v1 answers 423 `publication_paused`, the web sends the dataset to review. A deployment's setting |
 | `DATASET_PUBLISH_PAUSED_RETRY_AFTER` | `3600` | The seconds the Retry-After of a paused publication says. A deployment's setting |
+| `DATASET_ORCID_CHECK_URL` | `"https://pub.orcid.org/v3.0"` | Where whether a credited ORCID iD exists is asked, after the credit is saved, in the background (DL-5). Empty asks nothing: a deployment that cannot reach orcid.org. A deployment's setting |
 
 ```toml
 [tool.splent.config]
@@ -259,6 +260,15 @@ the same key with another call is a 422. An answer that does not settle the
 call (a 503, a 202, a 423) keeps nothing, so the same key sent later answers how
 the publication ended.
 
+Since 0.9.0 (H5), additive: a publish of a dataset that names no author and
+is not anonymous, or that has no file, is a 400 before the provider is
+called; `new-version` keeps every file of the version it comes from, the
+upload replacing the one at its path (or the only one) and joining the rest
+otherwise, and takes `replaces`; the upload credits an ORCID no account
+here holds, as the depositor declares (D18), where it answered 400 "not
+linked to any account"; and an author carries `given_name` and
+`family_name`.
+
 ## Who may read, publish and delete a dataset
 
 `DatasetAccessPolicy` (`access.py`) is the one rule, which the pages, the
@@ -345,7 +355,9 @@ deletion, since a DOI is permanent, and the accounts screen offers
 deactivating. Its drafts go with their metadata, authors and files (the
 files to the trash once the deletion is committed). Its visits and
 downloads stay counted without it, it is no longer named as the API
-publisher of a dataset, and the transfer offers it made or received go.
+publisher of a dataset, the credits linked to it stay as those of a
+co-author without an account, and the transfer offers it made or received
+go.
 
 ## Creating a dataset
 
@@ -356,11 +368,10 @@ and either the whole of it is there or nothing is (DL-3).
 - `DatasetDraft` reads and checks what the dataset says of itself, with the
   same rules wherever it comes from: the title as plain text, the
   description cleaned, the publication DOI a DOI or an http(s) address,
-  the tags and the authors (`normalize_authors`, offline; the API also asks
-  that an ORCID has signed in to the hub, and caps the authors at 25), each
-  one no longer than its column. A field that does not fit is a 400 that
-  names it, before anything is written. The edit form checks the title,
-  the publication DOI and the tags the same way.
+  the tags and the authors (`AuthorValidator`, see "Authors"; API v1 caps
+  them at 25 a request), each one no longer than its column. A field that
+  does not fit is a 400 that names it, before anything is written. The
+  edit form checks every field the same way.
 - `CreateDataset` takes the files from hubfile's uploads: the parts of the
   upload the form names (`upload_id` and `upload_parts[]`), or, for the API,
   the content handed over, staged in an upload of its own in the same
@@ -374,6 +385,132 @@ and either the whole of it is there or nothing is (DL-3).
 
 No page empties anything on a GET: the upload zone draws an upload of its
 own, and one left behind expires (hubfile's `uploads-cleanup`).
+
+## Authors
+
+One validator, `authors.AuthorValidator`, checks the credit of every channel
+(DL-5): the upload and edit forms, API v1's upload, the import and a new
+version. The web used to store its authors unchecked and ask orcid.org
+about each ORCID on every edit, failing when it was down; only the API
+cleaned the names.
+
+- A name and an affiliation are plain text on one line, without the control
+  and format characters that make a name render as another (the
+  bidirectional overrides), in NFC, at most 120 characters.
+- A person's names come apart, `given_name` and `family_name`, and the
+  credit reads "Family, Given"; a credit written "Family, Given" is read
+  apart the same way, and any other (an organization, a single name, one
+  carried over unsplit) is kept as written, its names unknown. The forms ask
+  for the given and the family names; API v1 takes `name`, or the two.
+- An ORCID iD is checked offline, its shape and its check digit, and kept as
+  its 19 characters whatever it came as (its URL). The same person twice is
+  refused: the same ORCID, or without one the same name and affiliation.
+- An ORCID linked to an account here (orcid's `OrcidService`: its holder
+  signed in with it) makes the credit that account's (`Author.user_id`), and
+  so does the credit the depositor gives themselves ("Add myself", or the
+  profile's author of an upload, `myself`). The rest are co-authors.
+- A dataset names one author at least, unless it is anonymous: the forms ask
+  for one, and a publication refuses a dataset without one before its
+  provider is asked, which published it as "Anonymous" when nobody had
+  chosen that (A11-08). An API draft may have none until it is published.
+
+Whether orcid.org knows an iD is not asked on the way in. Once the credit is
+saved, the iDs no account holds are looked up in the background
+(`DATASET_ORCID_CHECK_URL`, the task `check_orcid`) and the answer is kept
+for 30 days (`dataset_orcid_check`): a slow or unreachable orcid.org never
+refuses a credit, and the edit form warns about an iD it does not know.
+
+`Author.position` keeps the order of the credit, which the citations follow.
+An author taken out of the list is deleted with it (`delete-orphan`, and
+`ds_meta_data_id` NOT NULL, ON DELETE CASCADE): every edit used to leave the
+authors it replaced with no metadata, and the counts of authors counted
+them (A10-04). The JSON-LD and the DataCite metadata name a person by the
+names apart too (`givenName`, `familyName`), and API v1's authors carry
+`given_name` and `family_name` after the keys they always had.
+
+## Co-authors and their credits
+
+The owner decided (D18 a) that co-authors without an account are published
+with their name, affiliation and ORCID, on three conditions (`credits.py`,
+DL-6):
+
+- The depositor's declaration: crediting anyone but oneself takes the
+  depositor's word that the co-authors know their data is published for
+  good. The forms ask for it with a checkbox (`authors_declared`) whenever
+  the credit names someone new, the publish dialog of a draft that credits
+  co-authors without it (one carried over from uvlhub 2.12) asks for it
+  too, and API v1 takes the upload that sends `authors` as it (its publish
+  takes `authors_declared` for a draft made without). The metadata keeps
+  when and by whom (`authors_declared_at`, `authors_declared_by_id`).
+- A notice: an account a published dataset credits, but its owner, is told
+  by mail when it is published, and when a published one starts crediting
+  it, with where to claim. `dataset-credits-changed` says, after every
+  change of a credit, who it added and who it took away (`added`,
+  `removed`, each `{name, orcid, user_id}`), for whoever keeps the credits of
+  an account (academic_profile's "My credits").
+- A claim: anyone credited, with an account or not, asks from the dataset
+  page ("Report an authorship or privacy issue",
+  `/datasets/<id>/authorship-claim`) to be taken off, corrected or credited.
+  The request goes by mail to the owner and the hub's administrators, with
+  the claimant's address to answer; a correction is then an edit, and a
+  takedown the withdrawal.
+
+Nothing is sent for what uvlhub 2.12 published: its rows are written by
+the migration, and no notice or signal goes for them. An account that goes
+leaves its credits as those of a co-author without an account
+(`user-deleting`).
+
+## New versions
+
+A new version is a version draft (DL-4, `lineage.py`). The edit page of a
+published dataset opens it ("Prepare a new version", `/dataset/<id>/new-version`):
+a dataset of its own, a draft that points at the version it comes from,
+with that version's metadata, authors and declaration, and every one of
+its files, copied under keys of their own (hubfile's `copy_into`, with what
+is derived from them). Its owner changes it as any draft: the metadata, and
+its files, added from the upload zone of the edit form, replaced, and
+removed (`/dataset/<id>/hubfile/<hid>/remove`), each one checked as its type
+asks, whatever the case of its extension and with its name as written,
+Unicode and all. A draft keeps one file at least, and a file at the place of
+one it has is refused: it replaces that file instead.
+
+It is published from My datasets, whose dialog says what it changes in the
+files of the version it comes from (`LineageService.changes`: kept,
+replaced, added, removed) before it asks to confirm, through the provider
+of the lineage, as a version of its record. A dataset with no file is never
+sent to its provider (`PublishDataset.check_ready`). The old new version
+published the uploaded file alone, and a name in upper case or in another
+script published a record with no file at all (A01-07).
+
+API v1's `new-version` is the same draft, given its file and published in
+one call: the upload replaces the file at its path, or the only file of a
+dataset that has one (as 2.12 did), and joins the others otherwise;
+`replaces` names the file it replaces. A version is made one at a time: a
+version draft open on the web refuses the API's, and a version that fails
+before anything was minted goes again.
+
+## Where the code is
+
+`DataSetService` was the whole domain (A01-25). It is split by what each
+part does (DL-8), and the models read no request and call no service:
+
+| Module | What it holds |
+|--------|---------------|
+| `creation.py` | `CreateDataset` and `DatasetDraft`: a new dataset, in one go (DL-3), and API v1's import |
+| `editing.py` | `DatasetCommands`: the metadata and authors of a dataset, the files of a draft, its deletion, withdrawal and purge, the decisions of a review |
+| `authors.py`, `credits.py` | The validator of the authors, the ORCID checks, the declaration, the notices and the claims |
+| `lineage.py` | `LineageService`: the versions, version drafts and the concept DOI |
+| `publishing.py`, `publication.py`, `policy.py` | `PublishDataset`, the one orchestrator; the providers' interface; who publishes |
+| `transfers.py` | `TransferService`: the offers of a lineage to another account |
+| `downloads.py` | The formats of the menus, and the ZIPs, from hubfile's storage |
+| `citation.py`, `api_export.py` | The BibTeX and the citation of a tombstone (citation's, H9), and what API v1 answers (dataset_api's, H7) |
+| `urls.py`, `sizes.py` | A dataset's addresses, in a request or out of one, and sizes as a person reads them |
+| `services.py` | `DataSetService`: the listings and lookups, and, by their old names, what curation and local_publication ask of it |
+
+`DatasetCommands`, `LineageService` and `TransferService` are registered in
+the service locator, so a product refines them as any service. The metrics
+of new metadata (`DSMetrics`) are made with it, no longer in the middle of
+the flush that saves it, which SQLAlchemy warned about.
 
 ## Where the files live
 
@@ -389,10 +526,14 @@ the same transaction. Without hubfile a dataset has no files. That storage
 came in hubfile 0.5.0: `requires.features_optional` asks for that release
 when hubfile is there.
 
-Which files the hub takes is hubfile's registry's to say: a replaced file
-and a new version are checked as their type asks there, whatever the case
-of their extension, and a new version that ends up with no file is never
-sent to its provider. The download menus offer the folders of the archive, named
+Which files the hub takes is hubfile's registry's to say: a replaced file,
+a file added to a draft and a new version are checked as their type asks
+there, whatever the case of their extension, and a dataset with no file is
+never sent to its provider. Copying the files into a version draft and
+taking one out of a draft are hubfile 0.8.0's (`copy_into`, `remove`, which
+runs the removal handlers of the file's type: uvl's lets go of the feature
+model); with an older hubfile, the files are stored again from their
+content and a file is deleted with its records. The download menus offer the folders of the archive, named
 by the features that make them (`downloads.py`, `register_format_label`).
 
 `uvl.py`'s `is_uvl` is deprecated: the REST API v1 is UVL-shaped by its
