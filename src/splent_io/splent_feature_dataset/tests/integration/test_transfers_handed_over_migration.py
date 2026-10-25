@@ -1,4 +1,4 @@
-"""dataset0011_transfers_handed_over against the test database (DL-17).
+"""dataset0011_transfers_moved against the test database (DL-17).
 
 The tables as 7e2d3e88f41c left them (legacy_tables), and the transfer
 table in three states: empty, holding an offer, and taken over by
@@ -18,7 +18,7 @@ from splent_io.splent_feature_dataset.tests.integration.test_lifecycle_migration
     legacy_tables,  # noqa: F401 - the fixture, used by name
 )
 
-MIGRATION = _load("dataset0011_transfers_handed_over.py")
+MIGRATION = _load("dataset0011_transfers_moved.py")
 
 
 def _tables():

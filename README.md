@@ -667,7 +667,7 @@ accepts. Without it a hub has no transfers at all: this feature keeps no
 offers, serves none of API v1's transfer routes, and registers no
 `TransferService`.
 
-The migration `dataset0011_transfers_handed_over` drops
+The migration `dataset0011_transfers_moved` drops
 `dataset_transfer_request`, which `7e2d3e88f41c` made, when it holds no
 offer and dataset_transfer has not taken it over yet; a table with offers
 stays, for dataset_transfer to take over with them, and until a product

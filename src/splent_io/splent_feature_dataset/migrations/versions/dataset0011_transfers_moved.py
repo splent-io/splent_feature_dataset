@@ -1,6 +1,6 @@
 """The transfer offers leave dataset for dataset_transfer (DL-17)
 
-Revision ID: dataset0011_transfers_handed_over
+Revision ID: dataset0011_transfers_moved
 Revises: dataset0010_description_format
 Create Date: 2026-10-25 21:00:00.000000
 
@@ -27,7 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "dataset0011_transfers_handed_over"
+revision = "dataset0011_transfers_moved"
 down_revision = "dataset0010_description_format"
 branch_labels = None
 depends_on = None
