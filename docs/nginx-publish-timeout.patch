@@ -1,0 +1,46 @@
+# nginx: the long timeout for dataset's neutral publish address
+#
+# dataset 0.12.0 answers the web's publish step at /datasets/<id>/publish
+# (publish_dataset) as well as at uvlhub's /datasets/sync/<id>. My datasets
+# still posts to the second, because nginx gives only it the long timeout a
+# publication waits for (NGINX_LONG_REQUEST_TIMEOUT, PA-6). With this patch
+# released, dataset's list_datasets.html can post to
+# url_for('dataset.publish_dataset') instead. Apply in splent_feature_nginx:
+#
+#     git apply ../splent_feature_dataset/docs/nginx-publish-timeout.patch
+#
+diff --git a/docker/nginx/templates/default.dev.conf.template b/docker/nginx/templates/default.dev.conf.template
+--- a/docker/nginx/templates/default.dev.conf.template
++++ b/docker/nginx/templates/default.dev.conf.template
+@@ -331,7 +331,7 @@
+     # so nginx gives up first and the worker still records what Zenodo
+     # answered. Everything else keeps 120 s. Until publications run as
+     # background jobs this is the stopgap.
+-    location ~ ^/(?:datasets/upload|dataset/edit/\d+|dataset/\d+/new-version|datasets/(?:retry-)?sync/\d+|api/v1/datasets/\d+/(?:publish|new-version)|datasets/download/(?:\d+|all))/?$ {
++    location ~ ^/(?:datasets/upload|dataset/edit/\d+|dataset/\d+/new-version|datasets/(?:retry-)?sync/\d+|datasets/\d+/publish|api/v1/datasets/\d+/(?:publish|new-version)|datasets/download/(?:\d+|all))/?$ {
+         proxy_read_timeout ${NGINX_LONG_REQUEST_TIMEOUT};
+         proxy_send_timeout ${NGINX_LONG_REQUEST_TIMEOUT};
+         proxy_pass http://$splent_upstream;
+diff --git a/docker/nginx/templates/default.prod.conf.template b/docker/nginx/templates/default.prod.conf.template
+--- a/docker/nginx/templates/default.prod.conf.template
++++ b/docker/nginx/templates/default.prod.conf.template
+@@ -322,7 +322,7 @@
+     # so nginx gives up first and the worker still records what Zenodo
+     # answered. Everything else keeps 120 s. Until publications run as
+     # background jobs this is the stopgap.
+-    location ~ ^/(?:datasets/upload|dataset/edit/\d+|dataset/\d+/new-version|datasets/(?:retry-)?sync/\d+|api/v1/datasets/\d+/(?:publish|new-version)|datasets/download/(?:\d+|all))/?$ {
++    location ~ ^/(?:datasets/upload|dataset/edit/\d+|dataset/\d+/new-version|datasets/(?:retry-)?sync/\d+|datasets/\d+/publish|api/v1/datasets/\d+/(?:publish|new-version)|datasets/download/(?:\d+|all))/?$ {
+         proxy_read_timeout ${NGINX_LONG_REQUEST_TIMEOUT};
+         proxy_send_timeout ${NGINX_LONG_REQUEST_TIMEOUT};
+         proxy_pass http://$splent_upstream;
+diff --git a/src/splent_io/splent_feature_nginx/tests/unit/test_server_templates.py b/src/splent_io/splent_feature_nginx/tests/unit/test_server_templates.py
+--- a/src/splent_io/splent_feature_nginx/tests/unit/test_server_templates.py
++++ b/src/splent_io/splent_feature_nginx/tests/unit/test_server_templates.py
+@@ -568,6 +568,7 @@
+     "/dataset/12/new-version",
+     "/datasets/sync/12",
+     "/datasets/retry-sync/12",
++    "/datasets/12/publish",
+     "/api/v1/datasets/12/publish",
+     "/api/v1/datasets/12/new-version",
+     "/datasets/download/12",

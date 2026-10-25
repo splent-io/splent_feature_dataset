@@ -108,7 +108,7 @@ publish step answers at `/datasets/<id>/publish` (`dataset.publish_dataset`)
 and at `/datasets/sync/<id>`. My datasets still posts to the second: nginx
 gives it the long timeout a publication waits for
 (`NGINX_LONG_REQUEST_TIMEOUT`), and the first once nginx's location names
-it. The retry of a metadata change, `/datasets/retry-sync/<id>`, is only
+it ([docs/nginx-publish-timeout.patch](docs/nginx-publish-timeout.patch)). The retry of a metadata change, `/datasets/retry-sync/<id>`, is only
 offered for a provider that syncs metadata, so it keeps its name.
 
 ## Menus
