@@ -539,14 +539,15 @@ class LineageService:
 
     @staticmethod
     def check_owner_change(
-        dataset: DataSet, new_owner, current_owner=None
+        dataset: DataSet, new_owner=None, current_owner=None
     ) -> List[DataSet]:
-        """The lineage of ``dataset``, oldest first, when it can go from
-        ``current_owner`` (its owner by default) to ``new_owner``; raises
-        DatasetOwnershipError otherwise."""
+        """The lineage of ``dataset``, oldest first, when it can leave
+        ``current_owner`` (its owner by default), for ``new_owner`` when it
+        is given; raises DatasetOwnershipError otherwise. An offer asks it
+        before it knows whether its address has an account."""
         current_owner = current_owner or dataset.user
         lineage = dataset.all_versions()
-        if new_owner.id == current_owner.id:
+        if new_owner is not None and new_owner.id == current_owner.id:
             raise DatasetOwnershipError("The dataset already belongs to that account.")
         if not any(version.id == dataset.id for version in lineage):
             # all_versions walks the whole tree from the root, so this cannot
