@@ -121,6 +121,9 @@ class LineageService:
                 concept_doi,
             )
         dataset.ds_meta_data.dataset_concept_doi = concept_doi
+        # The neutral column says it too (CT-4), for the identifiers of every
+        # scheme.
+        dataset.concept_pid = concept_doi
 
         if propagate:
             for version in dataset.all_versions():
@@ -131,6 +134,7 @@ class LineageService:
                 current = version.ds_meta_data.dataset_concept_doi
                 if not current:
                     version.ds_meta_data.dataset_concept_doi = concept_doi
+                    version.concept_pid = concept_doi
                 elif current != concept_doi:
                     logger.warning(
                         "[ZENODO] Version %s of the lineage carries concept DOI %s, not %s; left untouched",

@@ -5,8 +5,10 @@ from typing import List
 import pytz
 from sqlalchemy import Boolean
 from sqlalchemy import Enum as SQLAlchemyEnum
-from sqlalchemy import UniqueConstraint, event, select
+from sqlalchemy import UniqueConstraint, event, select, update
+from sqlalchemy.dialects import mysql
 from sqlalchemy.ext.orderinglist import ordering_list
+from sqlalchemy.orm.attributes import set_committed_value
 
 from splent_framework.db import db
 
@@ -298,10 +300,22 @@ class DSMetaData(db.Model):
         return [author.entry() for author in self.authors]
 
 
+# utf8mb4_bin on MariaDB and MySQL, so an identifier is compared byte for
+# byte (DM-15). SQLite compares bytes anyway.
+ExactIdentifier = db.String(255).with_variant(
+    mysql.VARCHAR(255, charset="utf8mb4", collation="utf8mb4_bin"), "mysql", "mariadb"
+)
+
+
 class DataSet(db.Model):
     __tablename__ = "datasets"
+    __table_args__ = (UniqueConstraint("public_id", name="uq_datasets_public_id"),)
 
     id = db.Column(db.Integer, primary_key=True)
+    # Its id for the addresses that are new (CO-5, public_ids.py): a ULID,
+    # given as it is made, for /records/<public_id>/. The sequential id
+    # stays, for the addresses of uvlhub 2.12 (D6).
+    public_id = db.Column(db.String(26), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     ds_meta_data_id = db.Column(
         db.Integer, db.ForeignKey("ds_meta_data.id"), nullable=False
@@ -346,6 +360,11 @@ class DataSet(db.Model):
     # landings and API v1 read), or the hub's own (local_publication's).
     pid = db.Column(db.String(255), index=True)
     pid_scheme = db.Column(db.String(16))
+    # The identifier of every version of its lineage, in the scheme of pid
+    # (Zenodo's concept DOI for a DOI), once it is published: what
+    # LineageService.store_concept_doi keeps, with ds_meta_data's
+    # dataset_concept_doi, which API v1 reads (CT-4).
+    concept_pid = db.Column(ExactIdentifier, index=True)
     published_at = db.Column(db.DateTime)
     # Why the last publication did not end, for its owner and the
     # reconciliation: {"code", "message", "status", "retry_after", "at",
@@ -397,6 +416,13 @@ class DataSet(db.Model):
     dataset_origin_id = db.Column(
         db.Integer, db.ForeignKey("datasets.id"), nullable=True
     )
+    # The first version of its lineage, its own id for an original: a
+    # lineage is one query away (DL-9), and so are its votes, kept on it
+    # (DM-8). Given as the dataset is made; a version takes its origin's.
+    # No foreign key: an original names itself, and the key would refuse
+    # its deletion; dataset_origin_id already keeps a root from going while
+    # a version stands on it.
+    lineage_root_id = db.Column(db.Integer, nullable=True, index=True)
     # A version with successors cannot be deleted (DL-2): the database
     # refuses it (InnoDB's foreign keys restrict by default), and
     # passive_deletes keeps the ORM from emptying the successors' origin
@@ -921,3 +947,33 @@ def _state_from_metadata(mapper, connection, target):
         target.pid, target.pid_scheme = doi, DOI_SCHEME
     if deposition_id and target.provider is None:
         target.provider = LEGACY_PROVIDER
+
+
+@event.listens_for(DataSet, "before_insert")
+def _identity_of_a_new_dataset(mapper, connection, target):
+    """Its public id (public_ids.py), and the root of its lineage for a
+    version: its origin's."""
+    from splent_io.splent_feature_dataset.public_ids import new_public_id
+
+    if target.public_id is None:
+        target.public_id = new_public_id(target.created_at)
+    if target.lineage_root_id is None and target.dataset_origin_id is not None:
+        table = DataSet.__table__
+        root = connection.execute(
+            select(table.c.lineage_root_id).where(
+                table.c.id == target.dataset_origin_id
+            )
+        ).scalar()
+        target.lineage_root_id = root or target.dataset_origin_id
+
+
+@event.listens_for(DataSet, "after_insert")
+def _an_original_is_its_own_root(mapper, connection, target):
+    """An original is the root of its lineage, once it has its id."""
+    if target.lineage_root_id is not None or target.dataset_origin_id is not None:
+        return
+    table = DataSet.__table__
+    connection.execute(
+        update(table).where(table.c.id == target.id).values(lineage_root_id=target.id)
+    )
+    set_committed_value(target, "lineage_root_id", target.id)

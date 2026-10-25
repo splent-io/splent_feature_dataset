@@ -56,6 +56,16 @@ def landing_path(dataset) -> str:
     return urlsplit(url).path or url
 
 
+def record_url(dataset) -> str | None:
+    """The canonical landing of ``dataset`` (CO-5), /records/<public_id>/,
+    or None for a draft, which has no landing."""
+    if not dataset.is_synchronized() or not dataset.public_id:
+        return None
+    if has_request_context():
+        return url_for("dataset.record", pid=dataset.public_id, _external=True)
+    return f"{site_root()}/records/{dataset.public_id}/"
+
+
 def download_url(dataset) -> str:
     """Where API v1 says a dataset is downloaded: /dataset/download/<id>,
     the address of uvlhub 2.12 (CO-1)."""

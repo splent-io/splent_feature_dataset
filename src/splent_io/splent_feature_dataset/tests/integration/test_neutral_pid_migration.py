@@ -30,6 +30,8 @@ ORPHANS = _load("dataset0004_orphan_metadata.py")
 MIGRATION = _load("dataset0005_neutral_pid.py")
 KEYS = _load("dataset0006_idempotency_keys.py")
 AUTHORS = _load("dataset0007_authors.py")
+CHECKS = _load("dataset0008_orcid_checks.py")
+PUBLIC_IDS = _load("dataset0009_public_ids.py")
 
 
 def _columns():
@@ -41,7 +43,8 @@ def tables(legacy_tables):  # noqa: F811 - the fixture above
     """What dataset0004 left, with uvlhub's kinds of rows."""
     # The test database has the table the models declare; dataset0006 makes
     # it, so it goes first.
-    _execute(f"DROP TABLE IF EXISTS `{KEYS.TABLE}`")
+    for table in (KEYS.TABLE, CHECKS.TABLE):
+        _execute(f"DROP TABLE IF EXISTS `{table}`")
     _insert("published", doi="10.5281/zenodo.1", deposition_id=1)
     _insert("out of sync", doi="10.5281/zenodo.2", deposition_id=2, synced=False)
     _insert("half way", deposition_id=4)
@@ -88,6 +91,8 @@ def test_the_upgrade_agrees_with_the_rule_for_rows_inserted_without_a_state(
     _run(KEYS, "upgrade")
     # The models write the columns of the revisions after it too.
     _run(AUTHORS, "upgrade")
+    _run(CHECKS, "upgrade")
+    _run(PUBLIC_IDS, "upgrade")
     meta = DSMetaData(title="by the models", description="d")
     meta.dataset_doi, meta.deposition_id = "10.5281/zenodo.7", 7
     db.session.add(meta)

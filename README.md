@@ -489,6 +489,47 @@ dataset that has one (as 2.12 did), and joins the others otherwise;
 version draft open on the web refuses the API's, and a version that fails
 before anything was minted goes again.
 
+## Identifiers: public id, lineage and concept
+
+A dataset keeps its sequential id, which the addresses, mails and records
+of uvlhub 2.12 carry (D6), and has three more, which migration
+`dataset0009_public_ids` adds and fills for every row:
+
+- **`public_id`**, a ULID (`public_ids.py`): the milliseconds of its
+  creation and 80 random bits, 26 characters of Crockford's base 32,
+  unique, given as the dataset is made. It sorts by time and cannot be
+  guessed from another one, so no new address lets anyone walk the drafts
+  by counting (A15-03). `/records/<public_id>/` is the dataset's canonical
+  landing (CO-5): the page, the FAIR metadata by content negotiation and
+  the tombstone, as `/doi/<doi>/` answers them, for a dataset that was
+  published; a draft has no landing (404). The id may come in small
+  letters. `urls.record_url(dataset)` builds it, None for a draft, and
+  `DataSetService.find_by_public_id` looks it up.
+- **`lineage_root_id`**, the first version of its lineage, its own id for
+  an original and its origin's root for a version, so a lineage is one
+  query away (DL-9) and so are the votes kept on it (DM-8). It has no
+  foreign key: an original names itself, and `dataset_origin_id` already
+  keeps a root from going while a version stands on it.
+- **`concept_pid`**, the identifier of every version, in the scheme of
+  `pid` (Zenodo's concept DOI), compared byte for byte (`utf8mb4_bin`,
+  DM-15). `LineageService.store_concept_doi` keeps it with
+  `ds_meta_data.dataset_concept_doi`, which API v1 reads.
+
+A concept DOI answers at `/doi/<concept>/` with a 302 to the newest
+published version of its lineage, with `Link: <...>; rel="latest-version"`
+(CT-4), as Zenodo resolves it; the CLI's `spl:outdated` follows it. A DOI
+that is neither a version's nor a concept's is still a 404.
+
+local_publication 0.1.0 answers `/records/<pid>/` for the identifiers it
+mints, at the same address. dataset registers it first (the provider loads
+after it), answers an id that is a public id, and hands any other to the
+view the provider registered for the same rule (`routes.next_view`), so
+both resolve without either naming the other.
+
+The downgrade drops the three columns. The public ids are kept nowhere
+else: an upgrade after a downgrade mints others, and the `/records/`
+addresses given out before lead nowhere. Came in 0.10.0.
+
 ## Where the code is
 
 `DataSetService` was the whole domain (A01-25). It is split by what each

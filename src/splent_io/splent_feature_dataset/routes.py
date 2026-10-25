@@ -395,8 +395,62 @@ def subdomain_index(doi):
     # dataset any more, answered with a 500 (DL-2).
     dataset = dataset_service.find_by_doi(doi)
     if dataset is None:
-        abort(404)
+        return _latest_of_concept(doi)
     return landing_response(dataset)
+
+
+def _latest_of_concept(concept_doi: str):
+    """What a concept DOI answers (CT-4): a 302 to the newest published
+    version of its lineage, which is what the concept resolves to at
+    Zenodo, and a 404 for a DOI that is neither a version's nor a
+    concept's. The CLI's spl:outdated follows it."""
+    versions = [
+        version
+        for version in lineage.get_lineage_by_concept_doi(concept_doi)
+        if version.is_published() and version.ds_meta_data.dataset_doi
+    ]
+    if not versions:
+        abort(404)
+    latest = versions[-1]
+    location = url_for("dataset.subdomain_index", doi=latest.ds_meta_data.dataset_doi)
+    response = redirect(location, code=302)
+    response.headers["Link"] = f'<{location}>; rel="latest-version"'
+    return response
+
+
+@dataset_bp.route("/records/<string:pid>", methods=["GET"])
+@dataset_bp.route("/records/<string:pid>/", methods=["GET"])
+def record(pid):
+    """The canonical landing of a dataset (CO-5): /records/<public_id>/,
+    the page, the FAIR metadata and the tombstone /doi/<doi>/ answers, for
+    a dataset that was published. A draft has no landing (404).
+
+    A provider of identifiers of the hub's own may answer the same address
+    for them (local_publication's /records/<pid>/, which registers it after
+    this feature): an id that is no dataset's public id is handed to that
+    view, so both resolve."""
+    dataset = dataset_service.find_by_public_id(pid)
+    if dataset is not None and dataset.is_synchronized():
+        return landing_response(dataset)
+    provider_view = next_view()
+    if provider_view is None:
+        abort(404)
+    return provider_view(pid=pid)
+
+
+def next_view():
+    """The view another feature registered for the address of this request
+    after the one that is answering it, with the same rule and method, or
+    None."""
+    rule = request.url_rule
+    for other in current_app.url_map.iter_rules():
+        if (
+            other.rule == rule.rule
+            and other.endpoint != rule.endpoint
+            and request.method in (other.methods or ())
+        ):
+            return current_app.view_functions.get(other.endpoint)
+    return None
 
 
 def landing_response(dataset: DataSet):

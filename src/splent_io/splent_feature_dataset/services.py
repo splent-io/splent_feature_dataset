@@ -153,6 +153,16 @@ class DataSetService(BaseService):
             return None
         return DataSet.query.filter_by(pid=pid, pid_scheme=scheme).first()
 
+    def find_by_public_id(self, public_id: str) -> Optional[DataSet]:
+        """The dataset whose public id (public_ids.py) is ``public_id``,
+        in either case, or None."""
+        from splent_io.splent_feature_dataset.public_ids import normalized
+
+        wanted = normalized(public_id)
+        if wanted is None:
+            return None
+        return DataSet.query.filter_by(public_id=wanted).first()
+
     def get_lineage(self, dataset: DataSet) -> List[DataSet]:
         return dataset.all_versions()
 
