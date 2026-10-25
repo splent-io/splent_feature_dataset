@@ -1,0 +1,101 @@
+{
+  "schema": 1,
+  "feature": "splent_feature_dataset",
+  "mode": "production",
+  "entries": {
+    "dataset": {
+      "type": "classic",
+      "js": [
+        "dataset.bundle.js"
+      ],
+      "css": [
+        "dataset.css"
+      ]
+    },
+    "landing": {
+      "type": "classic",
+      "js": [
+        "landing.bundle.js"
+      ],
+      "css": []
+    },
+    "my_datasets": {
+      "type": "classic",
+      "js": [
+        "my_datasets.bundle.js"
+      ],
+      "css": []
+    }
+  },
+  "files": {
+    "dataset.bundle.js": {
+      "size": 129443,
+      "sha256": "ccb203d9d621f44edb03864d426462629a85fffb80f21b977abbb4e87de55190",
+      "sha384": "ftnb/fqVoE7bTZf8/AXaFUBJh/Hi4MbLPyv6KGImTaZ1nQcjRBwQhaWLVFROLEdl"
+    },
+    "dataset.bundle.js.LICENSE.txt": {
+      "size": 239,
+      "sha256": "491075cef906ef47c71c3f06d3ae78ec86f2e30549cb2bede5ce8404bded7e2e",
+      "sha384": "7sWXyknVDrQ4Pl4Oi264nkXAhqmFscWAnlGCHla1XUD+VFFwALtReecvVNUPRXtO"
+    },
+    "dataset.css": {
+      "size": 12344,
+      "sha256": "06b652110c1dc687edd6768c74f713a333717d98020cae4cd2522d4244374e51",
+      "sha384": "68i9ylmeybIt+2irSv3PIGqnPRv9IQkvZGhTAMtxqZ/1VoluBuoFFO+MMV9GpQSs"
+    },
+    "landing.bundle.js": {
+      "size": 1905,
+      "sha256": "a92818bc8c0a72d6770f01fa2a5d16d3a961d27825b1fad402eacf0cdc186b85",
+      "sha384": "VLUtYieWtfqAHHj17xogcgq0mDA1bLd06neW0q5t6/gB8lGl1XV74UdXO5DU+rzX"
+    },
+    "my_datasets.bundle.js": {
+      "size": 5523,
+      "sha256": "9c7d147b6a436e8e742ee435460747bfe7e6cf674d0a88d154b668a8b22f67bc",
+      "sha384": "VQFNarvUM+4Wj7EU29O57oWRK/VlK9EDbJj2TKoP2xn5EEihvokLte7WmTeK+Q3c"
+    }
+  },
+  "bundled": [
+    {
+      "name": "@yaireo/tagify",
+      "version": "4.38.0",
+      "license": "MIT",
+      "origin": "feature"
+    },
+    {
+      "name": "mustache",
+      "version": "4.2.0",
+      "license": "MIT",
+      "origin": "feature"
+    },
+    {
+      "name": "sortablejs",
+      "version": "1.15.6",
+      "license": "MIT",
+      "origin": "feature"
+    },
+    {
+      "name": "webpack",
+      "version": "5.112.2",
+      "license": "MIT",
+      "origin": "toolchain"
+    }
+  ],
+  "peers": {
+    "bootstrap": "^5.2.0"
+  },
+  "shell": {
+    "bootstrap-css": "^5.2.0"
+  },
+  "provides": {},
+  "consumes": {},
+  "csp": {},
+  "globals": {},
+  "toolchain": {
+    "image": "splent-frontend:2512a81640b5a8ea",
+    "context": "2512a81640b5a8ea1c02ca5c7235e885155c374d80ab86a3b338b6f268a9bf8b",
+    "node": "24.22.1",
+    "npm": "11.19.1",
+    "webpack": "5.112.2"
+  },
+  "lock_sha256": "f74c0ff4db3ef716680d456e716dccdfb119a593fcb4410f924aac15febfad20"
+}

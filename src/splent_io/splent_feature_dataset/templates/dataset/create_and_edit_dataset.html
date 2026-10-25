@@ -8,8 +8,8 @@
 {% set Files_noun = files_noun[:1] | upper ~ files_noun[1:] %}
 
 {% block head %}
-{# Tagify's own stylesheet, vendored with it (assets/vendor/npm). #}
-<link rel="stylesheet" href="{{ url_for('dataset.assets', subfolder='vendor', filename='npm/@yaireo/tagify/dist/tagify.css') }}">
+{# Tagify's own stylesheet, which the form's bundle ships (dist/dataset.css). #}
+<link rel="stylesheet" href="{{ url_for('dataset.assets', subfolder='dist', filename='dataset.css') }}">
 {% endblock %}
 
 {% block breadcrumb %}
@@ -348,14 +348,16 @@
 </div>
 
 {#- What the form's scripts need from the page: whether it edits a dataset,
-    where it sends it, and the authors it already has (assets/js/config.js):
+    where it sends it, the authors it already has (assets/js/config.js):
     those of an anonymous dataset are its private authorship, which only its
-    owner sees, here, and the form sends back (DS-3). -#}
+    owner sees, here, and the form sends back (DS-3); and the CSRF token its
+    requests carry (assets/js/csrf.js). -#}
 <script type="application/json" id="dataset-form-config">{{ {
     'isEdit': is_edit | default(false, true),
     'submitUrl': url_for('dataset.edit_metadata', dataset_id=dataset.id) if is_edit and dataset else url_for('dataset.create_dataset'),
     'listUrl': url_for('dataset.list_dataset'),
     'authors': form_authors if form_authors is defined else [],
+    'csrfToken': csrf_token(),
 } | tojson }}</script>
 
 {% if is_edit and dataset and dataset.ds_meta_data.dataset_anonymous and not dataset.is_synchronized() and endpoint_exists('dataset.name_authors') %}
@@ -403,26 +405,6 @@
 
 {% block scripts %}
 
-<script nonce="{{ csp_nonce() }}">
-    // SPLENT turns CSRF on for every POST: same-origin fetches from this page
-    // carry the token header.
-    window.CSRF_TOKEN = {{ csrf_token() | tojson }};
-    (function () {
-        var nativeFetch = window.fetch;
-        window.fetch = function (input, init) {
-            init = init || {};
-            var url = typeof input === 'string' ? input : input.url;
-            var method = (init.method || 'GET').toUpperCase();
-            var sameOrigin = new URL(url, window.location.href).origin === window.location.origin;
-            if (sameOrigin && method !== 'GET' && method !== 'HEAD') {
-                var headers = new Headers(init.headers || {});
-                if (!headers.has('X-CSRFToken')) headers.set('X-CSRFToken', window.CSRF_TOKEN);
-                init.headers = headers;
-            }
-            return nativeFetch.call(this, input, init);
-        };
-    })();
-</script>
 {# The upload contract first, so a provider finds the registry when its
    script runs. #}
 <script src="{{ url_for('dataset.assets', subfolder='js', filename='upload_contract.js') }}" nonce="{{ csp_nonce() }}"></script>
@@ -430,6 +412,9 @@
    through the dataset.form.scripts slot: hubfile's, which drives the upload
    zone and registers its provider, say. #}
 {{ render_template_hooks("dataset.form.scripts") }}
+{# assets/js/scripts.js, built into the bundle by the SPLENT toolchain: the
+   steps, the authors, the tags, the description's preview and the token
+   header of the page's requests. #}
 <script src="{{ url_for('dataset.assets', subfolder='dist', filename='dataset.bundle.js') }}" nonce="{{ csp_nonce() }}"></script>
 
 

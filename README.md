@@ -82,12 +82,11 @@ They are drawn with Bootstrap 5.2 classes, the feather icons of
 `dataset/_icons.html` and `assets/css/dataset.css`, and need no script of
 the shell but Bootstrap's: the form's steps are the feature's own
 (`assets/js/stepper_widget.js`), and My datasets is a plain table that
-answers in Bootstrap toasts. The libraries the form's bundle takes ship in
-`assets/vendor/npm`, each with its licence, which the wheel carries too:
-Mustache, SortableJS and Tagify (MIT). The description is a textarea of
-Markdown with a preview the server renders (below), so no editor ships:
-TinyMCE (GPL) went in 0.13.0, its vendored copy and the route that served
-its runtime under `/dataset/dist/` with it.
+answers in Bootstrap toasts. Their scripts are the feature's bundles
+([Frontend](#frontend)). The description is a textarea of Markdown with a
+preview the server renders (below), so no editor ships: TinyMCE (GPL) went
+in 0.13.0, its vendored copy and the route that served its runtime under
+`/dataset/dist/` with it.
 
 What the pages say of publishing and of the files comes from what the
 product installs, never from a product's copy of a template:
@@ -914,6 +913,48 @@ which holds while the session cookie is SameSite=Lax: a browser then
 sends it with no POST from another site. The CORS that lets the IDE post
 from its own site belongs to the UVL layer, the uvl feature (featuremodel
 from dataset 0.1.2 to 0.5).
+
+## Frontend
+
+The pages' scripts are ES modules in `assets/js`, which the SPLENT
+toolchain builds from `frontend/package.json` into three bundles, classic
+scripts in `assets/dist`:
+
+| Entry | Source | Loaded by | Ships |
+|-------|--------|-----------|-------|
+| `dataset` | `assets/js/scripts.js` | the upload and edit form, after the scripts of `dataset.form.scripts`, with `dataset.css` | Mustache 4.2.0, SortableJS 1.15.6 and Tagify 4.38.0 (MIT), and Tagify's stylesheet |
+| `landing` | `assets/js/landing.js` | the dataset page | nothing of others |
+| `my_datasets` | `assets/js/my_datasets.js` | My datasets | nothing of others |
+
+The three libraries are npm dependencies, locked in
+`frontend/package-lock.json`; nothing of them is vendored or served from a
+CDN, and they are byte for byte the copies `assets/vendor/npm` held. The
+form's bundle draws an author's card from the page's `x-tmpl-mustache`
+template with Mustache, reorders the cards with SortableJS, and types the
+tags with Tagify, whose stylesheet it puts in `dist/dataset.css`.
+
+Bootstrap is the shell's: `Modal`, `Tooltip` and `Toast` are imported from
+`bootstrap`, a `peerDependency` (`^5.2.0`) that becomes `window.bootstrap`
+in the bundles, so nothing of it ships, and the templates use the shell's
+CSS, declared in `splent.shell` (`bootstrap-css`); `product:validate`
+checks that the product's shell provides both. The templates run no inline
+script. What a script needs from the page comes as JSON beside it: the
+form's settings in `#dataset-form-config`, the CSRF token its requests
+carry among them (`assets/js/csrf.js` adds it to every same-origin request
+that changes something), and My datasets' words, in the page's language,
+and token in `#dataset-list-config`.
+
+Two scripts are plain, served as they are: `assets/js/layout.js`, which the
+`layout.scripts` hook adds to every page and which needs no script of the
+shell, and `assets/js/upload_contract.js`, the registry of the upload
+providers, loaded on the form before the features that register in it.
+
+```bash
+splent feature:compile dataset            # build them once, in development mode
+splent feature:compile dataset --watch    # again on every change
+splent feature:compile dataset --verify   # the files match assets/meta/manifest.json
+splent feature:npm dataset outdated       # a newer Mustache, SortableJS or Tagify?
+```
 
 ## Develop
 

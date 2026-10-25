@@ -877,7 +877,8 @@ def test_my_datasets_needs_no_jquery_datatables_or_toastr(
     assert "DataTable" not in body
     assert "toastr" not in body
     assert 'id="datasetToasts"' in body
-    assert "bootstrap.Toast" in body
+    # Bootstrap's toasts, from the page's bundle (assets/js/my_datasets.js).
+    assert "/dataset/dist/my_datasets.bundle.js" in body
     assert body.count('class="table table-hover align-middle mb-0 dataset-table"') == 2
 
 

@@ -117,6 +117,10 @@ def test_the_upload_form_tells_its_scripts_where_to_send(
 ):
     settings = _settings(_page(test_client, make_user, login))
 
+    # The token the form's requests carry (assets/js/csrf.js), which the
+    # test app, without CSRF, leaves empty.
+    assert "csrfToken" in settings
+    settings.pop("csrfToken")
     assert settings == {
         "isEdit": False,
         "submitUrl": "/datasets/upload",
@@ -212,13 +216,15 @@ def test_the_form_draws_feather_icons_of_its_own(
 
 
 def test_tagify_comes_with_the_feature(test_client, make_user, login, storage):
+    # Its stylesheet is in the stylesheet of the form's bundle (SD-01).
     body = _page(test_client, make_user, login)
     href = re.search(
-        r'<link rel="stylesheet" href="([^"]*tagify\.css[^"]*)">', body
+        r'<link rel="stylesheet" href="([^"]*/dataset/dist/dataset\.css[^"]*)">', body
     ).group(1)
 
-    assert "/vendor/" in href
-    assert test_client.get(href).status_code == 200
+    response = test_client.get(href)
+    assert response.status_code == 200
+    assert ".tagify__tag" in response.data.decode()
 
 
 def test_the_upload_contract_loads_before_the_scripts_that_use_it(

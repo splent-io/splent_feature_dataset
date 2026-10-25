@@ -1,0 +1,28 @@
+{
+  "name": "@splent-io/splent_feature_dataset",
+  "private": true,
+  "license": "LGPL-3.0-or-later",
+  "engines": {
+    "node": "^24.22.1",
+    "npm": "^11.19.1"
+  },
+  "dependencies": {
+    "@yaireo/tagify": "4.38.0",
+    "mustache": "4.2.0",
+    "sortablejs": "1.15.6"
+  },
+  "peerDependencies": {
+    "bootstrap": "^5.2.0"
+  },
+  "splent": {
+    "schema": 1,
+    "entries": {
+      "dataset": "./js/scripts.js",
+      "landing": "./js/landing.js",
+      "my_datasets": "./js/my_datasets.js"
+    },
+    "shell": {
+      "bootstrap-css": "^5.2.0"
+    }
+  }
+}

@@ -1,6 +1,6 @@
 // The settings of the upload and edit form, which the page writes as JSON
 // in #dataset-form-config: whether it edits a dataset, where it sends it,
-// and the authors it already has.
+// the authors it already has, and the CSRF token its requests carry.
 let config = null;
 
 export function formConfig() {

@@ -1,3 +1,4 @@
+import { initializeCsrfHeader } from './csrf.js';
 import { initializeStepper } from './stepper.js';
 import { initializeAuthors } from './authors.js';
 import { initializeDescriptionEditor } from './editor.js';
@@ -5,6 +6,9 @@ import { initializeTagify } from './tagify.js';
 import { initializeSummary } from './summary.js';
 import { initializeSubmit } from './submit.js';
 import { initializeEditFiles } from './edit_files.js';
+
+// Now, before the steps send anything.
+initializeCsrfHeader();
 
 document.addEventListener('DOMContentLoaded', function () {
     initializeStepper();
