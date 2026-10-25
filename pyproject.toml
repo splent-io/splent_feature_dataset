@@ -11,14 +11,8 @@ license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
-    # The rich_text and safe_url filters the pages draw a stored description
-    # and a publication DOI with, and sanitize_html and is_safe_url, which
-    # clean and check them when they are saved, came in 1.20.0; the task
-    # executor a publication runs on (TASKS_MODE), in 1.21.0.
     "splent_framework>=1.21.0",
     "qrcode==7.4.2",
-    # The description (D21, DS-1): Markdown rendered by markdown-it, and
-    # every description cleaned by nh3, which the framework installs too.
     "markdown-it-py[linkify]>=3.0",
     "nh3>=0.3",
 ]
@@ -34,22 +28,9 @@ exclude = ["*.tests", "*.tests.*"]
 [tool.splent]
 cli_version = "1.25.1"
 
-# The features the tests need that no scan reads: the suite ported with
-# uvlhub loads uvl and hubfile by a name built at run time
-# (tests/integration/uvlhub/_compat.py), and the home section is drawn on
-# public's home page. The neutral app installs them too, so API v1's upload
-# is tested there as uvlhub's, a UVL model, and the upload of a hub without
-# the UVL layer by tests/functional/test_api_any_file.py.
 [tool.splent.test]
 features = ["hubfile>=0.10.0", "uvl", "public"]
 
-# ── Feature Contract (auto-generated) ────────────────────────────────────────
-# Run `splent feature:contract --write` to refresh it from the source.
-# A refresh keeps description, category, tags, env,
-# requires.features_manual (dependencies invisible to static analysis),
-# requires.features_optional (what the scan infers is added to it)
-# and provides.routes_manual (routes built from configuration at
-# registration time, which have no literal path to find in source).
 [tool.splent.contract]
 description = "Datasets: metadata, authors, versions, DOI landing pages (with FAIR metadata), BibTeX, QR and downloads. Their files come from hubfile, stacked on top"
 archetype = "full"
@@ -93,20 +74,6 @@ csp      = {}
 bundled  = { "@yaireo/tagify" = "4.38.0 MIT", "mustache" = "4.2.0 MIT", "sortablejs" = "1.15.6 MIT", "webpack" = "5.112.2 MIT" }
 manifest_sha256 = "0a19772f5976f1e2ff8a113338ecbb33f678f8b940ff12b74325aeda9d31e442"
 
-# ── Configuration ─────────────────────────────────────────────────────────────
-# What this feature reads from the environment, and what it falls back to.
-# One line per variable, the value being the default.
-#
-# This is where a default belongs, whether or not the feature ships a
-# container: docker/.env.example only exists for features that bring a
-# service, and a setting is not infrastructure. A product overrides any of
-# these in its own [tool.splent.config]; it never copies the ones it agrees
-# with. `splent product:env --merge` and `splent product:build` both read
-# this, so dev and deploy see the same values.
-#
-# Types map to what an env file can hold: true becomes "true", a list
-# becomes a comma separated string. Keys ending in _HOST_PORT get the
-# product's port offset, so two products can run at once.
 [tool.splent.config]
 # Who publishes the datasets: the publisher, provider and data catalog their
 # FAIR metadata names (schema.org, Dublin Core, DataCite, Turtle), and the
@@ -170,25 +137,6 @@ DATASET_DESCRIPTION_ALLOWED_TAGS = ["p", "br", "hr", "h4", "h5", "h6", "blockquo
 # Empty asks nothing, for a deployment that cannot reach it.
 DATASET_ORCID_CHECK_URL = "https://pub.orcid.org/v3.0"
 
-# ── Parameters ────────────────────────────────────────────────────────────
-# The type and limits of each key above, which product:validate checks a
-# product's value against and the framework (1.22.0 and later) resolves at
-# boot: default < product < environment, a value of the wrong type stopping
-# the start instead of falling back to the default. derivation: the product
-# decides it, and an environment that changes it is drift. The import by
-# URL and its DATASET_IMPORT_ALLOWED_HOSTS and DATASET_IMPORT_MAX_BYTES went
-# to the uvl feature (UVL_IMPORT_*).
-#
-# DATASET_HOME_ORDER has uvl = true: the SPL's model holds a node per order
-# (home_newest, home_most_items, home_most_rated), and the product's value
-# selects one, so the model can ask home_most_rated => rating. So does
-# DATASET_PUBLISH_POLICY (publish_open, publish_verified, publish_curated),
-# for publish_curated => curation.
-#
-# deploy: DATASET_PUBLISH_WAIT and DATASET_PUBLISH_MAX_IN_FLIGHT depend on
-# the deployment (its worker and proxy timeouts, its executor), so each one
-# sets them in its .env, and so does the pause of a cutover
-# (DATASET_PUBLISH_PAUSED and its Retry-After).
 [tool.splent.config_schema]
 DATASET_PUBLISHER_NAME = { type = "str", bind = "derivation", help = "Who publishes the datasets, in their metadata, mails and messages. Empty uses SITE_NAME." }
 DATASET_CATALOG_URL = { type = "url", bind = "derivation", help = "Address of the catalog the metadata names. Empty uses the site's own." }
