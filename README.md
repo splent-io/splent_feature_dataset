@@ -268,6 +268,18 @@ def init_feature(app):
 | `health()`, `health_url()` | Whether it answers now, and where a page asks it: `/datasets/providers/<name>/health` by default, which calls `health()` and answers `{"success", "messages"}` |
 | `syncs_metadata` | Whether its records keep a copy of the metadata elsewhere, which a change made on the hub has to reach. By default a provider that mints DOIs does (zenodo) and one of the hub's own identifiers does not (local_publication); a provider that is neither sets it |
 
+`register_deposition_provider` registers the class in the service locator
+under its class name, so a refinement can still replace it with
+`refine_service`, and lists it under its `name`, which a dataset records. It
+raises `TypeError` for a class that does not subclass the interface, leaves
+an abstract method unimplemented or names no valid `name`, and
+`RuntimeError` for a second class under a name already taken; the same
+class registered again, as an app built again does, is accepted. A
+provider imports dataset, so its contract requires it
+(`requires.features = ["dataset>=0.7.0"]`) and the line's model says so
+(`zenodo => dataset`), which also makes it load after dataset. dataset
+never imports a provider.
+
 What a provider is handed is neutral: a `Deposit`, built by
 `fair_metadata.deposit_for` from the same fields and rules as the DataCite
 record the landing serves (PB-6), and a `DepositPackage`, the ZIP written
@@ -877,6 +889,19 @@ from dataset 0.1.2 to 0.5).
 splent feature:test splent_feature_dataset
 splent feature:contract splent_feature_dataset
 ```
+
+The tests register a provider of their own, `tests/providers.py`'s
+`FakeProvider`, whose records live in memory, which tells what it was asked
+and fails where a test says (`provider.fail["publish"] = ...`); the
+`provider` fixture registers it as "fake", the default, with DOIs of the
+test prefix 10.5072, and puts the app's providers back afterwards. Its
+`FakeReviewer` trusts and lets review the accounts a test names. So the
+tests run the same with any provider installed, or none. An autouse fixture
+also runs every test on an open hub that is not paused, whatever the
+product says (uvlhub is curated), and keeps each test's files under its own
+temporary directory. A provider's own tests cannot import these: the
+`tests` package is left out of a feature's wheel, so the neutral app of a
+release gate does not have it, and each provider brings its own fakes.
 
 ## Release
 
