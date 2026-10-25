@@ -681,5 +681,10 @@ def my_profile():
     )
 
 
-# The pages that change things, and the REST API, live in their own modules.
-from splent_io.splent_feature_dataset import routes_api, routes_edit  # noqa: E402,F401
+# The pages that change things live in their own module. API v1 is
+# dataset_api's; this feature serves it itself only in a product without
+# dataset_api, for one minor (serve_api_v1, routes_api.py).
+from splent_io.splent_feature_dataset import routes_edit  # noqa: E402,F401
+from splent_io.splent_feature_dataset import serve_api_v1  # noqa: E402
+
+dataset_bp.record(serve_api_v1)

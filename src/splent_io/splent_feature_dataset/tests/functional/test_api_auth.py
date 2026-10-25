@@ -1,5 +1,7 @@
-"""How the REST API meets apikeys: the scopes this feature registers, and the
-upload reading a token from every header apikeys accepts, not only one."""
+"""How the REST API meets apikeys: the scopes this feature registers while it
+serves API v1 itself, and the upload reading a token from every header
+apikeys accepts, not only one. The calls hold whoever serves v1, this feature
+or dataset_api."""
 
 import subprocess
 import sys
@@ -21,6 +23,15 @@ UPLOAD_URL = "/api/v1/datasets/upload"
 
 
 @pytest.fixture
+def scopes_of_dataset(test_client):
+    """The scopes this feature registers while it serves API v1 itself. In a
+    product with dataset_api they are its aliases, which its own tests
+    cover."""
+    if "dataset.api_upload_dataset" not in test_client.application.view_functions:
+        pytest.skip("dataset_api serves API v1 and registers its scopes")
+
+
+@pytest.fixture
 def offer_every_scope(test_client, monkeypatch):
     """Whatever the product narrows its offer to, these tests see it all."""
     monkeypatch.setitem(test_client.application.config, "APIKEYS_SCOPES", [])
@@ -39,14 +50,16 @@ def _token(test_client, make_user, scopes):
 # ── the scopes ───────────────────────────────────────────────────────────────
 
 
-def test_the_api_scopes_are_registered_with_what_they_allow(test_client):
+def test_the_api_scopes_are_registered_with_what_they_allow(
+    test_client, scopes_of_dataset
+):
     assert {"read_dataset", "write_dataset"} <= set(registered_scopes())
     assert str(scope_label("read_dataset")) == "Read datasets and their files"
     assert str(scope_label("write_dataset")) == "Upload, publish and version datasets"
 
 
 def test_a_token_can_be_granted_the_api_scopes(
-    test_client, make_user, offer_every_scope
+    test_client, make_user, offer_every_scope, scopes_of_dataset
 ):
     with test_client.application.app_context():
         assert {"read_dataset", "write_dataset"} <= set(offered_scopes())
@@ -55,7 +68,7 @@ def test_a_token_can_be_granted_the_api_scopes(
 
 
 def test_the_write_scope_is_offered_but_never_a_default(
-    test_client, monkeypatch, offer_every_scope
+    test_client, monkeypatch, offer_every_scope, scopes_of_dataset
 ):
     monkeypatch.setitem(test_client.application.config, "APIKEYS_DEFAULT_SCOPES", [])
 
@@ -66,7 +79,7 @@ def test_the_write_scope_is_offered_but_never_a_default(
 
 
 def test_a_token_asked_without_scopes_cannot_write(
-    test_client, monkeypatch, make_user, offer_every_scope
+    test_client, monkeypatch, make_user, offer_every_scope, scopes_of_dataset
 ):
     from splent_io.splent_feature_apikeys.services import ApiTokenService
 

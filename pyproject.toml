@@ -58,8 +58,8 @@ purge = { usage = "DATASET_ID [OPTIONS]", help = "Take away the files of a withd
 withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published dataset: its DOI answers with a tombstone." }
 
 [tool.splent.contract.requires]
-features = ["apikeys", "auth>=1.23.0"]
-features_optional = ["curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
+features = ["auth>=1.23.0"]
+features_optional = ["apikeys", "curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
 env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["dataset-published", "user-deleting"]
 

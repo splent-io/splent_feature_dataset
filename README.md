@@ -233,7 +233,26 @@ dataset to review when there is a reviewer, and refuses with a 423
 otherwise; and what a reviewer approves meanwhile waits, approved, until
 the reconciliation starts it once publication opens.
 
-### API v1 (PB-2)
+### API v1 (PB-2), now dataset_api's (H7)
+
+Since 0.11.0 API v1 (`/api/v1/datasets*`, `/api/v1/me/datasets`,
+`/api/v1/files*`) is
+[splent_feature_dataset_api](https://git.splent.io/splent-io/splent_feature_dataset_api)'s:
+the same addresses, methods and answers, with the scopes `datasets:read`,
+`datasets:write`, `datasets:publish`, `datasets:transfer` and
+`datasets:delete` (`read_dataset` and `write_dataset` stand for them),
+public reads of what is published, and tokens limited to some datasets.
+This feature no longer requires apikeys.
+
+For one minor this feature still serves v1 itself, deprecated, in a product
+that has apikeys and not dataset_api (`serves_api_v1`), with the endpoints
+`dataset.api_*` it always had and the scopes `read_dataset` and
+`write_dataset`, and says so in the log at start. In a product with
+dataset_api it serves none of them, so no rule is answered twice; in one
+without apikeys there is no API. The routes go in 0.12.0: a product that
+uses the API adds dataset_api.
+
+What follows is what v1 answers, whoever serves it.
 
 `POST /api/v1/datasets/<id>/publish` and `/new-version` keep v1's contract
 with the clients that call them, the marketplace's `uvlhub.py` first (D5,
@@ -544,7 +563,8 @@ part does (DL-8), and the models read no request and call no service:
 | `publishing.py`, `publication.py`, `policy.py` | `PublishDataset`, the one orchestrator; the providers' interface; who publishes |
 | `transfers.py` | `TransferService`: the offers of a lineage to another account |
 | `downloads.py` | The formats of the menus, and the ZIPs, from hubfile's storage |
-| `citation.py`, `api_export.py` | The BibTeX and the citation of a tombstone (citation's, H9), and what API v1 answers (dataset_api's, H7) |
+| `citation.py`, `api_export.py` | The BibTeX and the citation of a tombstone (citation's, H9), and what API v1 answers while this feature serves it (dataset_api's schemas since 0.11.0, H7) |
+| `routes_api.py` | API v1 as this feature served it, deprecated: only in a product with apikeys and without dataset_api, gone in 0.12.0 |
 | `urls.py`, `sizes.py` | A dataset's addresses, in a request or out of one, and sizes as a person reads them |
 | `services.py` | `DataSetService`: the listings and lookups, and, by their old names, what curation and local_publication ask of it |
 

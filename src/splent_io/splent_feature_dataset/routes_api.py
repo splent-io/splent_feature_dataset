@@ -1,4 +1,17 @@
-"""The REST API (v1) for datasets and their files.
+"""The REST API (v1) for datasets and their files, as this feature served
+it up to 0.10.0. DEPRECATED since 0.11.0, gone in 0.12.0.
+
+API v1 is splent_feature_dataset_api's since dataset 0.11.0 (H7): the same
+addresses, methods and answers, with finer scopes (datasets:read,
+datasets:publish...), public reads of what is published and tokens limited
+to some datasets. These routes answer only in a product that has apikeys
+and not dataset_api (serves_api_v1 in __init__.py), so a product that pins
+this feature alone keeps its API for one minor. They are added to
+dataset_bp as each app registers it (register, at the bottom), never in a
+product with dataset_api, which would serve every rule twice.
+
+apikeys is imported by name, here only: a product without it has no API v1,
+and this feature does not need apikeys to start.
 
 Authenticated with an apikeys token carrying the read_dataset or
 write_dataset scope, which this feature registers (see __init__.py). The
@@ -27,6 +40,7 @@ is published once a curator approves it, and whose status_url says when;
 to. A hub whose policy is open answers as it always did (CO-1).
 """
 
+import importlib
 import logging
 import os
 import shutil
@@ -38,17 +52,11 @@ from splent_framework.db import db
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
-from splent_io.splent_feature_apikeys.decorators import (
-    bearer_token,
-    require_token,
-    resolve_token,
-)
 from splent_io.splent_feature_auth.models import User
-from splent_io.splent_feature_dataset import api_export, credits, dataset_bp
+from splent_io.splent_feature_dataset import api_export, creation, credits
 from splent_io.splent_feature_dataset import sign_in_links
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.authors import authors_from_request
-from splent_io.splent_feature_dataset.creation import import_draft
 from splent_io.splent_feature_dataset.errors import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
@@ -73,6 +81,16 @@ from splent_io.splent_feature_dataset.stacked import optional, required
 from splent_io.splent_feature_dataset.uvl import is_uvl
 
 logger = logging.getLogger(__name__)
+
+# apikeys' token checks. This module is imported only when the product has
+# apikeys (serves_api_v1), so the failure below never happens there.
+try:
+    _tokens = importlib.import_module("splent_io.splent_feature_apikeys.decorators")
+except ImportError:  # pragma: no cover - see above
+    _tokens = None
+bearer_token = getattr(_tokens, "bearer_token", None)
+require_token = getattr(_tokens, "require_token", None)
+resolve_token = getattr(_tokens, "resolve_token", None)
 
 dataset_service = service_proxy("DataSetService")
 commands = service_proxy("DatasetCommands")
@@ -291,7 +309,6 @@ def _publication_under_way(dataset: DataSet, asynchronous: bool, before: bool):
     )
 
 
-@dataset_bp.route("/api/v1/datasets/upload", methods=["POST"])
 def api_upload_dataset():
     """
     Create a draft dataset from a UVL model
@@ -442,7 +459,7 @@ def _upload(authenticated_user, api_key_user):
         return jsonify({"error": str(exc)}), 400
 
     try:
-        dataset = import_draft(
+        dataset = creation.import_draft(
             authenticated_user,
             title,
             uvl_content,
@@ -482,7 +499,6 @@ def _upload(authenticated_user, api_key_user):
     )
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/publish", methods=["POST"])
 @require_token("write_dataset")
 def api_publish_dataset(dataset_id):
     """
@@ -705,7 +721,6 @@ def _publish(dataset: DataSet, resumed: bool):
     return _publication_refused(PublicationFailed(outcome.error))
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/new-version", methods=["POST"])
 @require_token("write_dataset")
 def api_new_dataset_version(dataset_id):
     """
@@ -945,7 +960,6 @@ def _transfer_payload(transfer, extra: dict | None = None) -> dict:
     return body
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/transfer", methods=["POST"])
 @require_token("write_dataset")
 def api_transfer_dataset_ownership(dataset_id):
     """
@@ -1068,7 +1082,6 @@ def api_transfer_dataset_ownership(dataset_id):
     )
 
 
-@dataset_bp.route("/api/v1/datasets/transfers", methods=["GET"])
 @require_token("read_dataset")
 def api_list_dataset_transfers():
     """
@@ -1145,9 +1158,6 @@ def _load_transfer_or_error(transfer_id):
     return transfer, None
 
 
-@dataset_bp.route(
-    "/api/v1/datasets/transfers/<int:transfer_id>/accept", methods=["POST"]
-)
 @require_token("write_dataset")
 def api_accept_dataset_transfer(transfer_id):
     """
@@ -1234,9 +1244,6 @@ def api_accept_dataset_transfer(transfer_id):
     )
 
 
-@dataset_bp.route(
-    "/api/v1/datasets/transfers/<int:transfer_id>/decline", methods=["POST"]
-)
 @require_token("write_dataset")
 def api_decline_dataset_transfer(transfer_id):
     """
@@ -1285,9 +1292,6 @@ def api_decline_dataset_transfer(transfer_id):
     return jsonify(_transfer_payload(transfer, {"message": "Transfer declined."})), 200
 
 
-@dataset_bp.route(
-    "/api/v1/datasets/transfers/<int:transfer_id>/cancel", methods=["POST"]
-)
 @require_token("write_dataset")
 def api_cancel_dataset_transfer(transfer_id):
     """
@@ -1336,7 +1340,6 @@ def api_cancel_dataset_transfer(transfer_id):
     return jsonify(_transfer_payload(transfer, {"message": "Transfer cancelled."})), 200
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>", methods=["DELETE"])
 @require_token("write_dataset")
 def api_delete_dataset(dataset_id):
     """
@@ -1394,7 +1397,6 @@ def api_delete_dataset(dataset_id):
         return jsonify({"error": str(exc)}), 500
 
 
-@dataset_bp.route("/api/v1/datasets/doi/<path:doi>", methods=["GET"])
 @require_token("read_dataset")
 def api_dataset_by_doi(doi):
     """
@@ -1494,7 +1496,6 @@ def api_dataset_by_doi(doi):
     )
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/versions", methods=["GET"])
 @require_token("read_dataset")
 def api_dataset_versions(dataset_id):
     """
@@ -1578,7 +1579,6 @@ def api_dataset_versions(dataset_id):
     return jsonify(payload)
 
 
-@dataset_bp.route("/api/v1/datasets/concept-doi/<path:concept_doi>", methods=["GET"])
 @require_token("read_dataset")
 def api_dataset_lineage_by_concept_doi(concept_doi):
     """
@@ -1648,7 +1648,6 @@ def api_dataset_lineage_by_concept_doi(concept_doi):
     return jsonify(payload)
 
 
-@dataset_bp.route("/api/v1/datasets", methods=["GET"])
 @require_token("read_dataset")
 def api_list_datasets():
     """
@@ -1689,7 +1688,6 @@ def api_list_datasets():
     )
 
 
-@dataset_bp.route("/api/v1/me/datasets", methods=["GET"])
 @require_token("read_dataset")
 def api_my_datasets():
     """
@@ -1735,7 +1733,6 @@ def api_my_datasets():
     )
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>", methods=["GET"])
 @require_token("read_dataset")
 def api_dataset_detail(dataset_id):
     """
@@ -1782,7 +1779,6 @@ def api_dataset_detail(dataset_id):
     return jsonify(dataset.to_dict())
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/summary", methods=["GET"])
 @require_token("read_dataset")
 def api_dataset_summary(dataset_id):
     """
@@ -1858,7 +1854,6 @@ def api_dataset_summary(dataset_id):
     )
 
 
-@dataset_bp.route("/api/v1/datasets/<int:dataset_id>/files", methods=["GET"])
 @require_token("read_dataset")
 def api_list_files(dataset_id):
     """
@@ -1943,7 +1938,6 @@ def api_list_files(dataset_id):
     )
 
 
-@dataset_bp.route("/api/v1/files/<int:file_id>", methods=["GET"])
 @require_token("read_dataset")
 def api_file_detail(file_id):
     """
@@ -1993,7 +1987,6 @@ def api_file_detail(file_id):
     return jsonify(file.to_dict())
 
 
-@dataset_bp.route("/api/v1/files/<int:file_id>/raw", methods=["GET"])
 @require_token("read_dataset")
 def api_file_raw(file_id):
     """
@@ -2037,7 +2030,6 @@ def api_file_raw(file_id):
         return jsonify({"error": str(e)}), 500
 
 
-@dataset_bp.route("/api/v1/files/<int:file_id>/metadata", methods=["GET"])
 @require_token("read_dataset")
 def api_file_metadata(file_id):
     """
@@ -2123,3 +2115,60 @@ def api_file_metadata(file_id):
             "authors": [a.to_dict() for a in meta.authors],
         }
     )
+
+
+#: The rules of API v1, as dataset_bp served them up to 0.10.0: their
+#: endpoints stay dataset.<view>.
+ROUTES = (
+    ("/api/v1/datasets/upload", api_upload_dataset, ["POST"]),
+    ("/api/v1/datasets/<int:dataset_id>/publish", api_publish_dataset, ["POST"]),
+    (
+        "/api/v1/datasets/<int:dataset_id>/new-version",
+        api_new_dataset_version,
+        ["POST"],
+    ),
+    (
+        "/api/v1/datasets/<int:dataset_id>/transfer",
+        api_transfer_dataset_ownership,
+        ["POST"],
+    ),
+    ("/api/v1/datasets/transfers", api_list_dataset_transfers, ["GET"]),
+    (
+        "/api/v1/datasets/transfers/<int:transfer_id>/accept",
+        api_accept_dataset_transfer,
+        ["POST"],
+    ),
+    (
+        "/api/v1/datasets/transfers/<int:transfer_id>/decline",
+        api_decline_dataset_transfer,
+        ["POST"],
+    ),
+    (
+        "/api/v1/datasets/transfers/<int:transfer_id>/cancel",
+        api_cancel_dataset_transfer,
+        ["POST"],
+    ),
+    ("/api/v1/datasets/<int:dataset_id>", api_delete_dataset, ["DELETE"]),
+    ("/api/v1/datasets/doi/<path:doi>", api_dataset_by_doi, ["GET"]),
+    ("/api/v1/datasets/<int:dataset_id>/versions", api_dataset_versions, ["GET"]),
+    (
+        "/api/v1/datasets/concept-doi/<path:concept_doi>",
+        api_dataset_lineage_by_concept_doi,
+        ["GET"],
+    ),
+    ("/api/v1/datasets", api_list_datasets, ["GET"]),
+    ("/api/v1/me/datasets", api_my_datasets, ["GET"]),
+    ("/api/v1/datasets/<int:dataset_id>", api_dataset_detail, ["GET"]),
+    ("/api/v1/datasets/<int:dataset_id>/summary", api_dataset_summary, ["GET"]),
+    ("/api/v1/datasets/<int:dataset_id>/files", api_list_files, ["GET"]),
+    ("/api/v1/files/<int:file_id>", api_file_detail, ["GET"]),
+    ("/api/v1/files/<int:file_id>/raw", api_file_raw, ["GET"]),
+    ("/api/v1/files/<int:file_id>/metadata", api_file_metadata, ["GET"]),
+)
+
+
+def register(state) -> None:
+    """Add ROUTES to dataset_bp as an app registers it (``state`` is
+    Flask's BlueprintSetupState): __init__.serve_api_v1."""
+    for rule, view, methods in ROUTES:
+        state.add_url_rule(rule, view_func=view, methods=methods)

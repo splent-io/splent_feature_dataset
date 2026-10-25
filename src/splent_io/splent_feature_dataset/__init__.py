@@ -1,3 +1,5 @@
+import importlib
+import importlib.util
 import logging
 
 from flask import current_app, url_for
@@ -8,6 +10,7 @@ from splent_framework.nav.menu_registry import (
     register_menu_item,
     register_menu_section,
 )
+from splent_framework.refinement.registry import get_registry
 from splent_framework.services.file_access import register_file_access_resolver
 from splent_framework.services.service_locator import register_service
 
@@ -53,10 +56,61 @@ logger = logging.getLogger(__name__)
 dataset_bp = create_blueprint(__name__)
 
 
+#: The feature that serves API v1 since it left this one (H7), and the one
+#: whose tokens API v1 takes.
+DATASET_API = "splent_feature_dataset_api"
+APIKEYS = "splent_feature_apikeys"
+
+
+def serves_api_v1() -> bool:
+    """Whether this feature answers API v1 (/api/v1/datasets*, /api/v1/me/
+    datasets, /api/v1/files*) itself, as it did up to 0.10.0.
+
+    Since 0.11.0 the API is dataset_api's. A product that pins this feature
+    without it keeps the routes here for one minor, deprecated
+    (routes_api.py), and they go in 0.12.0: install dataset_api. A product
+    with dataset_api gets them from it alone, so no rule is served twice. A
+    product without apikeys has no API at all: v1 takes a token, and this
+    feature no longer needs apikeys to start.
+
+    Asked of the features the product loads (the framework's registry of
+    them), or, outside a product, of what can be imported.
+    """
+    features = get_registry().features
+    if features:
+        return APIKEYS in features and DATASET_API not in features
+    return _importable(APIKEYS) and not _importable(DATASET_API)
+
+
+def _importable(feature: str) -> bool:
+    try:
+        return importlib.util.find_spec(f"splent_io.{feature}") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def serve_api_v1(state) -> None:
+    """dataset_bp's routes of API v1, when this feature serves it
+    (serves_api_v1). Recorded on the blueprint, so it runs as each app
+    registers it, with that app's features."""
+    if not serves_api_v1():
+        return
+    from splent_io.splent_feature_dataset import routes_api
+
+    logger.warning(
+        "dataset serves API v1 itself, deprecated since dataset 0.11.0 and "
+        "gone in 0.12.0: install splent_feature_dataset_api, which serves it "
+        "at the same addresses"
+    )
+    routes_api.register(state)
+
+
 def init_feature(app):
     # A curated hub without a reviewer would publish nothing (PB-8).
     check_at_boot(app)
-    _register_api_scopes()
+    if serves_api_v1():
+        _register_api_scopes()
+        _exempt_api_from_csrf(app)
     register_menus()
     # The looks of the home section, the DOI pill and the QR dialog, for the
     # public shell. The app shell gets the same file through layout.head.css
@@ -64,7 +118,6 @@ def init_feature(app):
     register_asset(
         "css", "dataset.assets", order=100, subfolder="css", filename="dataset.css"
     )
-    _exempt_api_from_csrf(app)
     register_service(app, "DataSetService", DataSetService)
     # What changes a dataset, its versions and its transfers (DL-8), by
     # name, so a product refines them as it does any service.
@@ -126,17 +179,22 @@ def register_menus():
 
 def _register_api_scopes():
     """The scopes the REST API checks (routes_api.py), declared by the feature
-    that checks them so a token can be granted them. A product narrows what
-    it offers with apikeys' APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES.
+    that checks them so a token can be granted them, while it is this one
+    (serves_api_v1): dataset_api registers them otherwise, as the aliases of
+    its datasets:* scopes. A product narrows what it offers with apikeys'
+    APIKEYS_SCOPES and APIKEYS_DEFAULT_SCOPES.
 
     write_dataset lets a token publish under its owner's name, so it is
     offered but never granted to a caller that does not ask for it.
 
     The registry and its ``default`` argument came in the same apikeys
-    release, so a registry that is there takes the argument.
+    release, so a registry that is there takes the argument. apikeys is
+    imported by name: a product without it has no API to register for.
     """
     try:
-        from splent_io.splent_feature_apikeys.scopes import register_api_scope
+        register_api_scope = importlib.import_module(
+            "splent_io.splent_feature_apikeys.scopes"
+        ).register_api_scope
     except (ImportError, AttributeError):
         # An apikeys release older than its scope registry, which other
         # products still pin. The product starts all the same, its tokens

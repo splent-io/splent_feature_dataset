@@ -1,4 +1,5 @@
 import io
+from contextlib import contextmanager
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -250,7 +251,7 @@ def test_api_upload_dataset_creates_draft_when_authenticated(test_client):
     dataset.feature_models = [MagicMock()]
 
     with patch(
-        "splent_io.splent_feature_dataset.routes_api.import_draft",
+        "splent_io.splent_feature_dataset.creation.import_draft",
         return_value=dataset,
     ) as mock_create:
         response = test_client.post(
@@ -658,7 +659,7 @@ def test_api_upload_session_path_skips_uvl_validation(test_client):
 
     with (
         patch(
-            "splent_io.splent_feature_dataset.routes_api.import_draft",
+            "splent_io.splent_feature_dataset.creation.import_draft",
             return_value=dataset,
         ),
         patch.object(_flamapy(), "check_uvl") as mock_check,
@@ -975,6 +976,17 @@ def test_api_new_version_still_publishing_is_a_503_never_a_4xx(test_client):
 # --- API delete dataset ----------------------------------------------------
 
 
+@contextmanager
+def _looked_up(dataset):
+    """``dataset`` for every lookup of the API's delete: dataset's own looks
+    it up with get_or_404, dataset_api's with get_by_id."""
+    with (
+        patch.object(DataSetService, "get_or_404", return_value=dataset),
+        patch.object(DataSetService, "get_by_id", return_value=dataset),
+    ):
+        yield
+
+
 def test_api_delete_dataset_rejects_missing_api_key(test_client):
     test_client.get("/logout", follow_redirects=True)
 
@@ -986,9 +998,7 @@ def test_api_delete_dataset_rejects_missing_api_key(test_client):
 def test_api_delete_dataset_forbidden_for_another_users_dataset(test_client):
     token = _api_token(test_client, ["write_dataset"], email="rival-delete@example.com")
 
-    with patch.object(
-        DataSetService, "get_or_404", return_value=_others_published(424242)
-    ):
+    with _looked_up(_others_published(424242)):
         response = test_client.delete(
             "/api/v1/datasets/1", headers={"X-API-Key": token}
         )
@@ -1004,7 +1014,7 @@ def test_api_delete_dataset_blocked_once_published(test_client):
     owned.is_deletable.return_value = False
 
     with (
-        patch.object(DataSetService, "get_or_404", return_value=owned),
+        _looked_up(owned),
         patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.delete(
@@ -1022,7 +1032,7 @@ def test_api_delete_dataset_success_for_a_draft(test_client):
     owned.is_deletable.return_value = True
 
     with (
-        patch.object(DataSetService, "get_or_404", return_value=owned),
+        _looked_up(owned),
         patch.object(DatasetCommands, "delete") as mock_delete,
     ):
         response = test_client.delete(
@@ -1040,7 +1050,7 @@ def test_api_delete_dataset_handles_service_error(test_client):
     owned.is_deletable.return_value = True
 
     with (
-        patch.object(DataSetService, "get_or_404", return_value=owned),
+        _looked_up(owned),
         patch.object(DatasetCommands, "delete", side_effect=Exception("boom")),
     ):
         response = test_client.delete(
@@ -1321,9 +1331,15 @@ def test_api_dataset_versions_requires_read_scope(test_client):
 
 
 def test_api_dataset_versions_requires_an_api_key(test_client):
+    """While this feature serves v1. dataset_api answers a caller without a
+    token what anyone may read (AP-4): no dataset 1, a 404."""
+    from splent_io.splent_feature_dataset import serves_api_v1
+
     test_client.get("/logout", follow_redirects=True)
 
-    assert test_client.get("/api/v1/datasets/1/versions").status_code == 401
+    with test_client.application.app_context():
+        expected = 401 if serves_api_v1() else 404
+    assert test_client.get("/api/v1/datasets/1/versions").status_code == expected
 
 
 def test_api_dataset_versions_not_found_returns_404(test_client):

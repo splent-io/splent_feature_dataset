@@ -54,6 +54,14 @@ def test_the_contract_does_not_require_hubfile():
     assert "hubfile" not in _required()
 
 
+def test_the_contract_does_not_require_apikeys():
+    """API v1 is dataset_api's (H7): the line says dataset_api => apikeys,
+    and dataset no longer requires it. While a product has apikeys and not
+    dataset_api, this feature still serves v1, for one minor."""
+    assert "apikeys" not in _required()
+    assert "apikeys" in _contract()["requires"]["features_optional"]
+
+
 def test_the_code_names_no_feature_it_does_not_require():
     allowed = _required() | {"dataset"}
     named = []
@@ -110,3 +118,31 @@ def test_the_models_read_no_request_and_call_no_service():
         "DataSetService",
     ):
         assert forbidden not in source, forbidden
+
+
+def test_the_feature_works_without_apikeys(tmp_path):
+    """None in sys.modules makes every import of apikeys fail, as in a
+    product without it: every module imports, and this feature serves no
+    API v1."""
+    code = (
+        "import sys\n"
+        "sys.modules['splent_io.splent_feature_apikeys'] = None\n"
+        "import splent_io.splent_feature_dataset as feature\n"
+        "from splent_io.splent_feature_dataset import (\n"
+        "    api_export, creation, editing, lineage, models, routes, routes_edit,\n"
+        "    services, transfers,\n"
+        ")\n"
+        "print(feature.serves_api_v1())\n"
+    )
+    env = {**os.environ, "PROTECTED_UPLOADS_DIR": str(tmp_path)}
+
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env=env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split()[-1] == "False"
