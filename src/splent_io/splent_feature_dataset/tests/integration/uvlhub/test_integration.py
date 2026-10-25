@@ -1,6 +1,6 @@
 import io
+import re
 from contextlib import contextmanager
-from datetime import datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,6 +9,7 @@ from werkzeug.exceptions import NotFound
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
 from splent_io.splent_feature_dataset import routes as dataset_routes
+from splent_io.splent_feature_dataset import routes_citation
 from splent_io.splent_feature_dataset import downloads
 from splent_io.splent_feature_dataset.editing import DatasetCommands
 from splent_io.splent_feature_dataset.errors import DatasetMetadataUpdateError
@@ -70,23 +71,14 @@ def _login(test_client):
 # --- DOI landing page ----------------------------------------------------
 
 
-@patch("splent_io.splent_feature_dataset.services.DataSetService.find_by_doi")
 @patch("splent_io.splent_feature_dataset.services.DSViewRecordService.create_cookie")
-def test_subdomain_index_success(mock_create_cookie, mock_find_by_doi, test_client):
-    mock_dataset = _state(MagicMock())
-    mock_dataset.ds_meta_data.title = "Test dataset"
-    mock_dataset.ds_meta_data.description = "Test description"
-    mock_dataset.ds_meta_data.dataset_doi = "10.1234/datafset1"
-    mock_dataset.ds_meta_data.publication_doi = None
-    mock_dataset.ds_meta_data.tags = "tag1,tag2"
-    mock_dataset.ds_meta_data.deposition_id = 1
-    mock_dataset.ds_meta_data.authors = []
-    mock_dataset.feature_models = []
-    mock_dataset.created_at = datetime(2024, 1, 1)
-    mock_find_by_doi.return_value = mock_dataset
+def test_subdomain_index_success(mock_create_cookie, test_client):
+    # A dataset of the database, not a mock: the page asks the features that
+    # describe it (citation's head) for what a real record holds.
+    _seed_lineage("landing@example.com", None, "10.1234/datafset", versions=1)
     mock_create_cookie.return_value = "mock_cookie"
 
-    response = test_client.get("/doi/10.1234/datafset1/")
+    response = test_client.get("/doi/10.1234/datafset.1/")
 
     assert response.status_code == 200
     assert "view_cookie=mock_cookie" in response.headers.get("Set-Cookie")
@@ -97,6 +89,9 @@ def test_subdomain_index_not_found(test_client):
 
 
 # --- QR codes ------------------------------------------------------------
+# The deprecated copy of 2.12's QR addresses (routes_citation.py), which a
+# product without citation 0.2.0 gets; called as functions, so they are
+# tested whoever serves the rules.
 
 
 def test_dataset_qr_by_id_success():
@@ -107,7 +102,7 @@ def test_dataset_qr_by_id_success():
             "splent_io.splent_feature_dataset.services.DataSetService.get_or_404"
         ) as mock_get_or_404,
         patch(
-            "splent_io.splent_feature_dataset.routes._build_dataset_qr_response"
+            "splent_io.splent_feature_dataset.routes_citation._build_dataset_qr_response"
         ) as mock_build_qr,
     ):
         mock_get_or_404.return_value = _mock_dataset_for_qr(
@@ -117,7 +112,7 @@ def test_dataset_qr_by_id_success():
             b"qr-image", mimetype="image/png", status=200
         )
         with app.test_request_context("/datasets/7/qr"):
-            response = dataset_routes.dataset_qr_by_id(7)
+            response = routes_citation.dataset_qr_by_id(7)
 
     assert response.status_code == 200
     assert response.mimetype == "image/png"
@@ -133,7 +128,7 @@ def test_dataset_qr_by_id_without_doi_returns_404():
         mock_get_or_404.return_value = _mock_dataset_for_qr(dataset_id=8, doi=None)
         with app.test_request_context("/datasets/8/qr"):
             with pytest.raises(NotFound):
-                dataset_routes.dataset_qr_by_id(8)
+                routes_citation.dataset_qr_by_id(8)
 
 
 def test_dataset_qr_by_doi_success():
@@ -145,7 +140,7 @@ def test_dataset_qr_by_doi_success():
             "splent_io.splent_feature_dataset.services.DataSetService.find_by_doi"
         ) as mock_find_by_doi,
         patch(
-            "splent_io.splent_feature_dataset.routes._build_dataset_qr_response"
+            "splent_io.splent_feature_dataset.routes_citation._build_dataset_qr_response"
         ) as mock_build_qr,
     ):
         mock_find_by_doi.return_value = dataset
@@ -153,7 +148,7 @@ def test_dataset_qr_by_doi_success():
             b"qr-image", mimetype="image/png", status=200
         )
         with app.test_request_context("/doi/10.1234/dataset9/qr"):
-            response = dataset_routes.dataset_qr_by_doi("10.1234/dataset9")
+            response = routes_citation.dataset_qr_by_doi("10.1234/dataset9")
 
     assert response.status_code == 200
     mock_build_qr.assert_called_once_with(dataset, fmt="png", download=False)
@@ -168,7 +163,7 @@ def test_dataset_qr_by_doi_not_found_returns_404():
         mock_filter_by_doi.return_value = None
         with app.test_request_context("/doi/10.1234/non-existent/qr"):
             with pytest.raises(NotFound):
-                dataset_routes.dataset_qr_by_doi("10.1234/non-existent")
+                routes_citation.dataset_qr_by_doi("10.1234/non-existent")
 
 
 # --- downloads with format selection -------------------------------------
@@ -2057,6 +2052,10 @@ def test_bibtex_export_hides_the_authors_of_an_anonymous_dataset(
     )
 
     for bibtex in (content, download):
-        assert "title = {Cited dataset}" in bibtex
-        assert ("Ada Lovelace" in bibtex) is not anonymous
-        assert ("author =" in bibtex) is not anonymous
+        # dataset's BibTeX, or citation's, which braces the title (CT-1).
+        assert "Cited dataset" in bibtex
+        # dataset's "Ada Lovelace", or citation's "Lovelace, Ada" (CT-1); an
+        # anonymous dataset names nobody, or citation's {Anonymous}.
+        assert ("Lovelace" in bibtex) is not anonymous
+        if anonymous:
+            assert re.findall(r"author = \{(.*)\},", bibtex) in ([], ["{Anonymous}"])

@@ -21,9 +21,17 @@ def test_a_published_dataset_answers_at_its_public_id(
     assert page.status_code == 200
     assert "Test dataset" in page.get_data(as_text=True)
     assert lower.status_code == 200
+
+
+def test_the_public_id_negotiates_as_the_doi_does(
+    test_client, make_user, make_dataset, cites
+):
+    _, public_id = _published(test_client, make_user, make_dataset)
+
     machine = test_client.get(
         f"/records/{public_id}/", headers={"Accept": "application/ld+json"}
     )
+
     assert machine.content_type.startswith("application/ld+json")
 
 

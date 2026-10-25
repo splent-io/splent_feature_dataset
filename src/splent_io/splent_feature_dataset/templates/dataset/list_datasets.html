@@ -161,8 +161,10 @@
                                 {% endif %}
                                 {% if not dataset.is_withdrawn() %}
                                 {% call download_dropdown(dataset) %}
-                                    {% if dataset.ds_meta_data.dataset_doi %}
-                                    <a href="{{ url_for('dataset.export_bibtex', dataset_id=dataset.id) }}"
+                                    {#- uvlhub 2.12's BibTeX address, citation's or this feature's. -#}
+                                    {% set _bibtex = citation_endpoint('export_bibtex') %}
+                                    {% if dataset.ds_meta_data.dataset_doi and _bibtex %}
+                                    <a href="{{ url_for(_bibtex, dataset_id=dataset.id) }}"
                                        class="btn btn-outline-secondary btn-sm w-100 mt-2"
                                        title="Export as BibTeX">BibTeX</a>
                                     {% endif %}

@@ -1,15 +1,11 @@
-import json
 import logging
 import os
 import shutil
 import tempfile
 from datetime import datetime
-from io import BytesIO
 
-import qrcode
 from flask import (
     abort,
-    current_app,
     jsonify,
     make_response,
     redirect,
@@ -20,22 +16,19 @@ from flask import (
 )
 from flask_babel import gettext as _
 from flask_login import current_user
-from PIL import Image, ImageDraw
-from qrcode.image.styledpil import StyledPilImage
-from qrcode.image.styles.moduledrawers.pil import RoundedModuleDrawer
 from splent_framework.decorators.decorators import has_role
 from splent_framework.services.service_locator import service_proxy
-from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import credits, dataset_bp, downloads
-from splent_io.splent_feature_dataset import fair_metadata, publication
+from splent_io.splent_feature_dataset import publication
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-from splent_io.splent_feature_dataset.citation import bibtex, citation
+from splent_io.splent_feature_dataset.citation import citation
 from splent_io.splent_feature_dataset.models import (
     WITHDRAWAL_REASON_LABELS,
     DataSet,
 )
+from splent_io.splent_feature_dataset.stacked import optional
 
 logger = logging.getLogger(__name__)
 
@@ -142,222 +135,6 @@ def download_dataset(dataset_id):
     return resp
 
 
-@dataset_bp.route("/datasets/export-bibtex/<int:dataset_id>", methods=["GET"])
-def export_bibtex(dataset_id):
-    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
-
-    if not dataset.ds_meta_data.dataset_doi:
-        abort(400, description="BibTeX export requires a dataset with DOI.")
-
-    bibtex_content = bibtex(dataset)
-
-    filename = f"{dataset.id}_bibtex.bib"
-
-    return send_file(
-        BytesIO(bibtex_content.encode("utf-8")),
-        mimetype="application/x-bibtex",
-        as_attachment=True,
-        download_name=filename,
-    )
-
-
-@dataset_bp.route("/datasets/export-bibtex-content/<int:dataset_id>", methods=["GET"])
-def export_bibtex_content(dataset_id):
-    """Get BibTeX content as JSON (for displaying in modal)."""
-    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
-
-    if not dataset.ds_meta_data.dataset_doi:
-        abort(400, description="BibTeX export requires a dataset with DOI.")
-
-    bibtex_content = bibtex(dataset)
-    filename = f"{dataset.id}_bibtex.bib"
-
-    return {"content": bibtex_content, "filename": filename}, 200
-
-
-@dataset_bp.route("/doi/<path:doi>/bibtex", methods=["GET"])
-@dataset_bp.route("/doi/<path:doi>/bibtex/", methods=["GET"])
-def export_bibtex_by_doi(doi):
-    dataset = access.by_doi_or_abort(doi)
-
-    bibtex_content = bibtex(dataset)
-
-    filename = f"{dataset.id}_bibtex.bib"
-
-    return send_file(
-        BytesIO(bibtex_content.encode("utf-8")),
-        mimetype="application/x-bibtex",
-        as_attachment=True,
-        download_name=filename,
-    )
-
-
-def _build_dataset_qr_response(
-    dataset: DataSet, fmt: str = "png", download: bool = False
-):
-    if not dataset.is_synchronized():
-        abort(404, description="QR available only for synchronized datasets with DOI.")
-
-    fmt = (fmt or "png").lower()
-    if fmt not in {"png", "jpg", "jpeg", "svg"}:
-        fmt = "png"
-
-    # Its landing: the DOI's, or the one its provider names.
-    target_url = (
-        url_for(
-            "dataset.subdomain_index",
-            doi=dataset.ds_meta_data.dataset_doi,
-            _external=True,
-        )
-        if dataset.has_doi()
-        else dataset.landing_url()
-    )
-
-    if fmt == "svg":
-        import qrcode.image.svg as qr_svg
-
-        qr = qrcode.QRCode(
-            version=None,
-            error_correction=qrcode.constants.ERROR_CORRECT_H,
-            box_size=12,
-            border=4,
-            image_factory=qr_svg.SvgPathImage,
-        )
-        qr.add_data(target_url)
-        qr.make(fit=True)
-        img = qr.make_image()
-        img_io = BytesIO()
-        img.save(img_io)
-        img_io.seek(0)
-        return send_file(
-            img_io,
-            mimetype="image/svg+xml",
-            as_attachment=download,
-            download_name=f"dataset_{dataset.id}_qr.svg",
-        )
-
-    # Raster (PNG / JPG): high resolution, rounded modules, centered logo.
-    qr = qrcode.QRCode(
-        version=None,
-        error_correction=qrcode.constants.ERROR_CORRECT_H,
-        box_size=24,
-        border=4,
-    )
-    qr.add_data(target_url)
-    qr.make(fit=True)
-
-    img = qr.make_image(
-        image_factory=StyledPilImage,
-        module_drawer=RoundedModuleDrawer(radius_ratio=0.9),
-        fill_color="black",
-        back_color="white",
-    ).convert("RGBA")
-
-    logo_path = _qr_logo_path()
-    if logo_path:
-        logo = Image.open(logo_path).convert("RGBA")
-        qr_width, qr_height = img.size
-
-        logo_size = max(80, qr_width // 5)
-        logo.thumbnail((logo_size, logo_size), Image.Resampling.LANCZOS)
-
-        padding = max(8, logo_size // 12)
-        logo_background = Image.new(
-            "RGBA",
-            (logo.width + (2 * padding), logo.height + (2 * padding)),
-            (0, 0, 0, 0),
-        )
-        bg_draw = ImageDraw.Draw(logo_background)
-        bg_radius = max(10, logo_background.width // 5)
-        bg_draw.rounded_rectangle(
-            [(0, 0), (logo_background.width - 1, logo_background.height - 1)],
-            radius=bg_radius,
-            fill=(255, 255, 255, 255),
-        )
-
-        rounded_logo = Image.new("RGBA", logo.size, (0, 0, 0, 0))
-        logo_mask = Image.new("L", logo.size, 0)
-        logo_mask_draw = ImageDraw.Draw(logo_mask)
-        logo_radius = max(6, logo.width // 5)
-        logo_mask_draw.rounded_rectangle(
-            [(0, 0), (logo.width - 1, logo.height - 1)],
-            radius=logo_radius,
-            fill=255,
-        )
-        rounded_logo.paste(logo, (0, 0), logo_mask)
-
-        bg_position = (
-            (qr_width - logo_background.width) // 2,
-            (qr_height - logo_background.height) // 2,
-        )
-        img.paste(logo_background, bg_position, logo_background)
-
-        logo_position = (
-            (qr_width - rounded_logo.width) // 2,
-            (qr_height - rounded_logo.height) // 2,
-        )
-        img.paste(rounded_logo, logo_position, rounded_logo)
-
-    img_io = BytesIO()
-    if fmt in {"jpg", "jpeg"}:
-        flat = Image.new("RGB", img.size, (255, 255, 255))
-        flat.paste(img, mask=img.split()[3])  # use alpha channel as mask
-        flat.save(img_io, format="JPEG", quality=95, optimize=True)
-        mimetype = "image/jpeg"
-        ext = "jpg"
-    else:
-        img.save(img_io, format="PNG", optimize=True)
-        mimetype = "image/png"
-        ext = "png"
-    img_io.seek(0)
-
-    return send_file(
-        img_io,
-        mimetype=mimetype,
-        as_attachment=download,
-        download_name=f"dataset_{dataset.id}_qr.{ext}",
-    )
-
-
-def _qr_logo_path():
-    """The image DATASET_QR_LOGO names in the product's static folder, or
-    None when it names none, a missing file or a path outside that folder."""
-    logo = str(current_app.config.get("DATASET_QR_LOGO") or "").strip()
-    if not logo:
-        return None
-    static_folder = current_app.static_folder or os.path.join(
-        current_app.root_path, "static"
-    )
-    path = safe_join(static_folder, logo)
-    if path is None or not os.path.isfile(path):
-        logger.warning("DATASET_QR_LOGO names no file in the static folder: %s", logo)
-        return None
-    return path
-
-
-def _parse_qr_params():
-    return (
-        request.args.get("format", "png"),
-        request.args.get("download") in {"1", "true", "yes"},
-    )
-
-
-@dataset_bp.route("/datasets/<int:dataset_id>/qr", methods=["GET"])
-@dataset_bp.route("/datasets/<int:dataset_id>/qr/", methods=["GET"])
-def dataset_qr_by_id(dataset_id):
-    dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
-    fmt, download = _parse_qr_params()
-    return _build_dataset_qr_response(dataset, fmt=fmt, download=download)
-
-
-@dataset_bp.route("/doi/<path:doi>/qr", methods=["GET"])
-@dataset_bp.route("/doi/<path:doi>/qr/", methods=["GET"])
-def dataset_qr_by_doi(doi):
-    dataset = access.by_doi_or_abort(doi)
-    fmt, download = _parse_qr_params()
-    return _build_dataset_qr_response(dataset, fmt=fmt, download=download)
-
-
 @dataset_bp.route("/datasets/download/all", methods=["GET"])
 def download_all_dataset():
     selected_formats = request.args.getlist("formats")
@@ -385,9 +162,11 @@ def download_all_dataset():
             shutil.rmtree(temp_dir)
 
 
-def _render_dataset(dataset: DataSet, fair_meta=None):
+def _render_dataset(dataset: DataSet, landing=None):
     """The dataset page. Its file workbench comes from the features that own
-    the files (hubfile, uvl…) through the dataset.view.* hooks.
+    the files (hubfile, uvl…) through the dataset.view.* hooks, and the FAIR
+    metadata of its head from citation's (dataset.view.head) on its landing,
+    whose canonical address and cite-as ``landing`` holds.
 
     An administrator gets the withdrawal of a published dataset (DL-2)."""
     can_withdraw = dataset.is_published() and has_role(
@@ -397,7 +176,7 @@ def _render_dataset(dataset: DataSet, fair_meta=None):
         "dataset/view_dataset.html",
         dataset=dataset,
         hubfiles=dataset.files(),
-        fair_meta=fair_meta,
+        landing=landing,
         can_withdraw=can_withdraw,
         withdrawal_reasons=[
             (reason.value, label) for reason, label in WITHDRAWAL_REASON_LABELS.items()
@@ -425,15 +204,20 @@ def _latest_of_concept(concept_doi: str):
     """What a concept DOI answers (CT-4): a 302 to the newest published
     version of its lineage, which is what the concept resolves to at
     Zenodo, and a 404 for a DOI that is neither a version's nor a
-    concept's. The CLI's spl:outdated follows it."""
-    versions = [
-        version
-        for version in lineage.get_lineage_by_concept_doi(concept_doi)
-        if version.is_published() and version.ds_meta_data.dataset_doi
-    ]
-    if not versions:
+    concept's. The CLI's spl:outdated follows it. citation says which
+    version that is, when the product has it; without it, the lineage."""
+    citation_service = optional("CitationService")
+    if citation_service is not None:
+        latest = citation_service.latest_for_concept(concept_doi)
+    else:
+        versions = [
+            version
+            for version in lineage.get_lineage_by_concept_doi(concept_doi)
+            if version.is_published() and version.ds_meta_data.dataset_doi
+        ]
+        latest = versions[-1] if versions else None
+    if latest is None or not latest.ds_meta_data.dataset_doi:
         abort(404)
-    latest = versions[-1]
     location = url_for("dataset.subdomain_index", doi=latest.ds_meta_data.dataset_doi)
     response = redirect(location, code=302)
     response.headers["Link"] = f'<{location}>; rel="latest-version"'
@@ -458,94 +242,48 @@ def record(pid):
 
 def landing_response(dataset: DataSet):
     """The landing of a published dataset: its tombstone when it was
-    withdrawn (DL-2), its FAIR metadata for a client that asks for it, and
-    its page otherwise. The /doi landing answers with it, and so does
-    /records/<public_id>/."""
+    withdrawn (DL-2), and its page otherwise. The /doi landing answers with
+    it, and so does /records/<public_id>/.
+
+    Its FAIR metadata are citation's (CT-1, CT-4), asked through the
+    CitationService the product has: the description a client asks for by
+    content negotiation, the signposting of its Link header, the canonical
+    address and the cite-as of its page, and its head (dataset.view.head).
+    Without citation the landing answers its page, cited as its DOI."""
     # A withdrawn dataset leaves its tombstone at its identifier (DL-2).
     if dataset.is_withdrawn():
         return _tombstone(dataset)
     access.readable_or_404(dataset)
 
-    host_url = request.host_url
-    publisher = fair_metadata.site_publisher(host_url)
-    link_header = fair_metadata.build_link_header(dataset, host_url)
-
-    # Content negotiation: machine clients get structured metadata directly.
-    accept = request.accept_mimetypes
-    best = accept.best_match(
-        [
-            "text/html",
-            "text/turtle",
-            "application/x-turtle",
-            "application/rdf+xml",
-            "application/ld+json",
-            "application/vnd.datacite.datacite+json",
-        ],
-        default="text/html",
+    citation_service = optional("CitationService")
+    doi_url = (
+        f"https://doi.org/{dataset.ds_meta_data.dataset_doi}"
+        if dataset.ds_meta_data.dataset_doi
+        else None
     )
+    if citation_service is None:
+        landing = {"canonical": dataset.landing_url(), "cite_as": doi_url}
+        link = f'<{doi_url}>; rel="cite-as"' if doi_url else None
+    else:
+        # Content negotiation: machine clients get the description they ask.
+        described = citation_service.negotiate(request.accept_mimetypes)
+        link = citation_service.link_header(dataset)
+        if described is not None:
+            resp = citation_service.response(dataset, described.key)
+            if resp.status_code == 200:
+                resp.headers["Link"] = link
+            resp.headers["Vary"] = "Accept"
+            return resp
+        canonical = citation_service.canonical_landing(dataset)
+        landing = {"canonical": canonical, "cite_as": doi_url or canonical}
 
-    if best in ("text/turtle", "application/x-turtle", "application/rdf+xml"):
-        payload = fair_metadata.build_turtle(dataset, host_url, publisher)
-        resp = make_response(payload, 200)
-        resp.headers["Content-Type"] = "text/turtle; charset=utf-8"
-        resp.headers["Link"] = link_header
-        resp.headers["Vary"] = "Accept"
-        return resp
-    if best == "application/ld+json":
-        payload = json.dumps(
-            fair_metadata.build_json_ld(dataset, host_url, publisher),
-            indent=2,
-            ensure_ascii=False,
-        )
-        resp = make_response(payload, 200)
-        resp.headers["Content-Type"] = "application/ld+json; charset=utf-8"
-        resp.headers["Link"] = link_header
-        resp.headers["Vary"] = "Accept"
-        return resp
-    if best == "application/vnd.datacite.datacite+json":
-        payload = json.dumps(
-            fair_metadata.build_datacite_json(dataset, publisher),
-            indent=2,
-            ensure_ascii=False,
-        )
-        resp = make_response(payload, 200)
-        resp.headers["Content-Type"] = (
-            "application/vnd.datacite.datacite+json; charset=utf-8"
-        )
-        resp.headers["Link"] = link_header
-        resp.headers["Vary"] = "Accept"
-        return resp
-
-    # HTML fallback (default for browsers and crawlers)
     user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
-
-    meta = dataset.ds_meta_data
-    json_ld_payload = json.dumps(
-        fair_metadata.build_json_ld(dataset, host_url, publisher),
-        ensure_ascii=False,
-        indent=2,
-    ).replace("</", "<\\/")
-    fair_meta = {
-        "dc_tags": fair_metadata.build_dublin_core_tags(dataset, publisher),
-        "json_ld_str": json_ld_payload,
-        "landing_url": (
-            f"{host_url.rstrip('/')}/doi/{meta.dataset_doi}/"
-            if meta.dataset_doi
-            else fair_metadata.provider_landing(dataset)
-            or f"{host_url.rstrip('/')}/doi//"
-        ),
-        "doi_url": (
-            f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None
-        ),
-        "license_url": fair_metadata.dataset_license().url,
-        # The record at its provider (Zenodo's), when it has one.
-        "record_url": fair_metadata.record_url(dataset),
-    }
-
-    resp = make_response(_render_dataset(dataset, fair_meta=fair_meta))
+    resp = make_response(_render_dataset(dataset, landing=landing))
     resp.set_cookie("view_cookie", user_cookie)
-    resp.headers["Link"] = link_header
-    resp.headers["Vary"] = "Accept"
+    if link:
+        resp.headers["Link"] = link
+    if citation_service is not None:
+        resp.headers["Vary"] = "Accept"
     return resp
 
 
@@ -568,6 +306,8 @@ def get_unsynchronized_dataset(dataset_id):
     return _render_dataset(dataset)
 
 
+# What a machine client of the landing asks for (JSON-LD, Turtle, DataCite,
+# RDF/XML), which a tombstone answers as JSON.
 _MACHINE_FORMATS = (
     "text/turtle",
     "application/x-turtle",
@@ -584,11 +324,17 @@ def _tombstone(dataset: DataSet):
     HTML."""
     status = 451 if dataset.is_legally_withdrawn() else 410
     meta = dataset.ds_meta_data
+    citation_service = optional("CitationService")
     tombstone = {
         "doi": meta.dataset_doi,
         "doi_url": f"https://doi.org/{meta.dataset_doi}" if meta.dataset_doi else None,
         "title": meta.title,
-        "citation": citation(dataset, request.host_url),
+        # citation's line when the product has it (CT-1), else this one's.
+        "citation": (
+            citation_service.citation_text(dataset)
+            if citation_service is not None
+            else citation(dataset, request.host_url)
+        ),
         "reason": dataset.withdrawal_reason,
         "reason_label": dataset.withdrawal_label(),
         "note": dataset.withdrawal_note,
@@ -692,8 +438,15 @@ def my_profile():
 
 # The pages that change things live in their own module. API v1 is
 # dataset_api's; this feature serves it itself only in a product without
-# dataset_api, for one minor (serve_api_v1, routes_api.py).
+# dataset_api, for one minor (serve_api_v1, routes_api.py). uvlhub 2.12's
+# BibTeX and QR addresses are citation's, and this feature serves them only
+# in a product whose citation does not, for one minor (serve_citation_routes,
+# routes_citation.py).
 from splent_io.splent_feature_dataset import routes_edit  # noqa: E402,F401
-from splent_io.splent_feature_dataset import serve_api_v1  # noqa: E402
+from splent_io.splent_feature_dataset import (  # noqa: E402
+    serve_api_v1,
+    serve_citation_routes,
+)
 
 dataset_bp.record(serve_api_v1)
+dataset_bp.record(serve_citation_routes)

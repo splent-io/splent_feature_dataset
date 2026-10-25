@@ -113,6 +113,20 @@ def make_dataset():
 
 
 @pytest.fixture
+def cites(test_app):
+    """The CitationService of the app, for the tests of what the landing
+    asks of citation (its content negotiation, its signposting, CT-1): they
+    skip in an app without it, whose landing answers its page alone."""
+    from splent_io.splent_feature_dataset.stacked import optional
+
+    with test_app.app_context():
+        service = optional("CitationService")
+    if service is None:
+        pytest.skip("the landing's FAIR descriptions are citation's")
+    return service
+
+
+@pytest.fixture
 def login(test_client):
     """Sign the test client in with email and password."""
 

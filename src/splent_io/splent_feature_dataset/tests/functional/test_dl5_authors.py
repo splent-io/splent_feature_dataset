@@ -336,10 +336,10 @@ def test_an_orcid_orcid_org_cannot_answer_for_refuses_nothing(
 
 
 def test_the_metadata_names_a_person_by_the_names_apart(
-    test_client, make_user, make_dataset
+    test_client, make_user, make_dataset, cites
 ):
     """JSON-LD's givenName and familyName, DataCite's: after the keys they
-    always had (additive)."""
+    always had (additive). citation writes them (CT-1)."""
     with test_client.application.app_context():
         dataset = make_dataset(make_user(), doi="10.1234/names")
         [author] = dataset.ds_meta_data.authors

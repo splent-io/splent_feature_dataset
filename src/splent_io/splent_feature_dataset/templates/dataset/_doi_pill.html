@@ -12,10 +12,12 @@
   feature's layout.scripts hook adds to every page: assets/js/layout.js,
   whose copy handler reads data-copy-target and which builds the QR dialog
   when the QR button is first pressed. The QR button is a link to the PNG,
-  so without that script it still shows the code.
+  so without that script it still shows the code. The PNG is uvlhub 2.12's
+  address, /datasets/<id>/qr, citation's or this feature's.
 #}
 {% from "dataset/_icons.html" import icon %}
-{% set _qr = qr if qr is defined else True %}
+{% set _qr_endpoint = citation_endpoint('dataset_qr_by_id') %}
+{% set _qr = (qr if qr is defined else True) and _qr_endpoint %}
 {% set _copy = copy if copy is defined else True %}
 {% set _full = full_width if full_width is defined else False %}
 {% set _wrapper_class = wrapper_class if wrapper_class is defined else '' %}
@@ -41,7 +43,7 @@
     {% endif %}
     {% if _qr %}
     <a class="dataset-doi-action dataset-qr-trigger"
-       href="{{ url_for('dataset.dataset_qr_by_id', dataset_id=dataset.id) }}"
+       href="{{ url_for(_qr_endpoint, dataset_id=dataset.id) }}"
        target="_blank" rel="noopener"
        data-dataset-id="{{ dataset.id }}"
        data-doi-url="{{ dataset.landing_url() }}"

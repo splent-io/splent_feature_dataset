@@ -21,9 +21,9 @@ A product overrides the ones it decides in its own `[tool.splent.config]`.
 
 | Variable                 | Default | Meaning |
 |--------------------------|---------|---------|
-| `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (JSON-LD, Dublin Core, DataCite, Turtle), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
+| `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (citation's JSON-LD, DataCite, RDF and meta tags, and the deposit), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
 | `DATASET_CATALOG_URL`    | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
-| `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`. Empty draws none |
+| `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`; citation draws it unless its `CITATION_QR_LOGO` names another. Empty draws none |
 | `DATASET_LICENSE`        | `"CC-BY-4.0"` | The license every dataset is published under, as an SPDX identifier: `CC-BY-4.0`, `CC-BY-SA-4.0` or `CC0-1.0`. The FAIR metadata, the landing page and the deposit name it |
 | `DATASET_HOME_ORDER`     | `"newest"` | Which datasets the home section puts first: `newest`, `items` (those that hold the most items, the count the file type keeps on the dataset: uvl's UVL models) or `rating` (the best rated, which the rating feature provides) |
 | `DATASET_PUBLICATION_PROVIDER` | `""` | The provider a publication goes through when its request names none (`zenodo`, `local_publication`). Empty: the only one installed |
@@ -678,7 +678,7 @@ part does (DL-8), and the models read no request and call no service:
 | `publishing.py`, `publication.py`, `policy.py` | `PublishDataset`, the one orchestrator; the providers' interface; who publishes |
 | `transfers.py` | `TransferService`: the offers of a lineage to another account |
 | `downloads.py` | The formats of the menus, and the ZIPs, from hubfile's storage |
-| `citation.py`, `api_export.py` | The BibTeX and the citation of a tombstone (citation's, H9), and what API v1 answers while this feature serves it (dataset_api's schemas since 0.11.0, H7) |
+| `citation.py`, `routes_citation.py`, `api_export.py` | The BibTeX, the QR and the citation of a tombstone for a product without citation (deprecated since 0.13.0, see "FAIR metadata and citations"), and what API v1 answers while this feature serves it (dataset_api's schemas since 0.11.0, H7) |
 | `routes_api.py` | API v1 as this feature served it, deprecated: only in a product with apikeys and without dataset_api, gone in 0.12.0 |
 | `urls.py`, `sizes.py` | A dataset's addresses, in a request or out of one, and sizes as a person reads them |
 | `services.py` | `DataSetService`: the listings and lookups, and, by their old names, what curation and local_publication ask of it |
@@ -727,15 +727,56 @@ contract (`uvl_content`, a model named after the title) and asks it until
 the API leaves this feature (dataset_api, H7), and hubfile 0.5.0 imports it
 as it loads. Every other place asks the uvl feature.
 
-## FAIR metadata
+## FAIR metadata and citations
 
-The JSON-LD, Dublin Core, DataCite and Turtle of a dataset name
-`DATASET_PUBLISHER_NAME` as publisher and `DATASET_LICENSE` as license. What
-format its files are in is the file types' to say: the feature that knows a
-type registers its media type and the specification its files conform to
-(`fair_metadata.register_format`; uvl registers `text/plain` and the UVL
-specification), and a file of a type nobody registered is
-`application/octet-stream` and conforms to nothing.
+How a dataset is described and cited is
+[splent_feature_citation](https://git.splent.io/splent-io/splent_feature_citation)'s
+since 0.13.0 (CT-1, CT-3, CT-4): its JSON-LD, DataCite JSON, Turtle and
+RDF/XML from one record with the real dates and the relations of its
+versions, its BibTeX and the rest, its QR codes cached with their ETag, and
+the signposting of its landing. This feature keeps what every record is
+built from (`fair_metadata.py`): the publisher, `DATASET_PUBLISHER_NAME`;
+the license, `DATASET_LICENSE`; the identifier and the landing; the article
+it supplements; the keywords; and what format its files are in, which the
+file types say: the feature that knows a type registers its media type and
+the specification its files conform to (`fair_metadata.register_format`;
+uvl registers `text/plain` and the UVL specification), and a file of a type
+nobody registered is `application/octet-stream` and conforms to nothing.
+The deposit a provider gets is built here too (`deposit_for`, PB-6).
+
+The landing (`/doi/<doi>/`, `/records/<public_id>/`) stays this feature's:
+the page, the tombstone and the concept DOI's 302. What it says of the
+dataset it asks of citation's `CitationService` when the product has it:
+
+| The landing's | With citation | Without it |
+|---------------|---------------|------------|
+| Content negotiation (JSON-LD, DataCite, Turtle, RDF/XML, and 2.12's `application/x-turtle`) | `negotiate` and `response`, with `Vary: Accept` | The page |
+| `Link` | `link_header`: one cite-as, the descriptions, the files, the versions | `<https://doi.org/<doi>>; rel="cite-as"` |
+| The page's `rel=canonical` and `rel=cite-as` | `canonical_landing`, `/doi/<doi>/`, and the DOI's address | `DataSet.landing_url()` and the DOI's address |
+| The page's head | The `dataset.view.head` slot, which citation fills: its JSON-LD, the links of its descriptions, the meta tags reference managers read | Nothing more |
+| The tombstone's citation | `citation_text` | `citation.citation`, this feature's line |
+| `/doi/<concept DOI>` | `latest_for_concept`, a 302 | The same, from the lineage |
+| The page's "BibTeX" and its dialogs | citation's "Cite", with every format and the QR | The page's own, at 2.12's address |
+
+uvlhub 2.12's addresses of the BibTeX and the QR are frozen (CO-1), and
+since 0.13.0 they are citation's, with the same methods and their views'
+names under `citation.` (`dataset.dataset_qr_by_doi` is
+`citation.dataset_qr_by_doi`): `/doi/<doi>/bibtex`,
+`/datasets/export-bibtex/<id>`, `/datasets/export-bibtex-content/<id>`,
+`/doi/<doi>/qr` and `/datasets/<id>/qr`, each with its slash where 2.12 had
+one. A citation that takes them (0.2.0 and later, `TAKES_V212_ADDRESSES`)
+serves them alone, so no rule is answered twice (`serves_citation_routes`).
+A product without citation, or with an older one, keeps them here for one
+minor, deprecated, with this feature's BibTeX and QR (`routes_citation.py`,
+`citation.py`) and a warning in the log at start; they go in 0.14.0. The
+pages link them through `citation_endpoint(view)`, which names citation's
+endpoint or this feature's, so the QR of the identifier pill and My
+datasets' BibTeX work either way.
+
+The JSON-LD, Dublin Core, Turtle and Link builders of `fair_metadata.py`
+went with 0.13.0: citation's are the ones the landing serves.
+`build_datacite_json` stays one minor, as the record zenodo's tests compare
+a deposit with.
 
 ## The features stacked on top
 

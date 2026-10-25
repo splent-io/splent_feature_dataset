@@ -110,6 +110,65 @@ def serve_api_v1(state) -> None:
     routes_api.register(state)
 
 
+#: The feature that serves uvlhub 2.12's addresses of the BibTeX and the QR
+#: since they left this one, and whose CitationService the landing asks for
+#: its FAIR metadata.
+CITATION = "splent_feature_citation"
+
+
+def serves_citation_routes() -> bool:
+    """Whether this feature answers uvlhub 2.12's addresses of the BibTeX and
+    the QR itself (/doi/<doi>/bibtex, /datasets/export-bibtex/<id> and its
+    -content, /doi/<doi>/qr and /datasets/<id>/qr, each with its slash), as
+    it did up to 0.12.0.
+
+    Since 0.13.0 they are citation's: a citation that takes them (0.2.0 and
+    later, TAKES_V212_ADDRESSES) serves them alone, so no rule is served
+    twice. A product without citation, or with an older one, keeps them
+    here for one minor, deprecated (routes_citation.py), and they go in
+    0.14.0: install citation. Asked of the features the product loads, or,
+    outside a product, of what can be imported.
+    """
+    features = get_registry().features
+    if not (CITATION in features if features else _importable(CITATION)):
+        return True
+    try:
+        citation = importlib.import_module(f"splent_io.{CITATION}")
+    except ImportError:
+        return True
+    return not getattr(citation, "TAKES_V212_ADDRESSES", False)
+
+
+def serve_citation_routes(state) -> None:
+    """dataset_bp's routes of 2.12's BibTeX and QR addresses, when this
+    feature serves them (serves_citation_routes). Recorded on the
+    blueprint, so it runs as each app registers it, with that app's
+    features."""
+    if not serves_citation_routes():
+        return
+    from splent_io.splent_feature_dataset import routes_citation
+
+    logger.warning(
+        "dataset serves uvlhub 2.12's BibTeX and QR addresses itself, "
+        "deprecated since dataset 0.13.0 and gone in 0.14.0: install "
+        "splent_feature_citation 0.2.0 or later, which serves them at the "
+        "same addresses"
+    )
+    routes_citation.register(state)
+
+
+def citation_endpoint(view: str) -> str | None:
+    """The endpoint of ``view``, one of the 2.12 addresses (export_bibtex,
+    dataset_qr_by_id…) or citation's own (cite_dataset): citation's when it
+    serves it, else this feature's, None when the product serves neither.
+    The pages link through it, so they name no feature they do not
+    require."""
+    for endpoint in (f"citation.{view}", f"dataset.{view}"):
+        if endpoint_exists(endpoint):
+            return endpoint
+    return None
+
+
 def init_feature(app):
     # A curated hub without a reviewer would publish nothing (PB-8).
     check_at_boot(app)
@@ -287,4 +346,4 @@ def sign_in_links() -> dict[str, str]:
 
 
 def inject_context_vars(app):
-    return {"endpoint_exists": endpoint_exists}
+    return {"endpoint_exists": endpoint_exists, "citation_endpoint": citation_endpoint}

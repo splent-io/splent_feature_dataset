@@ -44,9 +44,13 @@ def test_doi_page_shows_the_dataset(test_client, make_user, make_dataset):
     assert "Ada Lovelace" in body and "0000-0002-1825-0097" in body
     assert "Journal Article" in body
     assert "10.1234/test1" in body
-    assert 'id="dataset-export-bibtex"' in body
+    # citation's "Cite" offers the BibTeX with every other format; without
+    # it, the page offers its own, at 2.12's address.
+    cited = "citation.cite_dataset" in test_client.application.view_functions
+    assert ('id="dataset-export-bibtex"' in body) is not cited
     assert record.endswith("/42") and record in body
-    assert "Accept" in response.headers["Vary"]
+    if cited:
+        assert "Accept" in response.headers["Vary"]
     assert "cite-as" in response.headers["Link"]
     assert "view_cookie=" in response.headers["Set-Cookie"]
 
@@ -105,7 +109,11 @@ def test_superseded_doi_redirects(test_client, make_user, make_dataset):
     assert "/doi/10.1234/test1" in response.location
 
 
-def test_doi_page_negotiates_json_ld(test_client, make_user, make_dataset):
+# What the landing negotiates is citation's to write (CT-1): these skip in an
+# app without it, whose landing answers its page alone.
+
+
+def test_doi_page_negotiates_json_ld(test_client, make_user, make_dataset, cites):
     _setup(test_client, make_user, make_dataset)
 
     response = test_client.get(
@@ -118,7 +126,9 @@ def test_doi_page_negotiates_json_ld(test_client, make_user, make_dataset):
     assert data["name"] == "Test dataset"
 
 
-def test_doi_page_negotiates_turtle_and_datacite(test_client, make_user, make_dataset):
+def test_doi_page_negotiates_turtle_and_datacite(
+    test_client, make_user, make_dataset, cites
+):
     _setup(test_client, make_user, make_dataset)
 
     turtle = test_client.get("/doi/10.1234/test1/", headers={"Accept": "text/turtle"})
@@ -129,6 +139,28 @@ def test_doi_page_negotiates_turtle_and_datacite(test_client, make_user, make_da
 
     assert turtle.content_type.startswith("text/turtle")
     assert datacite.content_type.startswith("application/vnd.datacite.datacite+json")
+    for response in (turtle, datacite):
+        assert "Accept" in response.headers["Vary"]
+        assert 'rel="cite-as"' in response.headers["Link"]
+
+
+def test_without_citation_the_landing_is_its_page_cited_as_its_doi(
+    test_client, make_user, make_dataset
+):
+    from splent_io.splent_feature_dataset.stacked import optional
+
+    with test_client.application.app_context():
+        if optional("CitationService") is not None:
+            pytest.skip("this app has citation, which describes the landing")
+    _setup(test_client, make_user, make_dataset)
+
+    response = test_client.get("/doi/10.1234/test1/", headers={"Accept": "text/turtle"})
+
+    assert response.status_code == 200 and response.mimetype == "text/html"
+    assert response.headers["Link"] == '<https://doi.org/10.1234/test1>; rel="cite-as"'
+    html = response.get_data(as_text=True)
+    assert '<link rel="canonical" href="http://localhost/doi/10.1234/test1/">' in html
+    assert '<link rel="cite-as" href="https://doi.org/10.1234/test1">' in html
 
 
 # ── Who publishes the datasets ──────────────────────────────────────────────
@@ -153,7 +185,7 @@ def _fair(test_client, accept):
 
 
 def test_the_fair_metadata_names_the_configured_publisher(
-    test_client, make_user, make_dataset, publisher_settings
+    test_client, make_user, make_dataset, publisher_settings, cites
 ):
     _setup(test_client, make_user, make_dataset)
     publisher_settings(
@@ -174,28 +206,17 @@ def test_the_fair_metadata_names_the_configured_publisher(
     assert json_ld["provider"] == {"@type": "Organization", **organization}
     assert json_ld["includedInDataCatalog"] == {"@type": "DataCatalog", **organization}
     assert datacite["data"]["attributes"]["publisher"] == "Model Archive"
-    assert (
-        'schema:publisher [ a schema:Organization ; schema:name "Model Archive" ; '
-        "schema:url <https://models.example.org> ] ;"
-    ) in turtle
-    assert 'dcterms:publisher "Model Archive" ;' in turtle
-    assert (
-        "schema:includedInDataCatalog [ a schema:DataCatalog ; "
-        'schema:name "Model Archive" ; schema:url <https://models.example.org> ]'
-    ) in turtle
-    assert '<meta name="DC.publisher" content="Model Archive">' in html
-    assert '<meta name="citation_publisher" content="Model Archive">' in html
+    assert '"Model Archive"' in turtle and "<https://models.example.org>" in turtle
     # The shell names the site in the page's title. The metadata the page
     # writes, its meta tags and its JSON-LD, name the publisher instead.
     metadata = re.findall(r"<meta name=[^>]*>", html) + re.findall(
         r'<script type="application/ld\+json">.*?</script>', html, re.S
     )
-    assert metadata
     assert "Another name" not in json.dumps(json_ld) + turtle + "".join(metadata)
 
 
 def test_the_publisher_defaults_to_the_site_name_and_address(
-    test_client, make_user, make_dataset, publisher_settings
+    test_client, make_user, make_dataset, publisher_settings, cites
 ):
     _setup(test_client, make_user, make_dataset)
     publisher_settings(SITE_NAME="Model Archive")
@@ -212,7 +233,7 @@ def test_the_publisher_defaults_to_the_site_name_and_address(
 
 
 def test_without_a_site_name_the_publisher_is_the_catalog_host(
-    test_client, make_user, make_dataset, publisher_settings
+    test_client, make_user, make_dataset, publisher_settings, cites
 ):
     _setup(test_client, make_user, make_dataset)
     publisher_settings(DATASET_CATALOG_URL="https://models.example.org")
@@ -223,10 +244,12 @@ def test_without_a_site_name_the_publisher_is_the_catalog_host(
     turtle = _fair(test_client, "text/turtle").data.decode()
 
     assert datacite["data"]["attributes"]["publisher"] == "models.example.org"
-    assert 'dcterms:publisher "models.example.org" ;' in turtle
+    assert '"models.example.org"' in turtle
 
 
 # ── BibTeX and QR ────────────────────────────────────────────────────────────
+# uvlhub 2.12's addresses, citation's once it takes them and this feature's
+# otherwise (routes_citation.py): the same answers either way.
 
 
 def test_bibtex_download_and_content(test_client, make_user, make_dataset):
@@ -919,6 +942,8 @@ def test_the_dataset_page_draws_its_actions_with_feather_icons(
     assert labels == ["View on Zenodo", "Associated publication", "Edit metadata"]
     for button in buttons:
         assert '<svg class="dataset-icon' in button
-    for dialog in ("bibtexExportModal", "bibtexViewModal"):
+    # The page's own BibTeX dialogs, without citation's "Cite".
+    cited = "citation.cite_dataset" in test_client.application.view_functions
+    for dialog in () if cited else ("bibtexExportModal", "bibtexViewModal"):
         start = body.index(f'id="{dialog}"')
         assert 'class="btn-close"' in body[start : start + 600]

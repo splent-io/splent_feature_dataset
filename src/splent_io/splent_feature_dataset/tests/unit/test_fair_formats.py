@@ -37,7 +37,6 @@ def test_the_formats_of_a_dataset_are_its_types_once_each(formats):
     found = formats.dataset_formats(_dataset("uvl", "csv", "uvl"))
 
     assert found == [("text/plain", "https://uvl.example/"), ("text/csv", None)]
-    assert formats._specifications(_dataset("uvl", "csv")) == ["https://uvl.example/"]
 
 
 def test_the_license_is_the_configurations(test_app, monkeypatch):

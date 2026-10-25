@@ -11,26 +11,14 @@
 {% set _nouns = dataset_files_nouns() %}
 
 {% block head_extra %}
-    {% if fair_meta %}
-    <link rel="schema.DC" href="http://purl.org/dc/elements/1.1/">
-    <link rel="schema.DCTERMS" href="http://purl.org/dc/terms/">
-    {% if fair_meta.doi_url %}
-    <link rel="canonical" href="{{ fair_meta.doi_url }}">
-    <link rel="cite-as" href="{{ fair_meta.doi_url }}">
-    <link rel="alternate" type="application/vnd.datacite.datacite+json" href="{{ fair_meta.landing_url }}">
-    {% else %}
-    <link rel="canonical" href="{{ fair_meta.landing_url }}">
-    {% endif %}
-    <link rel="license" href="{{ fair_meta.license_url }}">
-    <link rel="describedby" type="application/ld+json" href="{{ fair_meta.landing_url }}">
-    <link rel="describedby" type="text/turtle" href="{{ fair_meta.landing_url }}">
-    <link rel="type" href="https://schema.org/Dataset">
-    <link rel="type" href="http://purl.org/dc/dcmitype/Dataset">
-    {% if fair_meta.record_url %}<link rel="alternate" href="{{ fair_meta.record_url }}">{% endif %}
-    {% for name, content in fair_meta.dc_tags %}
-    <meta name="{{ name }}" content="{{ content }}">
-    {% endfor %}
-    <script type="application/ld+json">{{ fair_meta.json_ld_str|safe }}</script>
+    {#- On its landing: its one canonical address, /doi/<doi>/, and what it is
+        cited as, which the landing asks of citation; then the FAIR metadata
+        the features fill dataset.view.head with (citation's JSON-LD, its
+        descriptions and the meta tags reference managers read). -#}
+    {% if landing %}
+    <link rel="canonical" href="{{ landing.canonical }}">
+    {% if landing.cite_as %}<link rel="cite-as" href="{{ landing.cite_as }}">{% endif %}
+    {% for hook in get_template_hooks("dataset.view.head") %}{{ hook(dataset) | safe }}{% endfor %}
     {% endif %}
 {% endblock %}
 
@@ -213,12 +201,18 @@
                     {% with size=False, button_class='btn-light btn-sm' %}
                         {% include 'dataset/_download_dataset_menu.html' %}
                     {% endwith %}
-                    {% if dataset.ds_meta_data.dataset_doi %}
+                    {#- The BibTeX of 2.12's address, when nothing cites the dataset
+                        better: citation's "Cite" (dataset.view.actions) offers
+                        it with every other format and the QR. -#}
+                    {% set _bibtex = citation_endpoint('export_bibtex') %}
+                    {% set _bibtex_content = citation_endpoint('export_bibtex_content') %}
+                    {% set _own_bibtex = dataset.ds_meta_data.dataset_doi and _bibtex and _bibtex_content and not citation_endpoint('cite_dataset') %}
+                    {% if _own_bibtex %}
                     <button type="button" id="dataset-export-bibtex"
                        class="btn btn-sm btn-light"
                        data-bs-toggle="tooltip" title="Export as BibTeX"
-                       data-bibtex-view-url="{{ url_for('dataset.export_bibtex_content', dataset_id=dataset.id) }}"
-                       data-bibtex-download-url="{{ url_for('dataset.export_bibtex', dataset_id=dataset.id) }}">
+                       data-bibtex-view-url="{{ url_for(_bibtex_content, dataset_id=dataset.id) }}"
+                       data-bibtex-download-url="{{ url_for(_bibtex, dataset_id=dataset.id) }}">
                         <span class="small fw-bold dataset-bibtex-mark">BibTeX</span>
                     </button>
                     {% endif %}
@@ -325,6 +319,7 @@
     </div>
     {% endif %}
 
+    {% if _own_bibtex %}
     {# ---------- BibTeX Export Modal ---------- #}
     <div class="modal fade" id="bibtexExportModal" tabindex="-1" aria-labelledby="bibtexExportModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -386,6 +381,7 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
 {% endblock %}
 

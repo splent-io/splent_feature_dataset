@@ -14,6 +14,7 @@ private field for the real authorship, which no output reads.
 """
 
 import json
+import re
 
 import pytest
 from werkzeug.datastructures import MultiDict
@@ -22,6 +23,19 @@ from splent_io.splent_feature_dataset import fair_metadata
 
 ADA = "Ada Lovelace"
 ORCID = "0000-0002-1825-0097"
+# The formats citation writes a dataset in, by key: named here, so the tests
+# do not import citation, and an app without it tests the landing alone.
+CITATION_FORMATS = (
+    "bibtex",
+    "ris",
+    "apa",
+    "text",
+    "csl",
+    "datacite",
+    "jsonld",
+    "turtle",
+    "rdfxml",
+)
 
 
 @pytest.fixture
@@ -50,6 +64,7 @@ def _load(test_client, dataset_id):
         "text/html",
     ],
 )
+# Without citation every one of them is the page.
 def test_the_landing_page_names_no_author_in_any_format(
     test_client, anonymous_dataset, accept
 ):
@@ -62,14 +77,14 @@ def test_the_landing_page_names_no_author_in_any_format(
     assert ORCID not in response.headers["Link"]
 
 
-def test_the_datacite_record_credits_anonymous(test_client, anonymous_dataset):
+def test_the_datacite_record_credits_anonymous(test_client, anonymous_dataset, cites):
     response = test_client.get(
         "/doi/10.1234/anon/",
         headers={"Accept": "application/vnd.datacite.datacite+json"},
     )
 
     creators = json.loads(response.data)["data"]["attributes"]["creators"]
-    assert creators == [{"name": "Anonymous"}]
+    assert [creator["name"] for creator in creators] == ["Anonymous"]
 
 
 def test_the_api_names_no_author(test_client, anonymous_dataset):
@@ -99,22 +114,27 @@ def test_the_bibtex_names_no_author(test_client, anonymous_dataset):
 
     bibtex = test_client.get(f"/datasets/export-bibtex/{dataset_id}").data.decode()
 
-    assert "author =" not in bibtex
+    # No author, or citation's {Anonymous} (CT-1).
+    assert re.findall(r"author = \{(.*)\},", bibtex) in ([], ["{Anonymous}"])
     assert ADA not in bibtex
 
 
 def test_the_metadata_builders_name_no_author(test_client, anonymous_dataset):
+    from splent_io.splent_feature_dataset.stacked import optional
+
     _, dataset_id = anonymous_dataset
     with test_client.application.test_request_context("/"):
         dataset = _load(test_client, dataset_id)
         outputs = [
-            json.dumps(fair_metadata.build_json_ld(dataset, "http://hub/")),
-            json.dumps(fair_metadata.build_dublin_core_tags(dataset)),
             json.dumps(fair_metadata.build_datacite_json(dataset)),
-            fair_metadata.build_turtle(dataset, "http://hub/"),
-            fair_metadata.build_link_header(dataset, "http://hub/"),
             json.dumps(dataset.get_zenodo_metadata()),
+            repr(fair_metadata.deposit_for(dataset)),
         ]
+        # Every format citation writes the dataset in, and its signposting.
+        citation = optional("CitationService")
+        if citation is not None:
+            outputs += [citation.render(dataset, key) for key in CITATION_FORMATS]
+            outputs.append(citation.link_header(dataset))
 
     for output in outputs:
         assert ADA not in output
