@@ -71,4 +71,7 @@ def test_the_routes_are_added_as_the_blueprint_registers(monkeypatch):
     monkeypatch.setattr("splent_io.splent_feature_dataset.serves_api_v1", lambda: True)
     serve_api_v1(_State())
     assert (UPLOAD, "api_upload_dataset", ("POST",)) in added
-    assert len(added) == 20
+    # The 20 rules of 0.10.0 but the five of the transfers, which are
+    # dataset_transfer's offers since 0.14.0 (DL-17).
+    assert len(added) == 15
+    assert not [rule for rule, *_ in added if "transfer" in rule]
