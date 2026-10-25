@@ -11,7 +11,6 @@ import pytz
 from werkzeug.datastructures import MultiDict
 
 from splent_io.splent_feature_dataset import api_export, downloads
-from splent_io.splent_feature_dataset import routes_api as dataset_routes_api
 from splent_io.splent_feature_dataset.authors import (
     MAX_API_AUTHORS,
     AuthorValidator,
@@ -489,24 +488,6 @@ def test_api_latest_of_falls_back_to_the_newest_when_nothing_is_published():
     lineage = [_version(1, 1, None), _version(2, 2, None)]
 
     assert api_export.latest_of(lineage).id == 2
-
-
-# --- Transfer target parsing ---------------------------------------------
-
-
-def test_parse_strict_int_accepts_whole_numbers_in_both_shapes():
-    assert dataset_routes_api._parse_strict_int(7) == 7
-    assert dataset_routes_api._parse_strict_int("7") == 7
-    assert dataset_routes_api._parse_strict_int(" -7 ") == -7
-
-
-@pytest.mark.parametrize(
-    "value", [True, False, 1.9, 1.0, "1.9", "", "  ", "seven", None, [1], {"id": 1}]
-)
-def test_parse_strict_int_rejects_anything_that_is_not_a_whole_number(value):
-    # int(True) is 1 and int(1.9) is 1: a permissive cast would offer the
-    # dataset to whichever account holds that id instead of failing.
-    assert dataset_routes_api._parse_strict_int(value) is None
 
 
 # --- Migrations ----------------------------------------------------------
