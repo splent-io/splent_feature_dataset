@@ -1,7 +1,7 @@
 """The dataset pages that change things: upload, edit metadata and
 authors, the files of a draft (add, replace, remove), a new version, publish
-(sync, retry), withdraw, delete, the preview of a description and the
-bundle the forms load.
+(sync, retry), withdraw, delete and the preview of a description. The
+bundles the pages load are the blueprint's assets, as every feature's.
 
 The files go through hubfile (its uploads and its storage), publication
 through a provider (zenodo, local_publication: publication.py): features
@@ -23,7 +23,6 @@ confirm.
 """
 
 import logging
-import os
 
 from flask import (
     abort,
@@ -33,11 +32,9 @@ from flask import (
     redirect,
     render_template,
     request,
-    send_from_directory,
     url_for,
 )
 from flask_login import current_user
-from splent_framework.blueprints.base_blueprint import is_build_only
 from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
 from splent_framework.services.service_locator import service_proxy
@@ -407,43 +404,6 @@ def preview_description():
     except DatasetMetadataValidationError as exc:
         return jsonify({"error": str(exc)}), 400
     return jsonify({"html": str(descriptions.render(text))})
-
-
-_DATASET_ASSETS_DIR = os.path.join(os.path.dirname(__file__), "assets")
-
-_ASSET_MIMETYPES = {
-    ".js": "text/javascript",
-    ".mjs": "text/javascript",
-    ".css": "text/css",
-}
-
-
-@dataset_bp.route("/dataset/dist/<path:filename>", methods=["GET"])
-def dist_asset(filename):
-    """Serve the dataset's bundle, binary-safe and with a path converter.
-
-    dist/ is the one of the copy the app imported, or, when that copy has no
-    build, the one of the working copy at the workspace root, as the
-    blueprint's asset route borrows any missing asset in development. A
-    pinned feature is a clone of its tag, and git leaves the bundle out
-    (.gitignore), so without this the upload form of a product that pins
-    dataset gets a 404 for dataset.bundle.js while hubfile's bundle, served
-    by the asset route, loads. Source maps and build files answer 404, as
-    they do there.
-    """
-    if is_build_only(filename):
-        abort(404)
-    dist = os.path.join(_DATASET_ASSETS_DIR, "dist")
-    if not os.path.isfile(os.path.join(dist, filename)):
-        borrowed, folder = dataset_bp._resolve_asset_path("dist", filename)
-        if not borrowed:
-            abort(404)
-        dist = folder
-    response = send_from_directory(dist, filename)
-    mimetype = _ASSET_MIMETYPES.get(os.path.splitext(filename)[1])
-    if mimetype:
-        response.headers["Content-Type"] = mimetype
-    return response
 
 
 @dataset_bp.route("/datasets/retry-sync/<int:dataset_id>", methods=["POST"])

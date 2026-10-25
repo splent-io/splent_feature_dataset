@@ -918,7 +918,8 @@ from dataset 0.1.2 to 0.5).
 
 The pages' scripts are ES modules in `assets/js`, which the SPLENT
 toolchain builds from `frontend/package.json` into three bundles, classic
-scripts in `assets/dist`:
+scripts in `assets/dist`, which the blueprint's asset route serves under
+`/dataset/dist/`, as it serves every feature's:
 
 | Entry | Source | Loaded by | Ships |
 |-------|--------|-----------|-------|

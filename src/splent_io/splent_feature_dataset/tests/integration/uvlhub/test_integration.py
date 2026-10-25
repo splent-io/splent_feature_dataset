@@ -19,7 +19,6 @@ from splent_io.splent_feature_dataset.services import (
     DataSetService,
     DSDownloadRecordService,
 )
-from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
     needs,
@@ -1128,16 +1127,16 @@ def test_api_upload_publish_lookup_happy_path(test_client, provider):
 
 
 # --- Compiled asset serving (nested paths) -------------------------------
-# dist/ holds webpack build artifacts (git-ignored, not built in CI), so these
-# probe the route with a temporary nested tree instead of a real build.
+# dist/ holds what the SPLENT toolchain builds, and the blueprint's asset
+# route serves it, as it serves every feature's: these probe the route with
+# a temporary tree instead of a real build.
 
 
 def test_dist_asset_borrows_a_missing_bundle_from_the_working_copy(
     test_client, tmp_path, monkeypatch
 ):
-    # A pinned feature is a clone of its tag, which has no bundle (git ignores
-    # it), and the dev product serves the working copy's, as the blueprint's
-    # asset route does for hubfile's.
+    # A copy without its bundle, as a clone of a tag before releases
+    # carried one, and the dev product serves the working copy's.
     from splent_io.splent_feature_dataset import dataset_bp
 
     pinned = tmp_path / "pinned" / "splent_io" / "splent_feature_dataset"
@@ -1146,9 +1145,6 @@ def test_dist_asset_borrows_a_missing_bundle_from_the_working_copy(
     dist = working / "splent_feature_dataset" / "assets" / "dist"
     dist.mkdir(parents=True)
     (dist / "dataset.bundle.js").write_text("// the working copy's")
-    monkeypatch.setattr(
-        dataset_routes_edit, "_DATASET_ASSETS_DIR", str(pinned / "assets")
-    )
     monkeypatch.setattr(dataset_bp, "feature_code_path", str(pinned))
     monkeypatch.setenv("WORKING_DIR", str(tmp_path / "workspace"))
 
@@ -1159,11 +1155,17 @@ def test_dist_asset_borrows_a_missing_bundle_from_the_working_copy(
     assert "javascript" in response.headers["Content-Type"]
 
 
+def _built(monkeypatch, tmp_path):
+    from splent_io.splent_feature_dataset import dataset_bp
+
+    monkeypatch.setattr(dataset_bp, "feature_code_path", str(tmp_path))
+    return tmp_path / "assets" / "dist"
+
+
 def test_dist_asset_keeps_the_source_maps_back(test_client, tmp_path, monkeypatch):
-    dist = tmp_path / "dist"
-    dist.mkdir()
+    dist = _built(monkeypatch, tmp_path)
+    dist.mkdir(parents=True)
     (dist / "dataset.bundle.js.map").write_text("{}")
-    monkeypatch.setattr(dataset_routes_edit, "_DATASET_ASSETS_DIR", str(tmp_path))
 
     response = test_client.get("/dataset/dist/dataset.bundle.js.map")
 
@@ -1171,12 +1173,10 @@ def test_dist_asset_keeps_the_source_maps_back(test_client, tmp_path, monkeypatc
 
 
 def test_dist_asset_serves_nested_js(test_client, tmp_path, monkeypatch):
-    # BaseBlueprint's single-segment asset route 404s on nested paths; dist_asset
-    # serves them, a chunk webpack writes in a folder of its own included.
-    nested = tmp_path / "dist" / "models" / "dom"
+    # A chunk webpack writes in a folder of its own.
+    nested = _built(monkeypatch, tmp_path) / "models" / "dom"
     nested.mkdir(parents=True)
     (nested / "model.js").write_text("// probe")
-    monkeypatch.setattr(dataset_routes_edit, "_DATASET_ASSETS_DIR", str(tmp_path))
 
     response = test_client.get("/dataset/dist/models/dom/model.js")
 
@@ -1184,13 +1184,12 @@ def test_dist_asset_serves_nested_js(test_client, tmp_path, monkeypatch):
     assert "javascript" in response.headers["Content-Type"]
 
 
-def test_dist_asset_pins_css_mimetype(test_client, tmp_path, monkeypatch):
-    nested = tmp_path / "dist" / "styles"
-    nested.mkdir(parents=True)
-    (nested / "form.css").write_text("body{}")
-    monkeypatch.setattr(dataset_routes_edit, "_DATASET_ASSETS_DIR", str(tmp_path))
+def test_dist_asset_serves_css_as_css(test_client, tmp_path, monkeypatch):
+    dist = _built(monkeypatch, tmp_path)
+    dist.mkdir(parents=True)
+    (dist / "dataset.css").write_text("body{}")
 
-    response = test_client.get("/dataset/dist/styles/form.css")
+    response = test_client.get("/dataset/dist/dataset.css")
 
     assert response.status_code == 200
     assert "text/css" in response.headers["Content-Type"]
