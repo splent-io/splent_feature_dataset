@@ -1,7 +1,7 @@
 {#
-  Partial: DOI pill (Zenodo-style split) + copy & QR buttons.
+  Partial: identifier pill (Zenodo-style split: DOI, or ID) + copy & QR buttons.
   Inputs:
-    - dataset: DataSet. Uses get_uvlhub_doi(), get_uvlhub_doi_path(), id.
+    - dataset: DataSet. Uses landing_url(), landing_path(), id.
     - qr (optional, default True): show the QR shortcut (opens the QR dialog).
     - copy (optional, default True): show the copy-to-clipboard button.
     - full_width (optional, default False): stretch the pill to fill its container.
@@ -23,10 +23,10 @@
     <div class="doi-pill">
         {#- A DOI, or an identifier of the hub's own, which is no DOI (DL-15). -#}
         <span class="doi-pill-label">{{ dataset.identifier_label() }}</span>
-        <a href="{{ dataset.get_uvlhub_doi() }}" target="_blank"
+        <a href="{{ dataset.landing_url() }}" target="_blank"
            class="doi-pill-value"
-           title="{{ dataset.get_uvlhub_doi_path() }}">
-            {{ dataset.get_uvlhub_doi_path() }}
+           title="{{ dataset.landing_path() }}">
+            {{ dataset.landing_path() }}
         </a>
     </div>
     {% if _copy %}
@@ -44,7 +44,7 @@
        href="{{ url_for('dataset.dataset_qr_by_id', dataset_id=dataset.id) }}"
        target="_blank" rel="noopener"
        data-dataset-id="{{ dataset.id }}"
-       data-doi-url="{{ dataset.get_uvlhub_doi() }}"
+       data-doi-url="{{ dataset.landing_url() }}"
        data-bs-toggle="tooltip" title="{{ _('Show QR') }}"
        aria-label="{{ _('Show QR') }}">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
@@ -52,5 +52,5 @@
         </svg>
     </a>
     {% endif %}
-    <div id="dataset_doi_url_{{ dataset.id }}" hidden>{{ dataset.get_uvlhub_doi() }}</div>
+    <div id="dataset_doi_url_{{ dataset.id }}" hidden>{{ dataset.landing_url() }}</div>
 </div>

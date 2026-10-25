@@ -50,12 +50,12 @@
                             <tr>
                                 <td>
 
-                                    {% if dataset.ds_meta_data.dataset_doi %}
-                                        <a href="{{ dataset.get_uvlhub_doi() }}">
+                                    {% if dataset.is_synchronized() %}
+                                        <a href="{{ dataset.landing_url() }}">
                                             {{ dataset.ds_meta_data.title }}
                                         </a>
                                     {% else %}
-                                        <a href="{{ url_for('dataset.get_unsynchronized_dataset', dataset_id=dataset.id) }}">
+                                        <a href="{{ url_for('dataset.view_draft', dataset_id=dataset.id) }}">
                                             {{ dataset.ds_meta_data.title }}
                                         </a>                                    
                                     {% endif %}

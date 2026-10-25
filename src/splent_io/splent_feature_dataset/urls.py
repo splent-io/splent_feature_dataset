@@ -32,14 +32,15 @@ def site_root() -> str:
 
 def landing_url(dataset) -> str:
     """The public landing of ``dataset``: /doi/<doi>/ for a DOI, or the
-    landing its provider names for an identifier of the hub's own
-    (local_publication's /records/<pid>/). A draft has no DOI and gets
-    ".../doi/None", which API v1 has always answered with."""
+    landing its provider names for an identifier of the hub's own, else
+    the canonical /records/<public_id>/ (local_publication's). A draft has
+    no DOI and gets ".../doi/None", which API v1 has always answered
+    with."""
     from splent_io.splent_feature_dataset.fair_metadata import provider_landing
 
     doi = dataset.ds_meta_data.dataset_doi
     if not doi:
-        landing = provider_landing(dataset)
+        landing = provider_landing(dataset) or record_url(dataset)
         if landing:
             return landing
     if has_request_context() and doi:

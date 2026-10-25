@@ -34,7 +34,7 @@ import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 
-from flask import current_app, has_app_context
+from flask import current_app, has_app_context, url_for
 from splent_framework.services.service_locator import (
     get_service_class,
     register_service,
@@ -274,6 +274,20 @@ class DepositionProvider(ABC):
     #: The scheme of the identifiers it mints: "doi", or the hub's own.
     pid_scheme: str = ""
 
+    @property
+    def syncs_metadata(self) -> bool:
+        """Whether its records keep a copy of the metadata somewhere else,
+        which a change made on the hub has to reach (update_metadata). The
+        pages then speak of synchronizing with it, and My datasets offers to
+        retry a change it did not take, once health_url says it answers.
+
+        By default a provider that mints DOIs does (zenodo's record holds
+        the metadata the DOI resolves to), and one of identifiers of the
+        hub's own does not (local_publication's record is the dataset as it
+        stands, a change is in it once saved). A provider that is neither
+        says so with a class attribute."""
+        return self.pid_scheme == DOI
+
     def is_configured(self) -> bool:
         """Whether the hub has what the provider needs (a token, say). The
         hub does not offer one that has not."""
@@ -283,6 +297,14 @@ class DepositionProvider(ABC):
         """Whether the provider answers right now. Read only, and cheap
         enough to be asked before each publication dialog."""
         return self.is_configured()
+
+    def health_url(self) -> str | None:
+        """Where a page asks whether the provider answers right now, for
+        JSON {"success": bool, "messages": [...]}: by default this
+        feature's /datasets/providers/<name>/health, which asks health().
+        A provider with a check of its own answers its address instead.
+        Asked inside a request."""
+        return url_for("dataset.provider_health", name=self.name)
 
     @abstractmethod
     def create(self, deposit: Deposit) -> str:
@@ -495,3 +517,42 @@ def publication_choices() -> list[tuple[str, str, bool]]:
         if provider.is_configured():
             choices.append((name, provider.label or name, name == default))
     return sorted(choices, key=lambda choice: not choice[2])
+
+
+# ── What the pages say of publishing ─────────────────────────────────────────
+
+
+def page_provider() -> DepositionProvider | None:
+    """The provider the pages speak of when they speak of publishing a
+    draft: the one the publish dialog names first (publication_choices),
+    else the default, else the first installed. Its label names it ("Sync
+    to Zenodo"), and whether it syncs metadata says whether a draft is
+    synchronized with it or published (local_publication's). None when the
+    product installs none, or outside an app. A template global
+    (publication_provider)."""
+    names = provider_names()
+    if not names:
+        return None
+    choices = publication_choices()
+    name = choices[0][0] if choices else default_provider_name()
+    return _build(name if name in names else names[0])
+
+
+def health_url_of(dataset) -> str | None:
+    """Where a page asks whether the provider of ``dataset`` answers (its
+    health_url), None when the product no longer installs it. A template
+    global (publication_health_url)."""
+    provider = provider_of(dataset)
+    return provider.health_url() if provider is not None else None
+
+
+def mints_dois() -> bool:
+    """Whether every provider the product installs mints DOIs (zenodo): the
+    pages then call a dataset's identifier its DOI, as uvlhub always has,
+    and "identifier" otherwise, or without any. A template global
+    (publication_mints_dois)."""
+    names = provider_names()
+    return bool(names) and all(
+        get_service_class(current_app, _registry()[name]).pid_scheme == DOI
+        for name in names
+    )

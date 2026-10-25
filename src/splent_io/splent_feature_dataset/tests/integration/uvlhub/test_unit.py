@@ -39,16 +39,16 @@ def test_current_dataset_type_is_draft_without_doi():
     assert DatasetCommands._current_type(_dataset_for_type(doi=None)) == "draft"
 
 
-def test_current_dataset_type_is_zenodo_with_doi():
+def test_current_dataset_type_is_published_with_doi():
     assert (
         DatasetCommands._current_type(_dataset_for_type(doi="10.5072/zenodo.1"))
-        == "zenodo"
+        == "published"
     )
 
 
 def test_current_dataset_type_is_anonymous_when_flagged():
     ds = _dataset_for_type(doi="10.5072/zenodo.1", anonymous=True)
-    assert DatasetCommands._current_type(ds) == "zenodo_anonymous"
+    assert DatasetCommands._current_type(ds) == "anonymous"
 
 
 # --- Who may delete a dataset (is_deletable / can_be_deleted_by) ----------

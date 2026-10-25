@@ -210,7 +210,7 @@ def notify_credited(dataset, entries=None) -> int:
             continue
         body = (
             f'The dataset "{title}" on {site} credits you as one of its authors:\n'
-            f"{dataset.get_uvlhub_doi()}\n\n"
+            f"{dataset.landing_url()}\n\n"
             "If you should not be credited, or the credit says something "
             f"wrong about you, ask for it to be corrected here:\n{_claim_url(dataset)}"
         )
@@ -279,7 +279,7 @@ def send_claim(dataset, name, email, kind, message, author=None) -> int:
     about = f"\nAbout the author: {clean_text(author)}" if author else ""
     body = (
         f'{name} <{email}> asks about the authorship of "{title}" on {site}:\n'
-        f"{dataset.get_uvlhub_doi()}\n\n"
+        f"{dataset.landing_url()}\n\n"
         f"Request: {CLAIM_KINDS[kind]}{about}\n\n{message}\n\n"
         "Answer them at the address above. A correction of a published "
         "dataset is an edit of its metadata; taking it down is its "

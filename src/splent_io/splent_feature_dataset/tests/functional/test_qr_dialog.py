@@ -68,8 +68,10 @@ def test_no_page_carries_the_qr_dialog(
 
 @pytest.mark.parametrize("page", ["/", DOI_PAGE])
 def test_the_pages_with_a_qr_button_load_the_script_that_builds_it(
-    test_client, make_user, make_dataset, page
+    test_client, make_user, make_dataset, page, provider
 ):
+    # The provider mints DOIs, so the dialog names the DOI (DATASET_QR's
+    # words name the identifier on a hub of identifiers of its own).
     dataset_id = _setup(test_client, make_user, make_dataset)
 
     body = test_client.get(page).get_data(as_text=True)
@@ -81,7 +83,9 @@ def test_the_pages_with_a_qr_button_load_the_script_that_builds_it(
         assert f'{attribute}="{word}"' in body
 
 
-def test_the_dialog_speaks_the_language_of_the_page(spanish, make_user, make_dataset):
+def test_the_dialog_speaks_the_language_of_the_page(
+    spanish, make_user, make_dataset, provider
+):
     _setup(spanish, make_user, make_dataset)
 
     body = spanish.get(DOI_PAGE).get_data(as_text=True)

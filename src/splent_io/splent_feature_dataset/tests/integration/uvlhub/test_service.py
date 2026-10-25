@@ -20,7 +20,10 @@ from splent_io.splent_feature_dataset.publication import (
     ProviderUnavailable,
     PublicationFailed,
 )
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import upper
+from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
+    needs,
+    upper,
+)
 
 pytestmark = pytest.mark.service
 
@@ -1147,7 +1150,8 @@ def test_request_ownership_transfer_moves_nothing_until_it_is_accepted(
 ):
     # A dataset carries a permanent Zenodo DOI and shows up in its owner's
     # public listings, so an account that never asked for it must be able to
-    # refuse.
+    # refuse. The offer is mailed to it.
+    needs("mail")
     from splent_io.splent_feature_auth.repositories import UserRepository
     from splent_io.splent_feature_dataset.models import DatasetTransferStatus
 

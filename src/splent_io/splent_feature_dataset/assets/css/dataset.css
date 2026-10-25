@@ -688,15 +688,16 @@
     display: none;
 }
 
-/* The Z of Zenodo on the sync buttons and the retry dialog. */
-.dataset-zenodo-mark {
+/* The initial of a dataset's provider (the Z of Zenodo) on the retry
+   buttons and their dialog. */
+.dataset-provider-mark {
     font-family: sans-serif;
     font-size: 1rem;
     font-weight: 700;
     line-height: 1;
 }
 
-.dataset-zenodo-mark-lg {
+.dataset-provider-mark-lg {
     font-size: 1.6rem;
 }
 

@@ -1,9 +1,9 @@
 {% extends shell('app') %}
 {% from "dataset/_icons.html" import icon %}
 
-{#- What the DOI of a withdrawn dataset answers (DL-2), with a 410, or a 451
-    when the law took it down: how to cite it, why and when it went, and the
-    record at its publisher, which keeps the DOI. Nothing of the dataset is
+{#- What the identifier of a withdrawn dataset answers (DL-2), with a 410,
+    or a 451 when the law took it down: how to cite it, why and when it went,
+    and the record at its publisher, which keeps the DOI, when it has one. Nothing of the dataset is
     served here: no files, no description, no metadata to harvest. -#}
 {% set title = tombstone.title %}
 
@@ -37,7 +37,7 @@
                     <div>
                         <strong>{{ tombstone.reason_label }}.</strong>
                         {% if tombstone.note %}<span class="d-block mt-1">{{ tombstone.note }}</span>{% endif %}
-                        <span class="d-block mt-1 small">{{ _('Its DOI stays permanent, and keeps leading here.') }}</span>
+                        <span class="d-block mt-1 small">{{ _('Its DOI stays permanent, and keeps leading here.') if dataset.has_doi() else _('Its identifier stays permanent, and keeps leading here.') }}</span>
                     </div>
                 </div>
 

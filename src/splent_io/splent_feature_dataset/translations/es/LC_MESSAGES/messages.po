@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-21 09:27+0000\n"
+"POT-Creation-Date: 2026-10-25 13:14+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -16,128 +16,436 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:54
+#: src/splent_io/splent_feature_dataset/__init__.py:170
 msgid "Datasets"
 msgstr "Datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:57
+#: src/splent_io/splent_feature_dataset/__init__.py:173
 msgid "Upload dataset"
 msgstr "Subir dataset"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:66
+#: src/splent_io/splent_feature_dataset/__init__.py:182
 msgid "My datasets"
 msgstr "Mis datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:99
+#: src/splent_io/splent_feature_dataset/__init__.py:220
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:101
+#: src/splent_io/splent_feature_dataset/__init__.py:222
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
 
-#: src/splent_io/splent_feature_dataset/routes.py:73
+#: src/splent_io/splent_feature_dataset/routes.py:97
+#, python-format
+msgid "%(provider)s is not set up on this hub."
+msgstr "%(provider)s no está configurado en este hub."
+
+#: src/splent_io/splent_feature_dataset/routes.py:101
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:536
+#, python-format
+msgid "%(provider)s is currently unavailable."
+msgstr "%(provider)s no está disponible en este momento."
+
+#: src/splent_io/splent_feature_dataset/routes.py:119
 msgid "Choose at least one format to download."
 msgstr "Elige al menos un formato para descargar."
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:34
+#: src/splent_io/splent_feature_dataset/stacked.py:62
+msgid "file"
+msgstr "fichero"
+
+#: src/splent_io/splent_feature_dataset/stacked.py:62
+msgid "files"
+msgstr "ficheros"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:36
 msgid "Copied!"
 msgstr "¡Copiado!"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:35
-#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:36
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:37
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:38
 msgid "Copy DOI"
 msgstr "Copiar DOI"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:46
-#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:47
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:37
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:38
+msgid "Copy link"
+msgstr "Copiar enlace"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:48
+#: src/splent_io/splent_feature_dataset/templates/dataset/_doi_pill.html:49
 msgid "Show QR"
 msgstr "Mostrar QR"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:11
+#: src/splent_io/splent_feature_dataset/templates/dataset/_format_menu.html:26
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:100
+msgid "Formats"
+msgstr "Formatos"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_format_menu.html:38
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:110
+msgid "Download"
+msgstr "Descargar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:112
+#, python-format
+msgid "Published on %(provider)s"
+msgstr "Publicado en %(provider)s"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:113
+#, python-format
+msgid "Published anonymously on %(provider)s"
+msgstr "Publicado de forma anónima en %(provider)s"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:138
+#, python-format
+msgid ""
+"Saving never publishes. You publish the draft from My datasets when it is"
+" ready, which mints its %(identifier)s for good."
+msgstr ""
+"Guardar nunca publica. Publicas el borrador desde Mis datasets cuando "
+"esté listo, y eso le asigna su %(identifier)s para siempre."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:138
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:17
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:40
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:296
+msgid "identifier"
+msgstr "identificador"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:18
+#, python-format
+msgid "Sync to %(provider)s and make public"
+msgstr "Sincronizar con %(provider)s y hacer público"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:18
+msgid "Publish"
+msgstr "Publicar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:40
+#, python-format
+msgid ""
+"A published dataset cannot be deleted: its %(identifier)s has to keep "
+"leading to it. An administrator can withdraw it"
+msgstr ""
+"Un dataset publicado no se puede borrar: su %(identifier)s tiene que "
+"seguir llevando a él. Un administrador puede retirarlo"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:84
+msgid "Synchronized datasets"
+msgstr "Datasets sincronizados"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:84
+msgid "Published datasets"
+msgstr "Datasets publicados"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:93
+msgid "Dataset DOI"
+msgstr "DOI del dataset"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:93
+msgid "Identifier"
+msgstr "Identificador"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:113
+#, python-format
+msgid "Pending %(provider)s sync"
+msgstr "Pendiente de sincronizar con %(provider)s"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:155
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:156
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:298
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:538
+#, python-format
+msgid "Retry sync to %(provider)s"
+msgstr "Reintentar la sincronización con %(provider)s"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:184
+msgid "No synchronized datasets found."
+msgstr "No hay datasets sincronizados."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:184
+msgid "No published datasets found."
+msgstr "No hay datasets publicados."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:194
+msgid "Unsynchronized datasets"
+msgstr "Datasets sin sincronizar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:194
+msgid "Drafts"
+msgstr "Borradores"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:221
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:102
+msgid "Unsynchronized"
+msgstr "Sin sincronizar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:221
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:102
+msgid "Draft"
+msgstr "Borrador"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:311
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:539
+#, python-format
+msgid "This will attempt to push the pending metadata changes to %(provider)s."
+msgstr "Se intentará enviar a %(provider)s los cambios de metadatos pendientes."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:340
+#, python-format
+msgid "Confirm sync to %(provider)s and make public"
+msgstr "Confirmar la sincronización con %(provider)s y hacerlo público"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:340
+#, python-format
+msgid "Publish on %(provider)s"
+msgstr "Publicar en %(provider)s"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:348
+#, python-format
+msgid ""
+"Once synchronized, the dataset will be published permanently on "
+"%(provider)s."
+msgstr ""
+"Una vez sincronizado, el dataset quedará publicado para siempre en "
+"%(provider)s."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:350
+#, python-format
+msgid ""
+"Once published, the dataset is public on %(provider)s for good, under an "
+"identifier of its own."
+msgstr ""
+"Una vez publicado, el dataset es público en %(provider)s para siempre, "
+"con un identificador propio."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:352
+msgid "This action cannot be undone."
+msgstr "Esta acción no se puede deshacer."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:365
+#, python-format
+msgid ""
+"Synchronization with %(provider)s is required for your dataset to become "
+"public."
+msgstr "Tu dataset solo se hace público al sincronizarlo con %(provider)s."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:365
+msgid "Publishing is what makes your dataset public."
+msgstr "Publicarlo es lo que hace público tu dataset."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:366
+msgid "An anonymous draft is published anonymously: the record names nobody."
+msgstr ""
+"Un borrador anónimo se publica de forma anónima: el registro no nombra a "
+"nadie."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:380
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:442
+msgid "Sync now"
+msgstr "Sincronizar ahora"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:380
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:442
+msgid "Publish now"
+msgstr "Publicar ahora"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:408
+#, python-format
+msgid ""
+"Only a draft is deleted. A published dataset keeps its %(identifier)s, "
+"and an administrator can withdraw it."
+msgstr ""
+"Solo se borra un borrador. Un dataset publicado conserva su "
+"%(identifier)s, y un administrador puede retirarlo."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:441
+msgid "Synchronizing..."
+msgstr "Sincronizando..."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:441
+msgid "Publishing..."
+msgstr "Publicando..."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:443
+msgid "Dataset synchronized!"
+msgstr "¡Dataset sincronizado!"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:443
+msgid "Dataset published!"
+msgstr "¡Dataset publicado!"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:444
+msgid "Failed to sync dataset."
+msgstr "No se pudo sincronizar el dataset."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:444
+msgid "Failed to publish dataset."
+msgstr "No se pudo publicar el dataset."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:533
+#, python-format
+msgid "Checking %(provider)s connection…"
+msgstr "Comprobando la conexión con %(provider)s…"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:534
+#, python-format
+msgid "%(provider)s is now available."
+msgstr "%(provider)s ya está disponible."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:535
+msgid "The connection has been restored. Your pending changes can now be pushed."
+msgstr ""
+"La conexión se ha restablecido. Ya se pueden enviar tus cambios "
+"pendientes."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:537
+#, python-format
+msgid ""
+"Metadata changes are saved locally but could not be pushed to "
+"%(provider)s."
+msgstr ""
+"Los cambios de metadatos se han guardado en local pero no se han podido "
+"enviar a %(provider)s."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:28
+msgid "Withdrawn"
+msgstr "Retirado"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:40
+msgid "Its DOI stays permanent, and keeps leading here."
+msgstr "Su DOI sigue siendo permanente, y sigue llevando aquí."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:40
+msgid "Its identifier stays permanent, and keeps leading here."
+msgstr "Su identificador sigue siendo permanente, y sigue llevando aquí."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:44
+msgid "How to cite it"
+msgstr "Cómo citarlo"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:48
+msgid "The record"
+msgstr "El registro"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:57
+msgid "The record at its publisher"
+msgstr "El registro donde se publicó"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:59
+msgid "This dataset is local."
+msgstr "Este dataset es local."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:60
+#, python-format
+msgid ""
+"It has not been synchronized with %(provider)s yet, so it is only stored "
+"locally and is not publicly visible."
+msgstr ""
+"Todavía no se ha sincronizado con %(provider)s, así que solo está "
+"guardado en local y no es visible públicamente."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:62
+msgid "This dataset is a draft."
+msgstr "Este dataset es un borrador."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:63
+msgid "It is not published yet, so it is not publicly visible."
+msgstr "Todavía no está publicado, así que no es visible públicamente."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:66
+msgid "Publish it from My datasets."
+msgstr "Publícalo desde Mis datasets."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:74
+#, python-format
+msgid "There is no connection to %(provider)s."
+msgstr "No hay conexión con %(provider)s."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:75
+#, python-format
+msgid ""
+"Metadata changes are saved locally but could not be pushed to "
+"%(provider)s, so the public record is out of date until the connection is"
+" restored."
+msgstr ""
+"Los cambios de metadatos se han guardado en local pero no se han podido "
+"enviar a %(provider)s, así que el registro público estará desactualizado "
+"hasta que vuelva la conexión."
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:269
+#, python-format
+msgid "No %(nouns)s in this dataset yet"
+msgstr "Todavía no hay %(nouns)s en este dataset"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:296
+#, python-format
+msgid ""
+"Its %(identifier)s stays, and answers with a tombstone: how to cite it, "
+"and why it went."
+msgstr ""
+"Su %(identifier)s se mantiene, y responde con una lápida: cómo citarlo y "
+"por qué se retiró."
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:12
 msgid "Dataset QR"
 msgstr "QR del dataset"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:12
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:13
 msgid "Close"
 msgstr "Cerrar"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:13
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:14
 msgid "QR code of the dataset DOI"
 msgstr "Código QR del DOI del dataset"
 
 #: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:14
+msgid "QR code of the dataset identifier"
+msgstr "Código QR del identificador del dataset"
+
+#: src/splent_io/splent_feature_dataset/templates/hooks/dataset_layout_scripts.html:15
 msgid "Download as"
 msgstr "Descargar como"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:50
-msgid "This dataset is local."
-msgstr "Este dataset es local."
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:51
-msgid ""
-"It has not been synchronized with Zenodo yet, so it is only stored "
-"locally and is not publicly visible."
-msgstr ""
-"Todavía no se ha sincronizado con Zenodo, así que solo está guardado en "
-"local y no es visible públicamente."
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:53
-msgid "Publish it from My datasets."
-msgstr "Publícalo desde Mis datasets."
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:63
-msgid "There is no connection to Zenodo."
-msgstr "No hay conexión con Zenodo."
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:64
-msgid ""
-"Metadata changes are saved locally but could not be pushed to Zenodo, so "
-"the public record is out of date until the connection is restored."
-msgstr ""
-"Los cambios de metadatos se han guardado en local pero no se han podido "
-"enviar a Zenodo, así que el registro público estará desactualizado hasta "
-"que vuelva la conexión."
-
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:12
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:16
 msgid "Top datasets"
 msgstr "Datasets destacados"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:30
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:33
 msgid "Community rating"
 msgstr "Valoración de la comunidad"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:31
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:34
 #, python-format
 msgid "%(num)d like"
 msgid_plural "%(num)d likes"
 msgstr[0] "%(num)d me gusta"
 msgstr[1] "%(num)d me gusta"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:35
 #, python-format
 msgid "%(num)d dislike"
 msgid_plural "%(num)d dislikes"
 msgstr[0] "%(num)d no me gusta"
 msgstr[1] "%(num)d no me gusta"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:39
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:42
 msgid "Anonymous"
 msgstr "Anónimo"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:84
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:87
 msgid "View"
 msgstr "Ver"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:90
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:93
 #, python-format
 msgid "Download (%(size)s)"
 msgstr "Descargar (%(size)s)"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:97
-msgid "Formats"
-msgstr "Formatos"
+#: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html:14
+#: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html:16
+msgid "Download all"
+msgstr "Descargar todo"
 
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:107
-msgid "Download"
-msgstr "Descargar"

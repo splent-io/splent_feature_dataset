@@ -24,6 +24,15 @@ def upper(module: str):
     return importlib.import_module(f"splent_io.splent_feature_{module}")
 
 
+def needs(feature: str) -> None:
+    """Skip the test when the app does not load ``feature``: what it checks
+    is that feature's part (orcid's sign-in link, identities' ORCID
+    accounts, mail's notices), which the app of a product that lacks it,
+    or a neutral app, does not have."""
+    if _app is None or feature not in _app.blueprints:
+        pytest.skip(f"the app has no {feature}")
+
+
 def uvl_layer(module: str, merged: str):
     """A module of the UVL layer: the uvl feature's when the app loads it,
     else the one of the feature uvl merged (``merged``: flamapy.services,

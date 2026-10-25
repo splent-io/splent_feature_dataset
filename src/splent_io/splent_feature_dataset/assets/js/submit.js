@@ -91,7 +91,7 @@ export function initializeSubmit() {
             showError(duplicate);
             return;
         }
-        const anonymous = document.querySelector('input[name="dataset_type"]:checked')?.value === 'zenodo_anonymous';
+        const anonymous = document.querySelector('input[name="dataset_type"]:checked')?.value === 'anonymous';
         if (!anonymous && !declarationGiven()) {
             showError("Confirm that you may credit your co-authors, in the authors' step.");
             return;

@@ -49,9 +49,37 @@ from splent_io.splent_feature_dataset.stacked import required
 
 logger = logging.getLogger(__name__)
 
-#: What a dataset_type may be: before publication it only says whether the
-#: draft names its authors (DS-4).
-DATASET_TYPES = ("draft", "zenodo", "zenodo_anonymous")
+
+class FileRefused(DatasetMetadataValidationError):
+    """A file the hub does not take (hubfile's ingest refused it: its type,
+    its size, its check), with the status the refusal carries: 413 for one
+    too big, 400 otherwise."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+#: What a dataset_type may be (DS-4). Before publication it only says
+#: whether the draft names its authors, "draft", or nobody, "anonymous",
+#: which a published dataset keeps; "published" is one that names them.
+DATASET_TYPES = ("draft", "anonymous", "published")
+#: uvlhub's names for two of them, which its forms and the scripts written
+#: for it send: taken as theirs.
+LEGACY_DATASET_TYPES = {"zenodo": "published", "zenodo_anonymous": "anonymous"}
+
+
+def read_dataset_type(value, default: str = "draft") -> str:
+    """The dataset_type ``value`` names, ``default`` for none, with uvlhub's
+    names read as theirs. DatasetMetadataValidationError for another."""
+    dataset_type = str(value or default).strip()
+    dataset_type = LEGACY_DATASET_TYPES.get(dataset_type, dataset_type)
+    if dataset_type not in DATASET_TYPES:
+        raise DatasetMetadataValidationError(
+            f"Invalid dataset type '{value}'. Allowed values: "
+            f"{', '.join(DATASET_TYPES)}."
+        )
+    return dataset_type
 
 
 def _column_length(column) -> int:
@@ -188,12 +216,7 @@ class DatasetDraft:
                     f"Unknown publication type: {publication_type}."
                 )
 
-        if (dataset_type or "draft") not in DATASET_TYPES:
-            raise DatasetMetadataValidationError(
-                f"Invalid dataset type '{dataset_type}'. Allowed values: "
-                f"{', '.join(DATASET_TYPES)}."
-            )
-        anonymous = dataset_type == "zenodo_anonymous"
+        anonymous = read_dataset_type(dataset_type) == "anonymous"
         draft = cls(
             title=clean_title(title),
             description=clean_description(description) or default_description,
@@ -276,7 +299,7 @@ class CreateDataset:
             staged = uploads.stage_bytes(upload, "content", filename, content)
         except uploads.UploadError as error:
             self.session.rollback()
-            raise DatasetMetadataValidationError(str(error))
+            raise FileRefused(str(error), status=getattr(error, "status", 400))
         return self._create(user, draft, uploads, upload, staged, api_publisher)
 
     def _create(self, user, draft, uploads, upload, staged, api_publisher=None):
@@ -341,6 +364,55 @@ class CreateDataset:
         return dataset
 
 
+def _api_draft(user, title, description, authors, default_description):
+    """The DatasetDraft of an upload by API v1: ``authors`` as the request
+    sent them, which is the depositor's declaration that the co-authors
+    know (credits.py), or the uploading account's profile when it sent
+    none."""
+    declared = authors is not None
+    if authors is None:
+        author = author_rules.profile_author(getattr(user, "profile", None))
+        authors = [author] if author else []
+    return DatasetDraft.build(
+        title=title,
+        description=description,
+        authors=authors,
+        default_description=default_description,
+        max_authors=author_rules.MAX_API_AUTHORS,
+        depositor=user,
+        declared=declared,
+    )
+
+
+def file_draft(
+    user,
+    title,
+    filename: str,
+    content: bytes,
+    description="",
+    authors=None,
+    api_publisher=None,
+) -> DataSet:
+    """A draft made of one file of any kind, ``content`` named ``filename``:
+    API v1's upload on a hub without the UVL layer, in one transaction.
+
+    The file goes through hubfile's ingest as every file that comes in does:
+    its type is the one its name says (artifacts.type_for, so
+    HUBFILE_FILE_EXTENSIONS on a hub of any file), and it is refused when
+    the hub takes no such file, when it is bigger than its type allows
+    (FileRefused with 413) or when the type's check finds it wrong. Its
+    bytes are kept as they came, and its name too. ``authors`` and
+    ``api_publisher`` as import_draft's.
+    """
+    draft = _api_draft(user, title, description, authors, "")
+    name = os.path.basename((filename or "").replace("\\", "/")).strip()
+    if not name:
+        raise DatasetMetadataValidationError("The file has no name.")
+    return CreateDataset().from_content(
+        user, draft, name, content, api_publisher=api_publisher
+    )
+
+
 def import_draft(
     user,
     title,
@@ -369,20 +441,7 @@ def import_draft(
 
     if not (content or "").strip():
         raise DatasetMetadataValidationError("UVL content is required.")
-    declared = authors is not None
-    if authors is None:
-        author = author_rules.profile_author(getattr(user, "profile", None))
-        authors = [author] if author else []
-
-    draft = DatasetDraft.build(
-        title=title,
-        description=description,
-        authors=authors,
-        default_description="Imported from flamapyIDE.",
-        max_authors=author_rules.MAX_API_AUTHORS,
-        depositor=user,
-        declared=declared,
-    )
+    draft = _api_draft(user, title, description, authors, "Imported from flamapyIDE.")
     # The name as it was written, Unicode and all (hubfile's uploads clean
     # it), or the title's: secure_filename turned 模型.uvl into "uvl" (DL-4).
     name = os.path.basename((filename or "").replace("\\", "/")).strip()

@@ -1,15 +1,16 @@
 {# What every page that shows datasets needs from the layout:
-   assets/js/layout.js, which opens the QR dialog of the DOI pills, copies a
-   DOI, and drives the format menus of the dataset page, My datasets, the
-   header and the home section. None of it needs a script of the shell, so
-   the pills and the menus work in any shell.
+   assets/js/layout.js, which opens the QR dialog of the identifier pills,
+   copies an identifier, and drives the format menus of the dataset page,
+   My datasets, the header and the home section. None of it needs a script
+   of the shell, so the pills and the menus work in any shell.
 
    The dialog itself is on no page. The script builds it the first time a
    QR button is pressed, in the words its tag carries here, so a page with
-   no QR button (the admin panel's, a form) holds no heading of it. #}
+   no QR button (the admin panel's, a form) holds no heading of it. It names
+   the identifier a DOI on a hub whose providers mint DOIs. #}
 <script src="{{ url_for('dataset.assets', subfolder='js', filename='layout.js') }}"
         data-qr-title="{{ _('Dataset QR') }}"
         data-qr-close="{{ _('Close') }}"
-        data-qr-image-alt="{{ _('QR code of the dataset DOI') }}"
+        data-qr-image-alt="{{ _('QR code of the dataset DOI') if publication_mints_dois() else _('QR code of the dataset identifier') }}"
         data-qr-download-as="{{ _('Download as') }}"
         defer></script>

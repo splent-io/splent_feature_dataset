@@ -77,6 +77,40 @@ answers in Bootstrap toasts. The libraries the form's bundle takes ship in
 `assets/vendor/npm`, each with its licence, which the wheel carries too:
 TinyMCE (GPL-2.0-or-later), Mustache, SortableJS and Tagify (MIT).
 
+What the pages say of publishing and of the files comes from what the
+product installs, never from a product's copy of a template:
+
+- **The provider** the publish step names (`publication_provider()`, the
+  first the dialog offers): its `label`, and whether it `syncs_metadata`.
+  One that does, as zenodo, reads as uvlhub always has: "Synchronized
+  datasets" and "Unsynchronized datasets", "Sync to Zenodo and make
+  public", "This dataset is local. It has not been synchronized with
+  Zenodo yet". One that does not, as local_publication, reads "Published
+  datasets" and "Drafts", "Publish", "Publish on this hub", "This dataset
+  is a draft". A published dataset's own messages (its pending sync, the
+  retry, "View on Zenodo", the edit form's "Published on this hub") name
+  the provider that published it.
+- **The identifier**: "DOI" while every provider installed mints DOIs
+  (`publication_mints_dois()`), "identifier" otherwise: My datasets'
+  column ("Dataset DOI" or "Identifier"), the form's "mints its DOI for
+  good", the QR dialog. A published dataset's pill, tooltip and tombstone
+  say DOI or ID as the dataset is (`DataSet.identifier_label()`).
+- **The files**: "2 files", unless the feature that knows them names them
+  (`dataset.files.nouns`): uvl's are models, as uvlhub's always were. The
+  form's "Upload UVL files" is hubfile's `hubfile_files_noun`.
+
+Each of these strings is translatable, with the Spanish catalog.
+
+The addresses that named Zenodo's sync have neutral ones beside them: a
+draft's page is `/datasets/<id>/draft/` (`dataset.view_draft`), which the
+pages link, and `/datasets/unsynchronized/<id>/` answers the same; the
+publish step answers at `/datasets/<id>/publish` (`dataset.publish_dataset`)
+and at `/datasets/sync/<id>`. My datasets still posts to the second: nginx
+gives it the long timeout a publication waits for
+(`NGINX_LONG_REQUEST_TIMEOUT`), and the first once nginx's location names
+it. The retry of a metadata change, `/datasets/retry-sync/<id>`, is only
+offered for a provider that syncs metadata, so it keeps its name.
+
 ## Menus
 
 dataset registers a section of its own, `datasets` ("Datasets", order 110,
@@ -138,6 +172,13 @@ publish it) takes the one its metadata implies, the rule the migrations
 `dataset0002_lifecycle` and `dataset0005_neutral_pid` applied to the rows
 already stored: a DOI is its identifier, and a deposition is zenodo's.
 
+`splent db:seed` makes four sample datasets (`seeders.py`). On a hub whose
+providers mint DOIs (uvlhub) they are published records as uvlhub 2.12 held
+them, with the sample DOIs `10.1234/datasetN`, whose files uvl's seeder
+stores. On any other hub they are drafts: no false DOI, and no published
+dataset without a file. Their files, and their metrics, are the seeder's of
+the feature that knows them.
+
 ## Publishing through a provider
 
 A dataset is published by a provider: zenodo deposits it on Zenodo with a
@@ -163,7 +204,10 @@ def init_feature(app):
 | `delete_unpublished(record_id)` | Deletes a draft that was never published (PB-3) |
 | `discard(record_id)` | Drops the changes of a published record open for editing |
 | `update_metadata(record_id, deposit)` | Sends a published record's new metadata |
-| `landing_url(pid)`, `record_url(record_id)` | Where the record is read: on the hub (None for the `/doi` landing), and at the provider |
+| `landing_url(pid)`, `record_url(record_id)` | Where the record is read: on the hub (None for the `/doi` landing, or `/records/<public_id>/` for an identifier of the hub's own), and at the provider |
+| `deposition_id(record_id)` | The record id as the number API v1's `deposition_id` holds, for a provider whose ids are numbers (zenodo's); None otherwise |
+| `health()`, `health_url()` | Whether it answers now, and where a page asks it: `/datasets/providers/<name>/health` by default, which calls `health()` and answers `{"success", "messages"}` |
+| `syncs_metadata` | Whether its records keep a copy of the metadata elsewhere, which a change made on the hub has to reach. By default a provider that mints DOIs does (zenodo) and one of the hub's own identifiers does not (local_publication); a provider that is neither sets it |
 
 What a provider is handed is neutral: a `Deposit`, built by
 `fair_metadata.deposit_for` from the same fields and rules as the DataCite
@@ -254,6 +298,13 @@ uses the API adds dataset_api.
 
 What follows is what v1 answers, whoever serves it.
 
+The upload takes a UVL model on a hub with the UVL layer, as uvlhub's
+always did (`uvl_file` or `file`, `uvl_content` or `content`), and on a hub
+without it a file of any kind the hub takes (`file` or `uvl_file`, or
+`content` with its `filename`), which hubfile's ingest takes or refuses,
+`HUBFILE_FILE_EXTENSIONS` deciding (0.12.0). Both answer `files_created`
+next to `feature_models_created`.
+
 `POST /api/v1/datasets/<id>/publish` and `/new-version` keep v1's contract
 with the clients that call them, the marketplace's `uvlhub.py` first (D5,
 option a): 200 only with the identifier minted, after the wait; past it a
@@ -312,12 +363,16 @@ as SQL, for the listings, the counters and the exports.
 `/api/v1/me/datasets` lists the token owner's datasets that are not public
 yet, with their `status` and `visibility`.
 
-Publishing mints a DOI nobody can take back, so it happens only on purpose.
-The upload and the edit form save a draft, whatever type they are sent;
-before publication the type only says whether the dataset names its
-authors. Publishing is a step of its own: My datasets' dialog, whose POST
-to `/datasets/sync/<id>` carries the form's CSRF token and the dialog's
-confirmation (`confirm`), or the API's `/api/v1/datasets/<id>/publish`.
+Publishing mints an identifier nobody can take back (a DOI at Zenodo), so
+it happens only on purpose. The upload and the edit form save a draft,
+whatever type they are sent; before publication the type only says whether
+the dataset names its authors: `dataset_type` is `draft`, `anonymous` or,
+for a published one, `published`, and uvlhub's `zenodo` and
+`zenodo_anonymous` are taken as `published` and `anonymous`. Publishing is
+a step of its own: My datasets' dialog, whose POST to `/datasets/sync/<id>`
+(or `/datasets/<id>/publish`) carries the form's CSRF token and the
+dialog's confirmation (`confirm`), or the API's
+`/api/v1/datasets/<id>/publish`.
 A published dataset never goes back to draft nor changes its anonymity.
 An account carried over from an older site (auth 1.23's `legacy_v2`
 accounts, which sign in unconfirmed) confirms its address before the web
@@ -396,7 +451,11 @@ and either the whole of it is there or nothing is (DL-3).
   the content handed over, staged in an upload of its own in the same
   transaction. Each file was checked as its type asks when it
   came in (hubfile's registry of file types: a UVL model that does not
-  parse is refused), so a refused ZIP leaves no draft behind.
+  parse is refused), so a refused ZIP leaves no draft behind. API v1's
+  upload is `import_draft` on a hub with the UVL layer (a UVL model, as
+  uvlhub's) and `file_draft` on one without it: a file of any kind the hub
+  takes, its bytes and name as they came, refused as hubfile's ingest says
+  (`FileRefused`, 413 for one bigger than its type takes).
 - One transaction makes the metadata, the dataset, its authors and its
   files. A dataset needs at least one file of a type the hub takes. A
   rollback takes the files away from the dataset and leaves the upload as
@@ -539,11 +598,11 @@ published version of its lineage, with `Link: <...>; rel="latest-version"`
 (CT-4), as Zenodo resolves it; the CLI's `spl:outdated` follows it. A DOI
 that is neither a version's nor a concept's is still a 404.
 
-local_publication 0.1.0 answers `/records/<pid>/` for the identifiers it
-mints, at the same address. dataset registers it first (the provider loads
-after it), answers an id that is a public id, and hands any other to the
-view the provider registered for the same rule (`routes.next_view`), so
-both resolve without either naming the other.
+local_publication publishes a dataset under its public id (0.2.0), so
+`/records/<public_id>/` is the landing of its identifiers too, and it serves
+no route of its own. The view that handed the ids this feature did not
+know to local_publication 0.1.0's (`routes.next_view`) went in 0.12.0: a
+product that pins local_publication pins 0.2.0 or later with it.
 
 The downgrade drops the three columns. The public ids are kept nowhere
 else: an upgrade after a downgrade mints others, and the `/records/`
@@ -571,7 +630,17 @@ part does (DL-8), and the models read no request and call no service:
 `DatasetCommands`, `LineageService` and `TransferService` are registered in
 the service locator, so a product refines them as any service. The metrics
 of new metadata (`DSMetrics`) are made with it, no longer in the middle of
-the flush that saves it, which SQLAlchemy warned about.
+the flush that saves it, which SQLAlchemy warned about. They are uvlhub
+2.12's UVL metrics, kept for its rows: this feature reads none of them. What
+a dataset holds is counted by the features that know its files, which give
+explore its facets (uvl the models, factlabel the features).
+
+`DataSet.landing_url()` and `landing_path()` are a dataset's landing;
+`get_uvlhub_doi()` and `get_uvlhub_doi_path()`, uvlhub's names for them,
+stay for one minor. `DataSet.deposition_id()` reads the record id through
+its provider (`publisher_record_id`), the column of uvlhub 2.12
+(`ds_meta_data.deposition_id`) only for a provider the product no longer
+installs.
 
 ## Where the files live
 
@@ -634,6 +703,7 @@ when the feature is missing.
 | `dataset.view.meta` | The metadata column of the dataset page | hubfile (file tree), rating |
 | `dataset.view.workbench` | The body of the dataset page | hubfile |
 | `dataset.view.scripts` | The end of the dataset page | hubfile |
+| `dataset.files.nouns` | What the pages call a dataset's files, `{"noun", "nouns"}` (`dataset_files_nouns()`) | uvl, with model and models on a hub of UVL models |
 
 The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
 argument, those of `dataset.view.*` get the dataset, and those of

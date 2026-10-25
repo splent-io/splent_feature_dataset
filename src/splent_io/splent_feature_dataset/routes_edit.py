@@ -48,7 +48,11 @@ from splent_io.splent_feature_auth.decorators import (
 from splent_io.splent_feature_dataset import authors as author_rules
 from splent_io.splent_feature_dataset import credits, dataset_bp
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
+from splent_io.splent_feature_dataset.creation import (
+    CreateDataset,
+    DatasetDraft,
+    read_dataset_type,
+)
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.editing import CONFIRM_NAMED_FIELD
 from splent_io.splent_feature_dataset.errors import (
@@ -61,6 +65,7 @@ from splent_io.splent_feature_dataset.policy import AddressUnconfirmed, Publicat
 from splent_io.splent_feature_dataset.publication import (
     ProviderError,
     PublicationFailed,
+    mints_dois,
 )
 from splent_io.splent_feature_dataset.publishing import (
     PUBLISHED,
@@ -78,8 +83,8 @@ commands = service_proxy("DatasetCommands")
 lineage = service_proxy("LineageService")
 access = DatasetAccessPolicy()
 
-# The field the publish step's confirmation sends (DS-4): publishing mints a
-# DOI nobody can take back, so the request has to say it means it.
+# The field the publish step's confirmation sends (DS-4): publishing mints
+# an identifier nobody can take back, so the request has to say it means it.
 CONFIRM_PUBLISH_FIELD = "confirm"
 
 
@@ -121,8 +126,12 @@ def create_dataset():
         #
         # The draft, its authors and the files of the upload the form names
         # are made in one transaction, or none of them is (creation.py).
+        # uvlhub's zenodo and zenodo_anonymous are taken as published and
+        # anonymous (creation.read_dataset_type).
         dataset_type = request.form.get("dataset_type", "draft")
-        if dataset_type not in {"draft", "zenodo", "zenodo_anonymous"}:
+        try:
+            read_dataset_type(dataset_type)
+        except DatasetMetadataValidationError:
             return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
         try:
             draft = DatasetDraft.from_form(request.form, depositor=current_user)
@@ -435,6 +444,9 @@ def dist_asset(filename):
 @login_required
 @is_dataset_owner
 def retry_sync_dataset(dataset_id):
+    """Send the metadata changes a published dataset's provider did not
+    take to it again: only a provider that syncs metadata leaves any
+    (DepositionProvider.syncs_metadata)."""
     dataset = dataset_service.get_or_404(dataset_id)
     refusal = _must_confirm_the_address_first()
     if refusal is not None:
@@ -464,6 +476,9 @@ def retry_sync_dataset(dataset_id):
     return jsonify({"message": f"Metadata successfully synced to {label}"}), 200
 
 
+@dataset_bp.route(
+    "/datasets/<int:dataset_id>/publish", methods=["POST"], endpoint="publish_dataset"
+)
 @dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST"])
 @login_required
 @is_dataset_owner
@@ -478,6 +493,10 @@ def sync_dataset(dataset_id):
     names the authors, or nobody, as the draft does. An account carried
     over from uvlhub.io confirms its address first. ``provider`` chooses
     one when the product has several.
+
+    At /datasets/<id>/publish (publish_dataset), and at uvlhub's
+    /datasets/sync/<id>, which My datasets still posts to: nginx's long
+    timeout knows that address and not the other yet.
     """
     dataset = dataset_service.get_or_404(dataset_id)
     refusal = _must_confirm_the_address_first()
@@ -489,12 +508,13 @@ def sync_dataset(dataset_id):
 
     payload = request.get_json(silent=True) or request.form
     if not _confirmed(payload.get(CONFIRM_PUBLISH_FIELD)):
+        identifier = "a DOI" if mints_dois() else "an identifier"
         return (
             jsonify(
                 {
                     "error": (
-                        "Publishing mints a DOI that cannot be taken back: "
-                        "confirm that you want to publish this dataset."
+                        f"Publishing mints {identifier} that cannot be taken "
+                        "back: confirm that you want to publish this dataset."
                     )
                 }
             ),
@@ -534,10 +554,10 @@ def sync_dataset(dataset_id):
         published = outcome.dataset
         return jsonify(
             {
-                "message": "Dataset synchronized",
+                "message": "Dataset published",
                 "doi": published.ds_meta_data.dataset_doi,
                 "pid": published.get_pid(),
-                "landing_url": published.get_uvlhub_doi(),
+                "landing_url": published.landing_url(),
             }
         ), 200
     if outcome.state == PUBLISHING:
@@ -586,9 +606,9 @@ def cancel_submission(dataset_id):
 def withdraw_dataset(dataset_id):
     """Withdraw a published dataset: the administrators' action (DL-2).
 
-    Its DOI answers with a tombstone from then on, 410, or 451 when the
-    reason is a legal one; the form on the dataset page sends the reason,
-    shown on the tombstone as written, and its kind.
+    Its identifier answers with a tombstone from then on, 410, or 451 when
+    the reason is a legal one; the form on the dataset page sends the
+    reason, shown on the tombstone as written, and its kind.
     """
     dataset = dataset_service.get_or_404(dataset_id)
     try:
@@ -602,14 +622,14 @@ def withdraw_dataset(dataset_id):
     except DatasetMetadataValidationError as exc:
         flash(str(exc), "danger")
         if dataset.is_synchronized():
-            return redirect(
-                url_for("dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi)
-            )
+            return redirect(dataset.landing_path())
         return redirect(url_for("dataset.list_dataset"))
-    flash("The dataset was withdrawn: its DOI shows its tombstone now.", "success")
-    return redirect(
-        url_for("dataset.subdomain_index", doi=dataset.ds_meta_data.dataset_doi)
+    identifier = "DOI" if dataset.has_doi() else "identifier"
+    flash(
+        f"The dataset was withdrawn: its {identifier} shows its tombstone now.",
+        "success",
     )
+    return redirect(dataset.landing_path())
 
 
 @dataset_bp.route("/dataset/delete/<int:dataset_id>", methods=["POST"])
@@ -629,9 +649,11 @@ def delete_dataset(dataset_id):
         abort(403)
 
     if not dataset.is_deletable():
+        identifier = "DOI" if dataset.has_doi() else "identifier"
         flash(
-            "This dataset cannot be deleted: it is published, and its DOI "
-            "has to keep leading to it. An administrator can withdraw it.",
+            f"This dataset cannot be deleted: it is published, and its "
+            f"{identifier} has to keep leading to it. An administrator can "
+            "withdraw it.",
             "danger",
         )
         return redirect(url_for("dataset.list_dataset"))

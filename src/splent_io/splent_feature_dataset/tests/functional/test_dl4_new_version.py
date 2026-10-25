@@ -428,5 +428,5 @@ def test_a_version_draft_keeps_the_anonymity_of_its_version(
 
     assert response.status_code == 400
     assert "anonymity cannot change" in response.get_json()["message"]
-    anonymous = page[page.index('value="zenodo_anonymous"') :].split(">", 1)[0]
+    anonymous = page[page.index('value="anonymous"') :].split(">", 1)[0]
     assert "disabled" in anonymous

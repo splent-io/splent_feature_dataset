@@ -34,7 +34,7 @@ from urllib.parse import quote, urlsplit
 
 from flask import current_app, has_app_context, has_request_context, request
 
-from splent_io.splent_feature_dataset.models import public_authors
+from splent_io.splent_feature_dataset.models import LEGACY_PROVIDER, public_authors
 from splent_io.splent_feature_dataset.publication import (
     DOI,
     Creator,
@@ -161,7 +161,7 @@ def site_publisher(host_url: str | None = None) -> Publisher:
 def _site_root(config) -> str:
     if has_request_context():
         return request.host_url
-    # The same settings get_uvlhub_doi builds a link from outside a request.
+    # The same settings landing_url builds a link from outside a request.
     scheme = (
         os.getenv("PREFERRED_URL_SCHEME")
         or config.get("PREFERRED_URL_SCHEME")
@@ -247,13 +247,16 @@ def provider_landing(dataset) -> str | None:
 
 def record_url(dataset) -> str | None:
     """The page of the dataset's record at its provider (Zenodo's record),
-    or None for a provider without one. A dataset whose provider the
-    product no longer installs, or from before the providers, with a
-    Zenodo deposition, gets zenodo.org's address, as it always had."""
+    or None for a provider without one. A dataset with a Zenodo deposition
+    whose provider the product no longer installs, or from before the
+    providers, gets zenodo.org's address, as it always had; one of any other
+    provider the product no longer installs, none."""
     record_id = getattr(dataset, "publisher_record_id", None)
     provider = provider_of(dataset)
     if provider is not None and record_id:
         return provider.record_url(str(record_id))
+    if (getattr(dataset, "provider", None) or LEGACY_PROVIDER) != LEGACY_PROVIDER:
+        return None
     return _zenodo_url(dataset.ds_meta_data.deposition_id)
 
 

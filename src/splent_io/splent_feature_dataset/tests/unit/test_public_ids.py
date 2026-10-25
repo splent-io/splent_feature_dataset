@@ -2,8 +2,6 @@
 
 from datetime import datetime, timezone
 
-from flask import Flask
-
 from splent_io.splent_feature_dataset.public_ids import (
     PUBLIC_ID,
     new_public_id,
@@ -33,24 +31,3 @@ def test_an_id_in_small_letters_is_the_same_id():
     assert normalized(f" {public_id} ") == public_id
     for text in ("", "x" * 26, public_id[:-1], "8" + public_id[1:], None, 7):
         assert normalized(text) is None
-
-
-def test_an_address_another_feature_answers_too_is_handed_to_it():
-    """local_publication registers /records/<pid> after dataset: what
-    dataset does not know goes to its view (routes.next_view)."""
-    from splent_io.splent_feature_dataset.routes import next_view
-
-    app = Flask(__name__)
-    app.add_url_rule("/records/<string:pid>", "dataset.record", lambda pid: "ours")
-    app.add_url_rule(
-        "/records/<string:pid>", "local_publication.record", lambda pid: "theirs"
-    )
-    app.add_url_rule("/other/<string:pid>", "other.record", lambda pid: "other")
-
-    with app.test_request_context("/records/X"):
-        from flask import request
-
-        assert request.url_rule.endpoint == "dataset.record"
-        assert next_view()(pid="X") == "theirs"
-    with app.test_request_context("/other/X"):
-        assert next_view() is None

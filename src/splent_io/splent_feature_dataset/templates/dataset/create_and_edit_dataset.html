@@ -98,24 +98,26 @@
                     its confirmation (DS-4). A published dataset keeps its
                     type: it cannot go back to draft, and its anonymity
                     cannot change (the server refuses both), so the other
-                    options are not offered. zenodo_anonymous is the value
-                    the scripts and the server know an anonymous dataset by. -#}
-                {% set published = dataset and dataset.ds_meta_data.dataset_doi %}
+                    options are not offered. The values are draft, anonymous
+                    and published; the server takes uvlhub's zenodo and
+                    zenodo_anonymous as theirs (creation.read_dataset_type).
+                    A published dataset names the provider that published it. -#}
+                {% set published = dataset and dataset.is_synchronized() %}
                 {% set anonymous = dataset and dataset.ds_meta_data.dataset_anonymous %}
                 {#- A new version names its authors as the version it comes from. -#}
                 {% set version_draft = dataset and dataset.dataset_origin_id and not published %}
                 {% if published %}
-                    {% set current_type = 'zenodo_anonymous' if anonymous else 'zenodo' %}
+                    {% set current_type = 'anonymous' if anonymous else 'published' %}
                     {% set type_options = [
-                        ('zenodo', 'Published on Zenodo', 'check-circle'),
-                        ('zenodo_anonymous', 'Published anonymously on Zenodo', 'eye-off'),
+                        ('published', _('Published on %(provider)s', provider=dataset.provider_label()), 'check-circle'),
+                        ('anonymous', _('Published anonymously on %(provider)s', provider=dataset.provider_label()), 'eye-off'),
                         ('draft', 'Draft', 'edit-2')
                     ] %}
                 {% else %}
-                    {% set current_type = 'zenodo_anonymous' if anonymous else 'draft' %}
+                    {% set current_type = 'anonymous' if anonymous else 'draft' %}
                     {% set type_options = [
                         ('draft', 'Draft that names its authors', 'edit-2'),
-                        ('zenodo_anonymous', 'Anonymous draft, for a double-blind review', 'eye-off')
+                        ('anonymous', 'Anonymous draft, for a double-blind review', 'eye-off')
                     ] %}
                 {% endif %}
                 {% for type_val, type_label, type_icon in type_options %}
@@ -133,7 +135,7 @@
                 {% endfor %}
                 {% if not published %}
                 <p class="text-muted small mb-0">
-                    {{ icon('info', size=14, class_='me-1') }}Saving never publishes. You publish the draft from My datasets when it is ready, which mints its DOI for good.
+                    {{ icon('info', size=14, class_='me-1') }}{{ _('Saving never publishes. You publish the draft from My datasets when it is ready, which mints its %(identifier)s for good.', identifier='DOI' if publication_mints_dois() else _('identifier')) }}
                 </p>
                 {% endif %}
                 {% if anonymous and not published and not version_draft and endpoint_exists('dataset.name_authors') %}
@@ -339,7 +341,7 @@
     'authors': form_authors if form_authors is defined else [],
 } | tojson }}</script>
 
-{% if is_edit and dataset and dataset.ds_meta_data.dataset_anonymous and not dataset.ds_meta_data.dataset_doi and endpoint_exists('dataset.name_authors') %}
+{% if is_edit and dataset and dataset.ds_meta_data.dataset_anonymous and not dataset.is_synchronized() and endpoint_exists('dataset.name_authors') %}
 <div class="modal fade" tabindex="-1" id="nameAuthorsModal" aria-labelledby="nameAuthorsLabel" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered">
     <div class="modal-content">

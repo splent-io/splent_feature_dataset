@@ -117,7 +117,7 @@ async function handleNextStep(stepperObj) {
     // An anonymous dataset names no authors, so the summary follows the info.
     if (currentStep === STEP_INFO) {
         const datasetType = document.querySelector('input[name="dataset_type"]:checked');
-        if (datasetType?.value === 'zenodo_anonymous') {
+        if (datasetType?.value === 'anonymous') {
             stepperObj.goTo(STEP_SUMMARY);
             return;
         }
@@ -197,7 +197,7 @@ export function initializeStepper() {
 
 function getSummary() {
     const datasetTypeElement = document.querySelector('input[name="dataset_type"]:checked');
-    const isAnonymousUpload = datasetTypeElement?.value === 'zenodo_anonymous';
+    const isAnonymousUpload = datasetTypeElement?.value === 'anonymous';
     const datasetType = datasetTypeElement
         ? document.querySelector(`label[for="${datasetTypeElement.id}"] .dataset-type-label`)?.textContent.trim() || 'Not selected'
         : 'Not selected';

@@ -2,6 +2,13 @@
 {% from "dataset/_icons.html" import icon %}
 
 {% set title = dataset.ds_meta_data.title %}
+{#- What the page says of publishing and of the files, from what the product
+    installs: the provider a draft is published through, whether it is
+    synchronized with it (zenodo) or just published, and what the dataset's
+    files are called (files, or uvl's models). -#}
+{% set _provider = publication_provider() %}
+{% set _syncs = _provider is not none and _provider.syncs_metadata %}
+{% set _nouns = dataset_files_nouns() %}
 
 {% block head_extra %}
     {% if fair_meta %}
@@ -19,7 +26,7 @@
     <link rel="describedby" type="text/turtle" href="{{ fair_meta.landing_url }}">
     <link rel="type" href="https://schema.org/Dataset">
     <link rel="type" href="http://purl.org/dc/dcmitype/Dataset">
-    {% if fair_meta.zenodo_url %}<link rel="alternate" href="{{ fair_meta.zenodo_url }}">{% endif %}
+    {% if fair_meta.record_url %}<link rel="alternate" href="{{ fair_meta.record_url }}">{% endif %}
     {% for name, content in fair_meta.dc_tags %}
     <meta name="{{ name }}" content="{{ content }}">
     {% endfor %}
@@ -43,13 +50,18 @@
 
 {% block content %}
 
-    {# ---------- Notices (local / unsynced) ---------- #}
+    {# ---------- Notices (a draft / out of sync) ---------- #}
     {% if not dataset.is_synchronized() %}
     <div class="alert alert-info d-flex align-items-center gap-3 mb-4">
         {{ icon('info', size=20) }}
         <div>
+            {% if _syncs %}
             <strong>{{ _('This dataset is local.') }}</strong>
-            {{ _('It has not been synchronized with Zenodo yet, so it is only stored locally and is not publicly visible.') }}
+            {{ _('It has not been synchronized with %(provider)s yet, so it is only stored locally and is not publicly visible.', provider=_provider.label) }}
+            {% else %}
+            <strong>{{ _('This dataset is a draft.') }}</strong>
+            {{ _('It is not published yet, so it is not publicly visible.') }}
+            {% endif %}
             {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
                 <a href="{{ url_for('dataset.list_dataset') }}" class="alert-link ms-1">{{ _('Publish it from My datasets.') }}</a>
             {% endif %}
@@ -59,8 +71,8 @@
     <div class="alert alert-danger d-flex align-items-center gap-3 mb-4">
         {{ icon('wifi-off', size=20) }}
         <div>
-            <strong>{{ _('There is no connection to Zenodo.') }}</strong>
-            {{ _('Metadata changes are saved locally but could not be pushed to Zenodo, so the public record is out of date until the connection is restored.') }}
+            <strong>{{ _('There is no connection to %(provider)s.', provider=dataset.provider_label()) }}</strong>
+            {{ _('Metadata changes are saved locally but could not be pushed to %(provider)s, so the public record is out of date until the connection is restored.', provider=dataset.provider_label()) }}
         </div>
     </div>
     {% endif %}
@@ -87,7 +99,7 @@
                     {% elif dataset.status == 'approved' %}
                         <span class="badge text-bg-success">Approved</span>
                     {% elif not dataset.is_synchronized() %}
-                        <span class="badge text-bg-info">Unsynchronized</span>
+                        <span class="badge text-bg-info">{{ _('Unsynchronized') if _syncs else _('Draft') }}</span>
                     {% elif not dataset.is_metadata_synchronized() %}
                         <span class="badge text-bg-danger">Pending sync</span>
                     {% endif %}
@@ -97,7 +109,7 @@
                 <div class="text-muted small mb-4 d-flex flex-wrap align-items-center gap-1">
                     <span>{{ dataset.created_at.strftime('%b %d, %Y') }}</span>
                     <span aria-hidden="true">·</span>
-                    <span>{{ hubfiles|length }} model{{ '' if hubfiles|length == 1 else 's' }}</span>
+                    <span>{{ hubfiles|length }} {{ _nouns.noun if hubfiles|length == 1 else _nouns.nouns }}</span>
                     <span aria-hidden="true">·</span>
                     <span>{{ dataset.get_file_total_size_for_human() }}</span>
                 </div>
@@ -181,7 +193,7 @@
                             {% if v.id == dataset.id %}
                                 <span class="fw-bold">This version</span>
                             {% elif v.is_synchronized() %}
-                                <a href="{{ v.get_uvlhub_doi() }}" class="link-dark">{{ v.ds_meta_data.title }}</a>
+                                <a href="{{ v.landing_url() }}" class="link-dark">{{ v.ds_meta_data.title }}</a>
                             {% else %}
                                 <span>{{ v.ds_meta_data.title }}</span>
                             {% endif %}
@@ -208,8 +220,8 @@
                         <span class="small fw-bold dataset-bibtex-mark">BibTeX</span>
                     </button>
                     {% endif %}
-                    {% if dataset.get_zenodo_url() %}
-                    <a href="{{ dataset.get_zenodo_url() }}" target="_blank" rel="noopener"
+                    {% if dataset.record_url() %}
+                    <a href="{{ dataset.record_url() }}" target="_blank" rel="noopener"
                        class="btn btn-sm btn-light dataset-icon-btn"
                        data-bs-toggle="tooltip" title="View on {{ dataset.provider_label() }}" aria-label="View on {{ dataset.provider_label() }}">
                         {{ icon('external-link', size=16) }}
@@ -254,7 +266,7 @@
         <div class="card">
             <div class="card-body text-center text-muted py-5">
                 {{ icon('folder', size=40, class_='mb-3') }}
-                <h5 class="mb-2">No models in this dataset yet</h5>
+                <h5 class="mb-2">{{ _('No %(nouns)s in this dataset yet', nouns=_nouns.nouns) }}</h5>
                 <p class="mb-0">Upload {{ hubfile_files_noun() if hubfile_files_noun is defined else "files" }} to start exploring.</p>
             </div>
         </div>
@@ -281,7 +293,7 @@
                     <div class="modal-body">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <p class="small">
-                            Its DOI stays, and answers with a tombstone: how to cite it, and why it went.
+                            {{ _('Its %(identifier)s stays, and answers with a tombstone: how to cite it, and why it went.', identifier='DOI' if dataset.has_doi() else _('identifier')) }}
                             Its files are no longer served. This cannot be undone.
                         </p>
                         <div class="mb-3">

@@ -130,7 +130,11 @@ def test_a_draft_gets_a_doi_none_url_inside_a_request():
 
     # A draft has no DOI to route to; it gets ".../doi/None" and the API
     # (to_dict's "url") must not fail building it.
-    dataset = SimpleNamespace(ds_meta_data=SimpleNamespace(dataset_doi=None))
+    dataset = SimpleNamespace(
+        ds_meta_data=SimpleNamespace(dataset_doi=None),
+        is_synchronized=lambda: False,
+        public_id="01J00000000000000000000000",
+    )
 
     with Flask(__name__).test_request_context("/", base_url="http://hub.test"):
         url = landing_url(dataset)

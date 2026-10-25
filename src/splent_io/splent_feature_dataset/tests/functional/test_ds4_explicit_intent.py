@@ -136,11 +136,13 @@ def test_the_edit_form_of_a_published_dataset_offers_no_other_type(
 
     body = test_client.get(f"/dataset/edit/{published_id}").data.decode()
 
-    for other in ("zenodo_anonymous", "draft"):
+    for other in ("anonymous", "draft"):
         tag = body[body.index(f'value="{other}"') :].split(">", 1)[0]
         assert "disabled" in tag
-    current = body[body.index('value="zenodo"') :].split(">", 1)[0]
+    current = body[body.index('value="published"') :].split(">", 1)[0]
     assert "disabled" not in current
+    # Named by its provider, as uvlhub always named Zenodo.
+    assert "Published on Zenodo" in body
 
 
 # ── The upload creates a draft ───────────────────────────────────────────────

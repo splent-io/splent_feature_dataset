@@ -10,6 +10,7 @@ import qrcode
 from flask import (
     abort,
     current_app,
+    jsonify,
     make_response,
     redirect,
     render_template,
@@ -28,7 +29,7 @@ from werkzeug.security import safe_join
 
 from splent_io.splent_feature_auth.decorators import login_required
 from splent_io.splent_feature_dataset import credits, dataset_bp, downloads
-from splent_io.splent_feature_dataset import fair_metadata
+from splent_io.splent_feature_dataset import fair_metadata, publication
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.citation import bibtex, citation
 from splent_io.splent_feature_dataset.models import (
@@ -78,6 +79,27 @@ def list_dataset():
         },
         declaration_text=credits.DECLARATION_TEXT,
     )
+
+
+@dataset_bp.route("/datasets/providers/<string:name>/health", methods=["GET"])
+@login_required
+def provider_health(name):
+    """Whether the publication provider ``name`` answers right now, for the
+    retry dialog of My datasets: the check a provider points its health_url
+    at unless it has one of its own (publication.py). Read only, so any
+    signed-in account may ask; a provider the product does not install is
+    a 404."""
+    if name not in publication.provider_names():
+        abort(404)
+    provider = publication.get_provider(name)
+    label = publication.provider_label(name)
+    if not provider.is_configured():
+        message = _("%(provider)s is not set up on this hub.", provider=label)
+    elif provider.health():
+        return jsonify({"success": True, "messages": []})
+    else:
+        message = _("%(provider)s is currently unavailable.", provider=label)
+    return jsonify({"success": False, "messages": [message]})
 
 
 # Sent by a format menu along with the formats ticked in it (the home
@@ -188,7 +210,7 @@ def _build_dataset_qr_response(
             _external=True,
         )
         if dataset.has_doi()
-        else dataset.get_uvlhub_doi()
+        else dataset.landing_url()
     )
 
     if fmt == "svg":
@@ -425,40 +447,20 @@ def record(pid):
     the page, the FAIR metadata and the tombstone /doi/<doi>/ answers, for
     a dataset that was published. A draft has no landing (404).
 
-    A provider of identifiers of the hub's own may answer the same address
-    for them (local_publication's /records/<pid>/, which registers it after
-    this feature): an id that is no dataset's public id is handed to that
-    view, so both resolve."""
+    It is also the landing of an identifier of the hub's own:
+    local_publication publishes a dataset under its public id, and serves
+    no landing of its own."""
     dataset = dataset_service.find_by_public_id(pid)
-    if dataset is not None and dataset.is_synchronized():
-        return landing_response(dataset)
-    provider_view = next_view()
-    if provider_view is None:
+    if dataset is None or not dataset.is_synchronized():
         abort(404)
-    return provider_view(pid=pid)
-
-
-def next_view():
-    """The view another feature registered for the address of this request
-    after the one that is answering it, with the same rule and method, or
-    None."""
-    rule = request.url_rule
-    for other in current_app.url_map.iter_rules():
-        if (
-            other.rule == rule.rule
-            and other.endpoint != rule.endpoint
-            and request.method in (other.methods or ())
-        ):
-            return current_app.view_functions.get(other.endpoint)
-    return None
+    return landing_response(dataset)
 
 
 def landing_response(dataset: DataSet):
     """The landing of a published dataset: its tombstone when it was
     withdrawn (DL-2), its FAIR metadata for a client that asks for it, and
-    its page otherwise. The /doi landing answers with it, and so does the
-    landing a provider of identifiers of the hub's own serves
-    (local_publication's /records/<pid>/)."""
+    its page otherwise. The /doi landing answers with it, and so does
+    /records/<public_id>/."""
     # A withdrawn dataset leaves its tombstone at its identifier (DL-2).
     if dataset.is_withdrawn():
         return _tombstone(dataset)
@@ -537,7 +539,7 @@ def landing_response(dataset: DataSet):
         ),
         "license_url": fair_metadata.dataset_license().url,
         # The record at its provider (Zenodo's), when it has one.
-        "zenodo_url": fair_metadata.record_url(dataset),
+        "record_url": fair_metadata.record_url(dataset),
     }
 
     resp = make_response(_render_dataset(dataset, fair_meta=fair_meta))
@@ -547,11 +549,18 @@ def landing_response(dataset: DataSet):
     return resp
 
 
+@dataset_bp.route(
+    "/datasets/<int:dataset_id>/draft/", methods=["GET"], endpoint="view_draft"
+)
 @dataset_bp.route("/datasets/unsynchronized/<int:dataset_id>/", methods=["GET"])
 @login_required
 def get_unsynchronized_dataset(dataset_id):
-    """A dataset without a DOI, for whoever may read it: its owner and an
-    administrator (DS-2). One with a DOI has its page at the DOI."""
+    """A draft, for whoever may read it: its owner and an administrator
+    (DS-2). A published dataset has its page at its landing.
+
+    The pages link /datasets/<id>/draft/ (view_draft); uvlhub's
+    /datasets/unsynchronized/<id>/ answers the same, for the links already
+    out there, and its endpoint stays for url_for."""
     dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
     if dataset.is_synchronized():
         abort(404)
@@ -586,7 +595,7 @@ def _tombstone(dataset: DataSet):
         "withdrawn_at": (
             dataset.withdrawn_at.isoformat() if dataset.withdrawn_at else None
         ),
-        "record_url": dataset.get_zenodo_url(),
+        "record_url": dataset.record_url(),
     }
     # The machine clients of the landing (JSON-LD, Turtle, DataCite) get
     # the tombstone as JSON: nothing of the dataset's metadata to harvest.

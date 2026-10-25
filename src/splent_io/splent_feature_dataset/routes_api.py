@@ -416,9 +416,13 @@ def api_upload_dataset():
 
 
 def _upload(authenticated_user, api_key_user):
-    """The upload once its caller is known (api_upload_dataset)."""
+    """The upload once its caller is known (api_upload_dataset): a UVL model
+    on a hub with the UVL layer, and on one without it any file the hub
+    takes (_upload_file)."""
     payload = request.get_json(silent=True) if request.is_json else {}
     uploaded_file = request.files.get("uvl_file") or request.files.get("file")
+    if optional("FlamapyService") is None:
+        return _upload_file(authenticated_user, api_key_user, payload, uploaded_file)
 
     title = (payload or {}).get("title") or request.form.get("title")
     description = (
@@ -481,6 +485,7 @@ def _upload(authenticated_user, api_key_user):
                 "message": "Dataset draft created successfully.",
                 "dataset_id": dataset.id,
                 "feature_models_created": len(created_fms),
+                "files_created": len(dataset.files()),
                 "authors": [
                     author.to_dict() for author in dataset.ds_meta_data.authors
                 ],
@@ -497,6 +502,75 @@ def _upload(authenticated_user, api_key_user):
         ),
         201,
     )
+
+
+def _upload_file(authenticated_user, api_key_user, payload, uploaded_file):
+    """The upload on a hub without the UVL layer, as dataset_api's: one file
+    of any kind, its bytes as they came, which hubfile's ingest takes or
+    refuses (creation.file_draft); or the text of one, content, named by
+    filename."""
+    payload = payload or {}
+    title = payload.get("title") or request.form.get("title")
+    description = payload.get("description") or request.form.get("description") or ""
+    filename = payload.get("filename") or request.form.get("filename")
+    text = payload.get("content") or request.form.get("content")
+    if payload.get("uvl_content") or request.form.get("uvl_content"):
+        return jsonify(
+            {
+                "error": "This hub takes no UVL model: send the file as file, "
+                "or its text as content with its filename."
+            }
+        ), 400
+    if uploaded_file:
+        filename = uploaded_file.filename or filename
+        content = uploaded_file.read()
+    elif text and filename:
+        content = text.encode("utf-8")
+    else:
+        return jsonify(
+            {
+                "error": "Send the file as file, or its text as content with its filename."
+            }
+        ), 400
+    if not title:
+        stem = os.path.splitext(os.path.basename(filename))[0]
+        title = stem.replace("_", " ").strip() or "Imported file"
+    try:
+        authors = authors_from_request(payload, request.form)
+        dataset = creation.file_draft(
+            authenticated_user,
+            title,
+            filename,
+            content,
+            description=description,
+            authors=authors,
+            api_publisher=api_key_user,
+        )
+    except creation.FileRefused as exc:
+        return jsonify({"error": str(exc)}), exc.status
+    except DatasetMetadataValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        logger.exception("[API UPLOAD] Unexpected error storing a file")
+        return jsonify({"error": f"Unexpected error creating dataset: {exc}"}), 400
+    return jsonify(
+        {
+            "message": "Dataset draft created successfully.",
+            "dataset_id": dataset.id,
+            "feature_models_created": 0,
+            "files_created": len(dataset.files()),
+            "authors": [author.to_dict() for author in dataset.ds_meta_data.authors],
+            "edit_url": url_for(
+                "dataset.edit_metadata", dataset_id=dataset.id, _external=True
+            ),
+            "view_url": url_for(
+                "dataset.get_unsynchronized_dataset",
+                dataset_id=dataset.id,
+                _external=True,
+            ),
+            "list_url": url_for("dataset.list_dataset", _external=True),
+        }
+    ), 201
 
 
 @require_token("write_dataset")

@@ -15,7 +15,7 @@
 {% block breadcrumb %}
 <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/">Home</a></li>
-    <li class="breadcrumb-item"><a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a></li>
+    <li class="breadcrumb-item"><a href="{{ dataset.landing_url() }}">{{ dataset.ds_meta_data.title }}</a></li>
     <li class="breadcrumb-item active" aria-current="page">{{ title }}</li>
 </ol>
 {% endblock %}
@@ -27,7 +27,7 @@
             <div class="card-body p-4 p-lg-5">
                 <h1 class="h3 fw-bold mb-2">{{ title }}</h1>
                 <p class="text-muted mb-4">
-                    About <a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a>.
+                    About <a href="{{ dataset.landing_url() }}">{{ dataset.ds_meta_data.title }}</a>.
                     If this dataset credits you and it should not, or its credit says something wrong about you,
                     say so here. Its owner and the administrators of this site read it, and answer you at the address you give.
                 </p>
@@ -85,7 +85,7 @@
                         <textarea class="form-control" name="message" id="claim_message" rows="5" maxlength="2000" required>{{ values.message }}</textarea>
                     </div>
                     <div class="d-flex justify-content-end gap-2">
-                        <a href="{{ dataset.get_uvlhub_doi() }}" class="btn btn-light">Cancel</a>
+                        <a href="{{ dataset.landing_url() }}" class="btn btn-light">Cancel</a>
                         <button type="submit" class="btn btn-primary">
                             {{ icon('flag', size=16, class_='me-1') }}Send the request
                         </button>

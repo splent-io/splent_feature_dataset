@@ -55,5 +55,5 @@ def citation(dataset, host_url=None) -> str:
     if meta.dataset_doi:
         parts.append(f"https://doi.org/{meta.dataset_doi}")
     elif dataset.is_synchronized():
-        parts.append(dataset.get_uvlhub_doi())
+        parts.append(dataset.landing_url())
     return " ".join(parts)

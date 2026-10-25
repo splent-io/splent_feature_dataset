@@ -30,9 +30,9 @@ def dataset_payload(dataset) -> dict:
         "dataset_origin_id": dataset.dataset_origin_id,
         "metadata_synced": meta.metadata_synced,
         "tags": meta.tags.split(",") if meta.tags else [],
-        "url": dataset.get_uvlhub_doi(),
+        "url": dataset.landing_url(),
         "download": download_url(dataset),
-        "zenodo": dataset.get_zenodo_url(),
+        "zenodo": dataset.record_url(),
         "files": [file.to_dict() for file in files],
         "files_count": len(files),
         "total_size_in_bytes": size,
@@ -43,7 +43,7 @@ def dataset_payload(dataset) -> dict:
         "provider": dataset.provider,
         "pid": dataset.get_pid(),
         "pid_scheme": dataset.pid_scheme or ("doi" if dataset.has_doi() else None),
-        "landing_url": dataset.get_uvlhub_doi() if dataset.is_synchronized() else None,
+        "landing_url": dataset.landing_url() if dataset.is_synchronized() else None,
     }
 
 
@@ -74,12 +74,12 @@ def published_payload(dataset, message: str) -> dict:
         "dataset_id": dataset.id,
         "doi": meta.dataset_doi,
         "concept_doi": meta.dataset_concept_doi,
-        "deposition_id": meta.deposition_id,
+        "deposition_id": dataset.deposition_id(),
         "files": files_payload(dataset),
         "pid": dataset.get_pid(),
         "pid_scheme": dataset.pid_scheme or ("doi" if dataset.has_doi() else None),
         "provider": dataset.provider,
-        "landing_url": dataset.get_uvlhub_doi(),
+        "landing_url": dataset.landing_url(),
     }
 
 
@@ -96,7 +96,7 @@ def version_payload(version) -> dict:
         "pid": version.get_pid(),
         "pid_scheme": version.pid_scheme or ("doi" if version.has_doi() else None),
         "provider": version.provider,
-        "landing_url": version.get_uvlhub_doi(),
+        "landing_url": version.landing_url(),
     }
 
 

@@ -121,7 +121,7 @@ def _web_routes(app, d, f):
         routes.append((f"/hubfile/to_latex/{f}", None, False, False))
     if _served(app, "/flamapy/to_cnf/<int:file_id>"):
         routes.append((f"/flamapy/to_cnf/{f}", None, False, False))
-    if _asks_the_policy("factlabel"):
+    if _asks_the_policy("factlabel") and _served(app, "/factlabel/view/<int:file_id>"):
         routes.append((f"/factlabel/view/{f}", None, False, False))
     return routes
 

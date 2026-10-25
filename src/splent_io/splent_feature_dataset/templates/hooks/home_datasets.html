@@ -21,7 +21,7 @@
 
                 <div class="datasets-home-head">
                     <h3 class="datasets-home-title">
-                        <a href="{{ dataset.get_uvlhub_doi() }}">{{ dataset.ds_meta_data.title }}</a>
+                        <a href="{{ dataset.landing_url() }}">{{ dataset.ds_meta_data.title }}</a>
                     </h3>
                     <span class="badge bg-secondary">{{ dataset.get_cleaned_publication_type() }}</span>
                 </div>
@@ -82,7 +82,7 @@
                    assets/js/layout.js keeps the Download button disabled
                    while nothing is ticked. #}
                 <div class="datasets-home-actions">
-                    <a href="{{ dataset.get_uvlhub_doi() }}" class="datasets-home-action">
+                    <a href="{{ dataset.landing_url() }}" class="datasets-home-action">
                         {{ icon('eye') }}
                         <span>{{ _('View') }}</span>
                     </a>

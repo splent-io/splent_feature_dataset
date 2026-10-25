@@ -409,8 +409,10 @@ def _notice(body):
 
 
 def test_a_local_dataset_says_so_in_plain_sentences(
-    test_client, make_user, make_dataset, login
+    test_client, make_user, make_dataset, login, provider
 ):
+    # The fake provider syncs metadata as zenodo does, so the draft is
+    # local until it is synchronized with it.
     with test_client.application.app_context():
         local_id = make_dataset(make_user(), doi=None, title="Local one").id
     login()
@@ -420,7 +422,7 @@ def test_a_local_dataset_says_so_in_plain_sentences(
     )
 
     assert notice == (
-        "This dataset is local. It has not been synchronized with Zenodo yet, "
+        "This dataset is local. It has not been synchronized with Fake yet, "
         "so it is only stored locally and is not publicly visible. "
         "Publish it from My datasets."
     )
@@ -857,11 +859,11 @@ def test_my_datasets_needs_no_jquery_datatables_or_toastr(
 
 
 def test_my_datasets_buttons_carry_their_addresses(
-    test_client, make_user, make_dataset, login
+    test_client, make_user, make_dataset, login, provider
 ):
     with test_client.application.app_context():
         user = make_user()
-        published_id = make_dataset(user, metadata_synced=False).id
+        published_id = make_dataset(user, metadata_synced=False, provider="fake").id
         local_id = make_dataset(user, doi=None, title="Local one").id
     login()
 
@@ -873,7 +875,9 @@ def test_my_datasets_buttons_carry_their_addresses(
     assert f'data-delete-url="/dataset/delete/{local_id}"' in body
     assert f'data-retry-url="/datasets/retry-sync/{published_id}"' in body
     assert f'data-sync-url="/datasets/sync/{local_id}"' in body
-    assert '"/zenodo/test"' in body
+    # The check of the dataset's provider, where the provider says it is.
+    assert 'data-health-url="/datasets/providers/fake/health"' in body
+    assert "/zenodo/test" not in body
 
 
 def test_my_datasets_icon_buttons_say_what_they_do(
@@ -893,7 +897,7 @@ def test_my_datasets_icon_buttons_say_what_they_do(
     assert len(buttons) >= 8
     for button in buttons:
         assert "aria-label=" in button.split(">", 1)[0], button
-        assert '<svg class="dataset-icon' in button or "dataset-zenodo-mark" in button
+        assert '<svg class="dataset-icon' in button or "dataset-provider-mark" in button
     assert "ki-duotone" not in "".join(buttons)
 
 

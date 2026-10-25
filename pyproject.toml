@@ -30,6 +30,15 @@ exclude = ["*.tests", "*.tests.*"]
 [tool.splent]
 cli_version = "1.25.1"
 
+# The features the tests need that no scan reads: the suite ported with
+# uvlhub loads uvl and hubfile by a name built at run time
+# (tests/integration/uvlhub/_compat.py), and the home section is drawn on
+# public's home page. The neutral app installs them too, so API v1's upload
+# is tested there as uvlhub's, a UVL model, and the upload of a hub without
+# the UVL layer by tests/functional/test_api_any_file.py.
+[tool.splent.test]
+features = ["hubfile>=0.10.0", "uvl", "public"]
+
 # ── Feature Contract (auto-generated) ────────────────────────────────────────
 # Run `splent feature:contract --write` to refresh it from the source.
 # A refresh keeps description, category, tags, env,
@@ -42,7 +51,7 @@ description = "Datasets: metadata, authors, versions, DOI landing pages (with FA
 archetype = "full"
 
 [tool.splent.contract.provides]
-routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary", "/records/<string:pid>", "/records/<string:pid>/"]
+routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dataset_id>/draft/", "/datasets/<int:dataset_id>/qr", "/datasets/<int:dataset_id>/qr/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/export-bibtex-content/<int:dataset_id>", "/datasets/export-bibtex/<int:dataset_id>", "/datasets/list", "/datasets/providers/<string:name>/health", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/doi/<path:doi>/bibtex", "/doi/<path:doi>/bibtex/", "/doi/<path:doi>/qr", "/doi/<path:doi>/qr/", "/profile/summary", "/records/<string:pid>", "/records/<string:pid>/"]
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "DatasetTransferRequest", "IdempotencyKey", "OrcidCheck"]
 commands   = ["publication-reconcile", "purge", "withdraw"]

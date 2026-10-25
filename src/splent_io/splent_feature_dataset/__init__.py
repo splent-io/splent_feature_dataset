@@ -28,9 +28,13 @@ from splent_io.splent_feature_dataset.policy import (
 )
 from splent_io.splent_feature_dataset.publication import (
     DepositionProvider,
+    health_url_of,
+    mints_dois,
+    page_provider,
     publication_choices,
     register_deposition_provider,
 )
+from splent_io.splent_feature_dataset.stacked import files_nouns
 from splent_io.splent_feature_dataset.services import (
     AuthorService,
     DataSetService,
@@ -142,9 +146,16 @@ def init_feature(app):
     # The formats of the download menus, a global: the menus are macros
     # other templates import, which see no context (downloads.py).
     app.add_template_global(download_formats, name="download_formats")
-    # The providers the publish dialog offers, when the product has several
-    # (publication.py).
+    # The providers the publish dialog offers, when the product has several,
+    # and what the pages say of publishing from them: the provider they name,
+    # whether its identifiers are DOIs, where its check is (publication.py).
     app.add_template_global(publication_choices, name="publication_providers")
+    app.add_template_global(page_provider, name="publication_provider")
+    app.add_template_global(mints_dois, name="publication_mints_dois")
+    app.add_template_global(health_url_of, name="publication_health_url")
+    # What the pages call a dataset's files, from the features that hold
+    # them (stacked.py): files, or uvl's models.
+    app.add_template_global(files_nouns, name="dataset_files_nouns")
 
 
 def register_menus():

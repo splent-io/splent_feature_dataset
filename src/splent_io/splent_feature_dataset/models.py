@@ -198,6 +198,11 @@ class Author(db.Model):
 
 
 class DSMetrics(db.Model):
+    """uvlhub 2.12's table of a dataset's UVL metrics, kept for the rows it
+    holds (the migrator fills it). This feature reads none of it: what a
+    dataset holds is counted by the features that know its files, which
+    give explore its facets (uvl the models, factlabel the features)."""
+
     id = db.Column(db.Integer, primary_key=True)
     number_of_models = db.Column(db.Integer)
     number_of_features = db.Column(db.Integer)
@@ -591,15 +596,45 @@ class DataSet(db.Model):
         return record_url(self)
 
     def get_zenodo_url(self) -> str | None:
-        """The page of its record at its provider (record_url): the name
-        the pages and the API have always called."""
+        """record_url, by the name API v1 and the pages of uvlhub 2.12
+        called. Kept for the features that call it."""
         return self.record_url()
 
+    def _provider_name(self) -> str | None:
+        """The provider that published it. A DOI from before there were
+        providers was Zenodo's (LEGACY_PROVIDER)."""
+        return self.provider or (LEGACY_PROVIDER if self.has_doi() else None)
+
     def provider_label(self) -> str:
-        """What the pages call the provider that publishes it."""
+        """What the pages call the provider that publishes it ("Zenodo",
+        "this hub"), "" for a draft that reached none."""
         from splent_io.splent_feature_dataset.publication import provider_label
 
-        return provider_label(self.provider) or "Zenodo"
+        return provider_label(self._provider_name())
+
+    def syncs_metadata(self) -> bool:
+        """Whether the provider that published it keeps a copy of its
+        metadata, which a change made here has to reach (zenodo's record
+        does): what My datasets offers to retry. False for a draft, and for
+        a dataset whose provider the product no longer installs, which
+        nothing can reach."""
+        from splent_io.splent_feature_dataset.publication import provider_of
+
+        provider = provider_of(self) if self.is_synchronized() else None
+        return bool(provider and provider.syncs_metadata)
+
+    def deposition_id(self) -> int | None:
+        """Its record at its provider, as the number API v1's
+        deposition_id and the rows of uvlhub 2.12 hold it: publisher_record_id
+        read through the provider (DepositionProvider.deposition_id), None
+        for one whose records are no numbers. A dataset whose provider the
+        product no longer installs keeps the column's."""
+        from splent_io.splent_feature_dataset.publication import provider_of
+
+        provider = provider_of(self)
+        if provider is None or not self.publisher_record_id:
+            return self.ds_meta_data.deposition_id
+        return provider.deposition_id(str(self.publisher_record_id))
 
     def get_files_count(self) -> int:
         return len(self.files())
@@ -612,17 +647,27 @@ class DataSet(db.Model):
 
         return human_size(self.get_file_total_size())
 
-    def get_uvlhub_doi(self) -> str:
+    def landing_url(self) -> str:
         """Its public landing (urls.landing_url): /doi/<doi>/, or the one its
         provider names for an identifier of the hub's own."""
         from splent_io.splent_feature_dataset.urls import landing_url
 
         return landing_url(self)
 
-    def get_uvlhub_doi_path(self) -> str:
+    def landing_path(self) -> str:
+        """The path of its landing, from the host on."""
         from splent_io.splent_feature_dataset.urls import landing_path
 
         return landing_path(self)
+
+    def get_uvlhub_doi(self) -> str:
+        """landing_url, by uvlhub's name for it. Kept for one minor, for the
+        features that still call it (explore, statistics, citation, hubfile)."""
+        return self.landing_url()
+
+    def get_uvlhub_doi_path(self) -> str:
+        """landing_path, by uvlhub's name for it (see get_uvlhub_doi)."""
+        return self.landing_path()
 
     def is_anonymous(self) -> bool:
         return self.get_visibility() is DatasetVisibility.ANONYMOUS

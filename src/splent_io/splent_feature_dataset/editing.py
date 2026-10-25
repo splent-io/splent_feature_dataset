@@ -63,10 +63,6 @@ logger = logging.getLogger(__name__)
 # draft names its authors from now on (DS-3).
 CONFIRM_NAMED_FIELD = "confirm_named"
 
-#: What a dataset_type may be: before publication it only says whether the
-#: draft names its authors (DS-4).
-DATASET_TYPES = ("draft", "zenodo", "zenodo_anonymous")
-
 
 def _now():
     return datetime.now(pytz.utc)
@@ -289,13 +285,9 @@ class DatasetCommands:
 
     @staticmethod
     def _requested_type(form, default: str = "draft") -> str:
-        dataset_type = (form.get("dataset_type") or default).strip()
-        if dataset_type not in DATASET_TYPES:
-            raise DatasetMetadataValidationError(
-                f"Invalid dataset type '{dataset_type}'. Allowed values: "
-                f"{', '.join(DATASET_TYPES)}."
-            )
-        return dataset_type
+        from splent_io.splent_feature_dataset.creation import read_dataset_type
+
+        return read_dataset_type(form.get("dataset_type"), default)
 
     @staticmethod
     def _current_type(dataset: DataSet) -> str:
@@ -303,20 +295,20 @@ class DatasetCommands:
 
         The default when editing, so a request that omits dataset_type
         changes neither the publication nor who the dataset names: a
-        published one stays zenodo or zenodo_anonymous, an anonymous draft
-        stays anonymous (zenodo_anonymous names that, before publication).
+        published one stays published, or anonymous, and an anonymous draft
+        stays anonymous.
         """
         if dataset.ds_meta_data.dataset_anonymous:
-            return "zenodo_anonymous"
+            return "anonymous"
         if dataset.is_synchronized():
-            return "zenodo"
+            return "published"
         return "draft"
 
     @staticmethod
     def _visibility_of(dataset_type: str) -> DatasetVisibility:
         """Who a dataset of this type names. Before publication the type is
         only that: an upload or an edit never publishes (DS-4)."""
-        if dataset_type == "zenodo_anonymous":
+        if dataset_type == "anonymous":
             return DatasetVisibility.ANONYMOUS
         return DatasetVisibility.PUBLIC
 

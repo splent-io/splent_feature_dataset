@@ -21,6 +21,7 @@ from splent_io.splent_feature_dataset.services import (
 from splent_io.splent_feature_dataset import routes_edit as dataset_routes_edit
 
 from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
+    needs,
     upper,
     uvl_layer,
 )
@@ -241,7 +242,7 @@ def test_api_upload_dataset_requires_authentication(test_client):
     assert response.status_code == 401
     payload = response.get_json()
     assert payload["authenticated"] is False
-    assert "orcid_url" in payload
+    assert ("orcid_url" in payload) == ("orcid" in test_client.application.blueprints)
 
 
 def test_api_upload_dataset_creates_draft_when_authenticated(test_client):
@@ -943,7 +944,7 @@ def _published_version(dataset_id, doi, version=2):
     new_dataset.has_doi.return_value = True
     new_dataset.pid_scheme = "doi"
     new_dataset.provider = "zenodo"
-    new_dataset.get_uvlhub_doi.return_value = f"http://localhost/doi/{doi}/"
+    new_dataset.landing_url.return_value = f"http://localhost/doi/{doi}/"
     new_dataset.files.return_value = []
     return new_dataset
 
@@ -1741,6 +1742,7 @@ def _link_orcid(orcid_id, email):
     from splent_framework.db import db
     from splent_io.splent_feature_auth.models import User
 
+    needs("identities")
     ExternalIdentity = upper("identities.models").ExternalIdentity
     UserProfile = upper("profile.models").UserProfile
 
