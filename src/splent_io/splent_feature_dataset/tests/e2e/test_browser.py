@@ -251,11 +251,10 @@ def test_a_draft_goes_through_every_step_with_its_authors_in_order(browser, tmp_
         wait.until(lambda d: _step(d) == 3)
 
         browser.find_element(By.ID, "dataset_title").send_keys(title)
-        browser.switch_to.frame(browser.find_element(By.ID, "dataset_editor_ifr"))
-        body = browser.find_element(By.TAG_NAME, "body")
-        body.click()
-        body.send_keys("A draft the browser check uploads and deletes.")
-        browser.switch_to.default_content()
+        # The description is a textarea of Markdown (D21), no editor's frame.
+        browser.find_element(By.ID, "dataset_editor").send_keys(
+            "A draft the browser check uploads and deletes."
+        )
         tags = browser.find_element(By.CSS_SELECTOR, ".tagify__input")
         _click(browser, tags)
         tags.send_keys("e2e", Keys.ENTER)
