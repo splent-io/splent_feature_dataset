@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.14.1"
+version = "0.15.0"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -82,6 +82,16 @@ templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.h
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
 hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
+
+[tool.splent.contract.frontend]
+entries  = ["dataset", "landing", "my_datasets"]
+peers    = { "bootstrap" = "^5.2.0" }
+shell    = { "bootstrap-css" = "^5.2.0" }
+provides = {}
+consumes = {}
+csp      = {}
+bundled  = { "@yaireo/tagify" = "4.38.0 MIT", "mustache" = "4.2.0 MIT", "sortablejs" = "1.15.6 MIT", "webpack" = "5.112.2 MIT" }
+manifest_sha256 = "0a19772f5976f1e2ff8a113338ecbb33f678f8b940ff12b74325aeda9d31e442"
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 # What this feature reads from the environment, and what it falls back to.
