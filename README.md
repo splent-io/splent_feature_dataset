@@ -272,7 +272,8 @@ def init_feature(app):
 under its class name, so a refinement can still replace it with
 `refine_service`, and lists it under its `name`, which a dataset records. It
 raises `TypeError` for a class that does not subclass the interface, leaves
-an abstract method unimplemented or names no valid `name`, and
+an abstract method unimplemented, or names no valid `name` (small letters,
+digits and `_`, from a letter, up to 32) or no `pid_scheme`, and
 `RuntimeError` for a second class under a name already taken; the same
 class registered again, as an app built again does, is accepted. A
 provider imports dataset, so its contract requires it
