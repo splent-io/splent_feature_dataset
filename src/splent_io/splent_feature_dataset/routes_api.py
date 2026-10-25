@@ -783,7 +783,8 @@ def api_new_dataset_version(dataset_id):
                   - name: "model_v2.uvl"
                     raw_url: "https://hub.example.org/doi/10.5072/zenodo.124/files/raw/model_v2.uvl/"
       202:
-        description: Only with Prefer: respond-async. The new version is being published
+        description: >
+          Only with Prefer: respond-async. The new version is being published
       400:
         description: >
           Missing or invalid .uvl file, a replaces the dataset does not have,
