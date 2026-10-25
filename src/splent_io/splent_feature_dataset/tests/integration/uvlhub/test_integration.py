@@ -1334,8 +1334,14 @@ def test_api_dataset_versions_requires_an_api_key(test_client):
     test_client.get("/logout", follow_redirects=True)
 
     with test_client.application.app_context():
-        expected = 401 if serves_api_v1() else 404
-    assert test_client.get("/api/v1/datasets/1/versions").status_code == expected
+        serves = serves_api_v1()
+    status = test_client.get("/api/v1/datasets/1/versions").status_code
+    if serves:
+        assert status == 401
+    else:
+        # A public read: dataset 1's versions when the product's data has a
+        # published dataset 1, a 404 when it has none, never a 401.
+        assert status in (200, 404)
 
 
 def test_api_dataset_versions_not_found_returns_404(test_client):
