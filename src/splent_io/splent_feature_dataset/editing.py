@@ -5,7 +5,8 @@ while it is a draft (a new version is one, DL-4): added from an upload,
 replaced, removed; who it names (DS-3); its deletion, while it is a draft,
 and the withdrawal and purge of a published one (DL-2); and the decisions
 of a review (PB-8). Creating a dataset is creation.py's, publishing it
-publishing.py's, its versions lineage.py's and its transfers transfers.py's.
+publishing.py's, its versions and its owner lineage.py's, and the offers of
+it to another account dataset_transfer's.
 
 Each command checks before it changes anything and commits once, so a
 refused change leaves the dataset as it was.

@@ -2,13 +2,9 @@
 them name: DATASET_PUBLISHER_NAME and DATASET_CATALOG_URL, with their
 defaults."""
 
-from types import SimpleNamespace
-
-import pytest
 from flask import Flask
 
 from splent_io.splent_feature_dataset.fair_metadata import Publisher, site_publisher
-from splent_io.splent_feature_dataset.transfers import TransferService
 
 
 def _app(**config):
@@ -51,31 +47,3 @@ def test_outside_a_request_the_catalog_is_the_configured_server(monkeypatch):
 
     with _app(SITE_NAME="Model Archive").app_context():
         assert site_publisher() == Publisher("Model Archive", "https://hub.example.org")
-
-
-@pytest.fixture
-def sent_mail(monkeypatch):
-    mail = []
-    monkeypatch.setattr(
-        TransferService,
-        "_send",
-        staticmethod(lambda user, subject, body: mail.append((subject, body))),
-    )
-    return mail
-
-
-def test_the_transfer_mails_name_the_site(sent_mail):
-    service = TransferService.__new__(TransferService)
-    dataset = SimpleNamespace(id=7, ds_meta_data=SimpleNamespace(title="Cars"))
-    transfer = SimpleNamespace(id=3, dataset_id=7)
-    sender, recipient = SimpleNamespace(id=1), SimpleNamespace(id=2)
-
-    with _app(DATASET_PUBLISHER_NAME="Model Archive").app_context():
-        service._notify_offer(transfer, dataset, sender, recipient)
-        service._notify_resolution(transfer, dataset, sender, recipient, "accepted")
-
-    (offer_subject, offer_body), (answer_subject, _body) = sent_mail
-    assert offer_subject == "A dataset on Model Archive has been offered to you"
-    assert offer_body.startswith("Account 1 on Model Archive wants to transfer")
-    assert "through the API of Model Archive" in offer_body
-    assert answer_subject == "Your dataset transfer on Model Archive was accepted"

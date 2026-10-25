@@ -9,8 +9,6 @@ or lets go of it, in the same transaction as the account (see
 forget_the_account below).
 """
 
-from sqlalchemy import or_
-
 from splent_framework.signals.signal_utils import connect_signal, define_signal
 
 dataset_viewed = define_signal("dataset-viewed", "splent_feature_dataset")
@@ -55,7 +53,7 @@ def tell_the_credited(sender, dataset, **kwargs):
 # ── An account that goes ─────────────────────────────────────────────────────
 #
 # Every dataset row points at its owner, the records of visits and downloads
-# and the transfer offers at an account too, and dataset did not listen to
+# at an account too, and dataset did not listen to
 # user-deleting, so the database refused to delete any account that had ever
 # opened a dataset page while signed in, and the accounts screen answered
 # with AccountInUseError.
@@ -77,11 +75,12 @@ def forget_the_account(sender, user, session, **kwargs):
     - It is no longer named as the API publisher of a dataset.
     - The credits linked to it stay, as the credits of a co-author without
       an account (DL-6), and so do the declarations it made.
-    - The transfer offers it made or received go.
+
+    The transfer offers it made or received are dataset_transfer's, which
+    lets go of them itself (DL-17).
     """
     from splent_io.splent_feature_dataset.models import (
         DataSet,
-        DatasetTransferRequest,
         DSDownloadRecord,
         DSMetaData,
         DSViewRecord,
@@ -122,12 +121,3 @@ def forget_the_account(sender, user, session, **kwargs):
         meta.api_publisher_user_id = None
 
     forget_account(session, user.id)
-
-    offers = session.query(DatasetTransferRequest).filter(
-        or_(
-            DatasetTransferRequest.from_user_id == user.id,
-            DatasetTransferRequest.to_user_id == user.id,
-        )
-    )
-    for offer in offers:
-        session.delete(offer)

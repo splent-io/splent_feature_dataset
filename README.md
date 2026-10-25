@@ -368,6 +368,11 @@ dataset_api it serves none of them, so no rule is answered twice; in one
 without apikeys there is no API. The routes go in 0.12.0: a product that
 uses the API adds dataset_api.
 
+The transfer routes (`/api/v1/datasets/<id>/transfer` and
+`/api/v1/datasets/transfers*`) are no longer among them since 0.14.0: the
+offers are dataset_transfer's (see "Its owner"), and dataset_api serves
+those routes in a product that has both.
+
 What follows is what v1 answers, whoever serves it.
 
 The upload takes a UVL model on a hub with the UVL layer, as uvlhub's
@@ -505,9 +510,9 @@ deletion, since a DOI is permanent, and the accounts screen offers
 deactivating. Its drafts go with their metadata, authors and files (the
 files to the trash once the deletion is committed). Its visits and
 downloads stay counted without it, it is no longer named as the API
-publisher of a dataset, the credits linked to it stay as those of a
-co-author without an account, and the transfer offers it made or received
-go.
+publisher of a dataset, and the credits linked to it stay as those of a
+co-author without an account. The transfer offers it made or received are
+dataset_transfer's, which lets go of them on the same signal.
 
 ## Creating a dataset
 
@@ -643,6 +648,32 @@ dataset that has one (as 2.12 did), and joins the others otherwise;
 version draft open on the web refuses the API's, and a version that fails
 before anything was minted goes again.
 
+## Its owner
+
+A lineage changes owner as a unit: `LineageService.change_owner(dataset,
+new_owner, current_owner=None, commit=True)` locks every version (`SELECT
+... FOR UPDATE`, `LineageService.lock`), refuses unless they all still
+belong to `current_owner` (the dataset's owner by default), and moves them,
+with any file still in its old owner's folder (see "Where the files live").
+`check_owner_change` says beforehand whether it could, and why not. With
+`commit=False` the caller commits, so what it records of the move is
+committed with it or not at all.
+
+Offering a dataset to another account, and the answer to the offer, are
+[splent_feature_dataset_transfer](https://git.splent.io/splent-io/splent_feature_dataset_transfer)'s
+since 0.14.0 (DL-17): the offers and their table, the inbox, the mails and
+the rules. It asks `change_owner` for the move once the receiving account
+accepts. Without it a hub has no transfers at all: this feature keeps no
+offers, serves none of API v1's transfer routes, and registers no
+`TransferService`.
+
+The migration `dataset0011_transfers_handed_over` drops
+`dataset_transfer_request`, which `7e2d3e88f41c` made, when it holds no
+offer and dataset_transfer has not taken it over yet; a table with offers
+stays, for dataset_transfer to take over with them, and until a product
+installs it nothing reads them and an account that made or received one
+cannot be deleted. The downgrade makes the table again when it is not there.
+
 ## Identifiers: public id, lineage and concept
 
 A dataset keeps its sequential id, which the addresses, mails and records
@@ -695,16 +726,15 @@ part does (DL-8), and the models read no request and call no service:
 | `descriptions.py` | The description: its two formats, the renderer, the one sanitiser and its words (D21, DS-1) |
 | `editing.py` | `DatasetCommands`: the metadata and authors of a dataset, the files of a draft, its deletion, withdrawal and purge, the decisions of a review |
 | `authors.py`, `credits.py` | The validator of the authors, the ORCID checks, the declaration, the notices and the claims |
-| `lineage.py` | `LineageService`: the versions, version drafts and the concept DOI |
+| `lineage.py` | `LineageService`: the versions, version drafts and the concept DOI, and the change of owner a transfer ends in |
 | `publishing.py`, `publication.py`, `policy.py` | `PublishDataset`, the one orchestrator; the providers' interface; who publishes |
-| `transfers.py` | `TransferService`: the offers of a lineage to another account |
 | `downloads.py` | The formats of the menus, and the ZIPs, from hubfile's storage |
 | `citation.py`, `routes_citation.py`, `api_export.py` | The BibTeX, the QR and the citation of a tombstone for a product without citation (deprecated since 0.13.0, see "FAIR metadata and citations"), and what API v1 answers while this feature serves it (dataset_api's schemas since 0.11.0, H7) |
 | `routes_api.py` | API v1 as this feature served it, deprecated: only in a product with apikeys and without dataset_api, gone in 0.12.0 |
 | `urls.py`, `sizes.py` | A dataset's addresses, in a request or out of one, and sizes as a person reads them |
 | `services.py` | `DataSetService`: the listings and lookups, and, by their old names, what curation and local_publication ask of it |
 
-`DatasetCommands`, `LineageService` and `TransferService` are registered in
+`DatasetCommands` and `LineageService` are registered in
 the service locator, so a product refines them as any service. The metrics
 of new metadata (`DSMetrics`) are made with it, no longer in the middle of
 the flush that saves it, which SQLAlchemy warned about. They are uvlhub
@@ -727,7 +757,8 @@ A download, the ZIP a provider gets and the ZIP of every dataset are its
 archives of the dataset's files, built from their rows, as uvlhub laid them
 out (in uvlhub `uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what
 uvl derives); deleting a draft or purging a withdrawn dataset sends its files to
-the trash; and a transfer is the change of the owner, after moving any file
+the trash; and a change of owner (`LineageService.change_owner`, what a
+transfer ends in) is the UPDATE of the owner, after moving any file
 still in its old owner's folder (the layout of hubfile 0.4) to its key, in
 the same transaction. Without hubfile a dataset has no files. That storage
 came in hubfile 0.5.0: `requires.features_optional` asks for that release

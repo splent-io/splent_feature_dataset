@@ -44,7 +44,6 @@ from splent_io.splent_feature_dataset.services import (
     DSMetaDataService,
     DSViewRecordService,
 )
-from splent_io.splent_feature_dataset.transfers import TransferService
 
 # What a publication provider (zenodo, local_publication) implements and
 # registers itself with, from its init_feature (publication.py), and what
@@ -183,11 +182,11 @@ def init_feature(app):
         "css", "dataset.assets", order=100, subfolder="css", filename="dataset.css"
     )
     register_service(app, "DataSetService", DataSetService)
-    # What changes a dataset, its versions and its transfers (DL-8), by
-    # name, so a product refines them as it does any service.
+    # What changes a dataset and its versions, its owner included (DL-8),
+    # by name, so a product refines them as it does any service. The offers
+    # of a lineage to another account are dataset_transfer's (DL-17).
     register_service(app, "DatasetCommands", DatasetCommands)
     register_service(app, "LineageService", LineageService)
-    register_service(app, "TransferService", TransferService)
     register_service(app, "DSMetaDataService", DSMetaDataService)
     register_service(app, "AuthorService", AuthorService)
     register_service(app, "DOIMappingService", DOIMappingService)

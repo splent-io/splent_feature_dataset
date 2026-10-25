@@ -264,39 +264,3 @@ def _fk_name(connection, table, column):
         {"table": table, "column": column},
     ).first()
     return row[0] if row else None
-
-
-def test_transfer_request_is_removed_with_its_dataset(test_app, clean_database):
-    # The foreign key carries ON DELETE CASCADE. Without it the constraint
-    # refused every deletion of a dataset that had ever been offered, and the
-    # admin cleanup command aborted with error 1451.
-    from datetime import datetime
-
-    from splent_framework.db import db
-    from splent_io.splent_feature_dataset.models import (
-        DatasetTransferRequest,
-        DatasetTransferStatus,
-    )
-
-    sender = UserRepository().create(
-        email="cascade-from@example.com", password="pw-123456"
-    )
-    recipient = UserRepository().create(
-        email="cascade-to@example.com", password="pw-123456"
-    )
-    dataset = _dataset(doi="10.5072/zenodo.cascade", email="cascade-owner@example.com")
-
-    transfer = DatasetTransferRequest(
-        dataset_id=dataset.id,
-        from_user_id=sender.id,
-        to_user_id=recipient.id,
-        status=DatasetTransferStatus.DECLINED,
-        created_at=datetime(2026, 1, 1),
-    )
-    db.session.add(transfer)
-    db.session.commit()
-
-    db.session.delete(dataset)
-    db.session.commit()
-
-    assert DatasetTransferRequest.query.filter_by(dataset_id=dataset.id).count() == 0

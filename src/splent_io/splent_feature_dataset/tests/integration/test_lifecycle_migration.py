@@ -112,8 +112,10 @@ def legacy_tables(test_app):
         with db.engine.begin() as connection:
             # Other features' tables point at them.
             connection.execute(sa.text("SET FOREIGN_KEY_CHECKS=0"))
+            # dataset_transfer_request is there only in a product with
+            # dataset_transfer, whose model it is since dataset 0.14.0.
             for table in TABLES:
-                connection.execute(sa.text(f"DROP TABLE `{table}`"))
+                connection.execute(sa.text(f"DROP TABLE IF EXISTS `{table}`"))
             connection.execute(sa.text("SET FOREIGN_KEY_CHECKS=1"))
         _run(FIRST, "upgrade")
         from splent_io.splent_feature_auth.repositories import UserRepository

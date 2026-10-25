@@ -85,7 +85,7 @@ def test_the_feature_works_without_hubfile(tmp_path):
         "from splent_io.splent_feature_dataset import (\n"
         "    api_export, authors, citation, creation, credits, downloads, editing,\n"
         "    hooks, lineage, models, routes, routes_api, routes_edit, seeders,\n"
-        "    services, stacked, transfers, urls,\n"
+        "    services, stacked, urls,\n"
         ")\n"
         "print(stacked.storage())\n"
     )
@@ -130,7 +130,7 @@ def test_the_feature_works_without_apikeys(tmp_path):
         "import splent_io.splent_feature_dataset as feature\n"
         "from splent_io.splent_feature_dataset import (\n"
         "    api_export, creation, editing, lineage, models, routes, routes_edit,\n"
-        "    services, transfers,\n"
+        "    services,\n"
         ")\n"
         "print(feature.serves_api_v1())\n"
     )

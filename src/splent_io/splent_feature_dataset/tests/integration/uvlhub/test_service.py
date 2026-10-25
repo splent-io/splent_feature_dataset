@@ -13,17 +13,13 @@ from splent_io.splent_feature_dataset.services import (
     DatasetOwnershipError,
     DataSetService,
 )
-from splent_io.splent_feature_dataset.transfers import TransferService
 from splent_io.splent_feature_dataset.urls import landing_url
 
 from splent_io.splent_feature_dataset.publication import (
     ProviderUnavailable,
     PublicationFailed,
 )
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
-    needs,
-    upper,
-)
+from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import upper
 
 pytestmark = pytest.mark.service
 
@@ -968,7 +964,10 @@ def test_get_lineage_by_concept_doi_leaves_out_a_version_from_another_concept(
     ] == [v2.id]
 
 
-# --- Ownership transfer ---------------------------------------------------
+# --- Ownership change -----------------------------------------------------
+#
+# The move a transfer ends in (LineageService.change_owner). The offers and
+# their answers are dataset_transfer's, and so are their tests.
 
 
 def _store(root, dataset, name="model.uvl", content="features\n    Root\n"):
@@ -1033,7 +1032,7 @@ def test_transfer_ownership_moves_the_whole_lineage_and_keeps_its_files(
     key = stored.storage_key
     old, folder = _legacy(tmp_path, owner.id, v2)
 
-    lineage = TransferService().move(v2, service_account)
+    lineage = LineageService().change_owner(v2, service_account)
 
     assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
     assert v1.user_id == service_account.id
@@ -1056,7 +1055,7 @@ def test_transfer_ownership_works_without_files_on_disk(
         email="transfer-nofiles-to@example.com", password="pw-123456"
     )
 
-    TransferService().move(v1, service_account)
+    LineageService().change_owner(v1, service_account)
 
     assert v1.user_id == service_account.id
 
@@ -1069,7 +1068,7 @@ def test_transfer_ownership_rejects_the_current_owner(
     owner, (v1,) = _make_lineage("transfer-self@example.com", versions=1)
 
     with pytest.raises(DatasetOwnershipError, match="already belongs"):
-        TransferService().move(v1, owner)
+        LineageService().change_owner(v1, owner)
 
 
 def test_transfer_ownership_refuses_a_lineage_split_across_accounts(
@@ -1089,7 +1088,7 @@ def test_transfer_ownership_refuses_a_lineage_split_across_accounts(
     v1.user_id = other.id
 
     with pytest.raises(DatasetOwnershipError, match="split across several accounts"):
-        TransferService().move(v2, target)
+        LineageService().change_owner(v2, target)
 
     assert v2.user_id == owner.id
 
@@ -1134,166 +1133,12 @@ def test_transfer_ownership_moves_every_branch_of_a_split_lineage(
     branch_b = child("10.5072/zenodo.202")
     files = [_store(tmp_path, dataset) for dataset in (v1, branch_a, branch_b)]
 
-    moved = TransferService().move(branch_b, target)
+    moved = LineageService().change_owner(branch_b, target)
 
     assert [dataset.id for dataset in moved] == [v1.id, branch_a.id, branch_b.id]
     for dataset in (v1, branch_a, branch_b):
         assert dataset.user_id == target.id
     assert all(_readable(hubfile) == "features\n    Root\n" for hubfile in files)
-
-
-# --- Ownership transfer consent -------------------------------------------
-
-
-def test_request_ownership_transfer_moves_nothing_until_it_is_accepted(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    # A dataset carries a permanent Zenodo DOI and shows up in its owner's
-    # public listings, so an account that never asked for it must be able to
-    # refuse. The offer is mailed to it.
-    needs("mail")
-    from splent_io.splent_feature_auth.repositories import UserRepository
-    from splent_io.splent_feature_dataset.models import DatasetTransferStatus
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1, v2) = _make_lineage("offer-from@example.com")
-    recipient = UserRepository().create(
-        email="offer-to@example.com", password="pw-123456"
-    )
-
-    with patch(
-        "splent_io.splent_feature_mail.services.MailService.send"
-    ) as mail_service:
-        transfer = TransferService().request(
-            v1, owner, recipient, message="please take it"
-        )
-
-    assert transfer.status == DatasetTransferStatus.PENDING
-    assert transfer.to_user_id == recipient.id
-    assert v1.user_id == owner.id
-    assert v2.user_id == owner.id
-    mail_service.assert_called_once()  # SPLENT mail: MailService.send
-
-
-def test_accept_ownership_transfer_moves_the_whole_lineage(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.repositories import UserRepository
-    from splent_io.splent_feature_dataset.models import DatasetTransferStatus
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1, v2) = _make_lineage("accept-from@example.com")
-    recipient = UserRepository().create(
-        email="accept-to@example.com", password="pw-123456"
-    )
-
-    with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = TransferService().request(v1, owner, recipient)
-        lineage = TransferService().accept(transfer, recipient)
-
-    assert [dataset.id for dataset in lineage] == [v1.id, v2.id]
-    assert v1.user_id == recipient.id
-    assert v2.user_id == recipient.id
-    assert transfer.status == DatasetTransferStatus.ACCEPTED
-    assert transfer.resolved_at is not None
-
-
-def test_declined_transfer_leaves_the_dataset_where_it_was(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.repositories import UserRepository
-    from splent_io.splent_feature_dataset.models import DatasetTransferStatus
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1,) = _make_lineage("decline-from@example.com", versions=1)
-    recipient = UserRepository().create(
-        email="decline-to@example.com", password="pw-123456"
-    )
-
-    with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = TransferService().request(v1, owner, recipient)
-        TransferService().decline(transfer, recipient)
-
-    assert transfer.status == DatasetTransferStatus.DECLINED
-    assert v1.user_id == owner.id
-
-    with pytest.raises(DatasetOwnershipError, match="already declined"):
-        TransferService().accept(transfer, recipient)
-
-
-def test_only_the_receiving_account_can_accept_a_transfer(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.repositories import UserRepository
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1,) = _make_lineage("wrong-accept-from@example.com", versions=1)
-    recipient = UserRepository().create(
-        email="wrong-accept-to@example.com", password="pw-123456"
-    )
-    stranger = UserRepository().create(
-        email="wrong-accept-stranger@example.com", password="pw-123456"
-    )
-
-    with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = TransferService().request(v1, owner, recipient)
-
-    with pytest.raises(
-        DatasetOwnershipError, match="Only the account the dataset was offered to"
-    ):
-        TransferService().accept(transfer, stranger)
-
-    assert v1.user_id == owner.id
-
-
-def test_a_second_offer_on_the_same_lineage_is_refused(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.repositories import UserRepository
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1, v2) = _make_lineage("double-offer@example.com")
-    first = UserRepository().create(
-        email="double-offer-one@example.com", password="pw-123456"
-    )
-    second = UserRepository().create(
-        email="double-offer-two@example.com", password="pw-123456"
-    )
-
-    with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        TransferService().request(v1, owner, first)
-        with pytest.raises(DatasetOwnershipError, match="already pending"):
-            # Any member of the lineage blocks the next offer: the whole chain
-            # travels together.
-            TransferService().request(v2, owner, second)
-
-
-def test_a_cancelled_offer_can_no_longer_be_accepted(
-    test_app, clean_database, tmp_path, monkeypatch
-):
-    from splent_io.splent_feature_auth.repositories import UserRepository
-    from splent_io.splent_feature_dataset.models import DatasetTransferStatus
-
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
-    owner, (v1,) = _make_lineage("cancel-from@example.com", versions=1)
-    recipient = UserRepository().create(
-        email="cancel-to@example.com", password="pw-123456"
-    )
-
-    with patch("splent_io.splent_feature_mail.services.MailService.send"):
-        transfer = TransferService().request(v1, owner, recipient)
-    TransferService().cancel(transfer, owner)
-
-    assert transfer.status == DatasetTransferStatus.CANCELLED
-    with pytest.raises(DatasetOwnershipError, match="already cancelled"):
-        TransferService().accept(transfer, recipient)
-    assert v1.user_id == owner.id
 
 
 def test_transfer_ownership_puts_back_the_files_it_moved_when_it_fails(
@@ -1317,13 +1162,60 @@ def test_transfer_ownership_puts_back_the_files_it_moved_when_it_fails(
 
     with patch.object(db.session, "commit", side_effect=RuntimeError("down")):
         with pytest.raises(RuntimeError, match="down"):
-            TransferService().move(v1, target)
+            LineageService().change_owner(v1, target)
 
     db.session.expire_all()
     assert (folder / "uvl" / "legacy.uvl").exists()
     assert db.session.get(upper("hubfile.models").Hubfile, old_id).storage_key is None
     assert v1.user_id == owner.id
     assert v2.user_id == owner.id
+
+
+def test_change_owner_leaves_the_commit_to_a_caller_that_asks(
+    test_app, clean_database, tmp_path, monkeypatch
+):
+    """dataset_transfer records its answer to an offer in the transaction of
+    the move: with commit False the move is flushed, and the caller's
+    rollback takes it back with the rest."""
+    from splent_framework.db import db
+
+    from splent_io.splent_feature_auth.repositories import UserRepository
+    from splent_io.splent_feature_dataset.models import DataSet
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    owner, (v1, v2) = _make_lineage("transfer-uncommitted@example.com")
+    target = UserRepository().create(
+        email="transfer-uncommitted-to@example.com", password="pw-123456"
+    )
+
+    LineageService().change_owner(v1, target, current_owner=owner, commit=False)
+
+    assert (v1.user_id, v2.user_id) == (target.id, target.id)
+    db.session.rollback()
+    assert db.session.get(DataSet, v1.id).user_id == owner.id
+    assert db.session.get(DataSet, v2.id).user_id == owner.id
+
+
+def test_change_owner_refuses_a_lineage_that_left_the_owner_it_expects(
+    test_app, clean_database, tmp_path, monkeypatch
+):
+    from splent_io.splent_feature_auth.repositories import UserRepository
+
+    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
+    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+    owner, (v1,) = _make_lineage("transfer-expected@example.com", versions=1)
+    expected = UserRepository().create(
+        email="transfer-expected-sender@example.com", password="pw-123456"
+    )
+    target = UserRepository().create(
+        email="transfer-expected-to@example.com", password="pw-123456"
+    )
+
+    with pytest.raises(DatasetOwnershipError, match="split across several accounts"):
+        LineageService().change_owner(v1, target, current_owner=expected)
+
+    assert v1.user_id == owner.id
 
 
 # --- Admin cleanup command -------------------------------------------------

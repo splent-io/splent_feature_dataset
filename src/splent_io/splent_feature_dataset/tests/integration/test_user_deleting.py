@@ -1,7 +1,7 @@
 """An account that goes: what dataset keeps for it lets go of it.
 
 Every dataset row points at its owner, and so do the records of visits and
-downloads, the transfer offers and the API provenance of a dataset. dataset
+downloads and the API provenance of a dataset. dataset
 did not listen to auth's user-deleting, so the database refused to delete
 almost any account, and the accounts screen answered with AccountInUseError.
 
@@ -10,8 +10,10 @@ Now, through the session auth hands to user-deleting:
   refusal names the datasets table and rolls everything back;
 - drafts go, with their metadata, authors and files on disk (once committed);
 - visits and downloads stay counted, without the account;
-- the account is no longer the API publisher of any dataset;
-- the transfer offers it made or received go.
+- the account is no longer the API publisher of any dataset.
+
+The transfer offers it made or received are dataset_transfer's, which tests
+that they go.
 
 The tests delete through AuthenticationService.delete_account, as the
 accounts screen does, and through the session directly, as the admin panel's
@@ -31,7 +33,6 @@ from splent_io.splent_feature_auth.services import (
 from splent_io.splent_feature_dataset.models import (
     Author,
     DataSet,
-    DatasetTransferRequest,
     DSDownloadRecord,
     DSMetaData,
     DSViewRecord,
@@ -128,35 +129,6 @@ def test_the_records_of_a_deleted_draft_go_with_it(
         AuthenticationService().delete_account(user)
 
         assert DSViewRecord.query.filter_by(dataset_id=draft_id).count() == 0
-
-
-def test_the_transfer_offers_of_an_account_go(test_client, make_user, make_dataset):
-    with test_client.application.app_context():
-        owner = make_user()
-        leaving = make_user("leaving@example.com")
-        published = make_dataset(owner)
-        db.session.add_all(
-            [
-                DatasetTransferRequest(
-                    dataset_id=published.id,
-                    from_user_id=owner.id,
-                    to_user_id=leaving.id,
-                ),
-                DatasetTransferRequest(
-                    dataset_id=published.id,
-                    from_user_id=leaving.id,
-                    to_user_id=owner.id,
-                ),
-            ]
-        )
-        db.session.commit()
-        leaving_id = leaving.id
-
-        AuthenticationService().delete_account(leaving)
-
-        assert db.session.get(User, leaving_id) is None
-        assert DatasetTransferRequest.query.count() == 0
-        assert db.session.get(DataSet, published.id) is not None
 
 
 def test_an_account_is_no_longer_named_as_the_api_publisher(

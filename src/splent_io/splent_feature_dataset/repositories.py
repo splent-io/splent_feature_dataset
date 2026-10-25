@@ -11,8 +11,6 @@ from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.models import (
     Author,
     DataSet,
-    DatasetTransferRequest,
-    DatasetTransferStatus,
     DOIMapping,
     DSDownloadRecord,
     DSMetaData,
@@ -25,47 +23,6 @@ logger = logging.getLogger(__name__)
 class AuthorRepository(BaseRepository):
     def __init__(self):
         super().__init__(Author)
-
-
-class DatasetTransferRequestRepository(BaseRepository):
-    def __init__(self):
-        super().__init__(DatasetTransferRequest)
-
-    def get_pending_for_dataset(
-        self, dataset_id: int
-    ) -> Optional[DatasetTransferRequest]:
-        return self.model.query.filter_by(
-            dataset_id=dataset_id, status=DatasetTransferStatus.PENDING
-        ).first()
-
-    def get_pending_for_datasets(
-        self, dataset_ids: List[int]
-    ) -> List[DatasetTransferRequest]:
-        """Any pending offer touching one of these datasets.
-
-        A transfer moves a whole lineage, so an offer on any of its members
-        blocks a second offer on any other member.
-        """
-        if not dataset_ids:
-            return []
-        return (
-            self.model.query.filter(
-                self.model.dataset_id.in_(dataset_ids),
-                self.model.status == DatasetTransferStatus.PENDING,
-            )
-            .order_by(self.model.id.asc())
-            .all()
-        )
-
-    def get_involving_user(
-        self, user_id: int, status: Optional[DatasetTransferStatus] = None
-    ):
-        query = self.model.query.filter(
-            (self.model.from_user_id == user_id) | (self.model.to_user_id == user_id)
-        )
-        if status is not None:
-            query = query.filter(self.model.status == status)
-        return query.order_by(self.model.id.desc()).all()
 
 
 class DSDownloadRecordRepository(BaseRepository):

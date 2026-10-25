@@ -24,6 +24,11 @@ otherwise. A version that fails before anything was minted is discarded.
 
 A lineage is a chain, never a tree: a version is made from the newest
 one, one at a time.
+
+A lineage also changes owner as a unit (change_owner): the move a transfer
+ends in. Offering it and the answer to the offer are dataset_transfer's
+(DL-17), which asks this service for the move once the receiving account
+accepts.
 """
 
 import copy
@@ -35,6 +40,7 @@ from splent_framework.db import db
 from splent_io.splent_feature_dataset.errors import (
     DatasetMetadataUpdateError,
     DatasetMetadataValidationError,
+    DatasetOwnershipError,
     DatasetStateError,
 )
 from splent_io.splent_feature_dataset.models import (
@@ -514,3 +520,96 @@ class LineageService:
                 dataset_id,
                 exc,
             )
+
+    # ── Its owner ────────────────────────────────────────────────────────
+
+    def lock(self, dataset: DataSet) -> List[DataSet]:
+        """Every version of ``dataset``'s lineage, oldest first, read again
+        and locked (SELECT ... FOR UPDATE) until the transaction ends, so
+        nothing changes their owner meanwhile."""
+        ids = [version.id for version in dataset.all_versions()]
+        return (
+            self.session.query(DataSet)
+            .filter(DataSet.id.in_(ids))
+            .order_by(DataSet.dataset_version, DataSet.id)
+            .populate_existing()
+            .with_for_update()
+            .all()
+        )
+
+    @staticmethod
+    def check_owner_change(
+        dataset: DataSet, new_owner, current_owner=None
+    ) -> List[DataSet]:
+        """The lineage of ``dataset``, oldest first, when it can go from
+        ``current_owner`` (its owner by default) to ``new_owner``; raises
+        DatasetOwnershipError otherwise."""
+        current_owner = current_owner or dataset.user
+        lineage = dataset.all_versions()
+        if new_owner.id == current_owner.id:
+            raise DatasetOwnershipError("The dataset already belongs to that account.")
+        if not any(version.id == dataset.id for version in lineage):
+            # all_versions walks the whole tree from the root, so this cannot
+            # happen; if it ever did, moving a lineage the dataset is not part
+            # of would move the wrong rows and report success.
+            raise DatasetOwnershipError(
+                "The dataset is not part of the lineage it resolves to."
+            )
+        foreign = [
+            version.id for version in lineage if version.user_id != current_owner.id
+        ]
+        if foreign:
+            raise DatasetOwnershipError(
+                f"This version lineage is split across several accounts (datasets {foreign}) "
+                "and cannot be transferred automatically."
+            )
+        return lineage
+
+    def change_owner(
+        self, dataset: DataSet, new_owner, current_owner=None, commit: bool = True
+    ) -> List[DataSet]:
+        """Move a dataset and its whole version lineage to another account.
+
+        The lineage moves as a unit on purpose. Versioning requires owning the
+        node being versioned, so moving a single node would scatter one
+        logical record across two accounts and leave the rest of the chain
+        unversionable by either of them.
+
+        The versions are locked first (lock), and the move refused unless
+        they all still belong to ``current_owner`` (the dataset's owner by
+        default). A file is kept by a key that does not name its owner
+        (hubfile's storage), so the move is the UPDATE of the owner. A file
+        still in the folder of its old owner (the layout of hubfile 0.4)
+        goes to its key first, in the same transaction.
+
+        With ``commit`` False the caller commits, so what it records of the
+        move (dataset_transfer's answer to the offer) is committed with it
+        or not at all. Whatever fails is rolled back either way.
+
+        Returns the moved lineage, oldest first.
+        """
+        try:
+            self.lock(dataset)
+            current_owner = current_owner or dataset.user
+            previous_owner_id = current_owner.id
+            lineage = self.check_owner_change(dataset, new_owner, current_owner)
+            files = storage()
+            for version in lineage:
+                if files is not None:
+                    files.settle_dataset(version)
+                version.user_id = new_owner.id
+            if commit:
+                self.session.commit()
+            else:
+                self.session.flush()
+        except Exception:
+            self.session.rollback()
+            raise
+
+        logger.info(
+            "[LINEAGE] Lineage %s moved from user %s to user %s",
+            [version.id for version in lineage],
+            previous_owner_id,
+            new_owner.id,
+        )
+        return lineage

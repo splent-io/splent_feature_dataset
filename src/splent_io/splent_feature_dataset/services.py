@@ -9,10 +9,10 @@ split by what each part does (DL-8), and each part lives in its module:
   decisions of a review;
 - its authors and their credits, authors.py (AuthorValidator) and
   credits.py;
-- its versions, lineage.py (LineageService);
+- its versions, and its owner, lineage.py (LineageService): the move a
+  transfer ends in, which dataset_transfer offers and asks for (DL-17);
 - publishing it, publishing.py (PublishDataset), through a provider,
   publication.py;
-- handing it over to another account, transfers.py (TransferService);
 - its downloads, downloads.py, on hubfile's StorageService;
 - its citation, citation.py, and what API v1 answers, api_export.py.
 
