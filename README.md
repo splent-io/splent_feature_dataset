@@ -14,27 +14,35 @@ product starts. What this feature provides and requires is listed in the
 splent feature:add splent_feature_dataset
 ```
 
+It requires auth 1.23.0 or later, and names no file type and no publisher:
+its files come from hubfile (0.5.0 or later), its publication from a
+provider (zenodo, local_publication), and it works with apikeys, citation,
+curation, orcid, profile, public and signup when the product has them. In
+the OpenHubs line it is a mandatory feature of `repositorio`, with
+`dataset => auth`; hubfile, uvl, zenodo, local_publication, curation,
+dataset_api, rating, explore, statistics and citation require it.
+
 ## Configuration
 
 Every setting has a working default, declared in `[tool.splent.config]`.
 A product overrides the ones it decides in its own `[tool.splent.config]`.
 
-| Variable                 | Default | Meaning |
-|--------------------------|---------|---------|
-| `DATASET_PUBLISHER_NAME` | `""`    | Publisher, provider and data catalog named in the FAIR metadata (citation's JSON-LD, DataCite, RDF and meta tags, and the deposit), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
-| `DATASET_CATALOG_URL`    | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
-| `DATASET_QR_LOGO`        | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`; citation draws it unless its `CITATION_QR_LOGO` names another. Empty draws none |
-| `DATASET_LICENSE`        | `"CC-BY-4.0"` | The license every dataset is published under, as an SPDX identifier: `CC-BY-4.0`, `CC-BY-SA-4.0` or `CC0-1.0`. The FAIR metadata, the landing page and the deposit name it |
-| `DATASET_HOME_ORDER`     | `"newest"` | Which datasets the home section puts first: `newest`, `items` (those that hold the most items, the count the file type keeps on the dataset: uvl's UVL models) or `rating` (the best rated, which the rating feature provides) |
-| `DATASET_PUBLICATION_PROVIDER` | `""` | The provider a publication goes through when its request names none (`zenodo`, `local_publication`). Empty: the only one installed |
-| `DATASET_PUBLISH_WAIT`   | `100` | Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Keep it under the worker's and the proxy's timeouts. A deployment's setting |
-| `DATASET_PUBLISH_MAX_IN_FLIGHT` | `3` | Publications of one account under way at once; one more is answered 429. `0` for no limit. A deployment's setting |
-| `DATASET_DEPOSIT_CONTENT` | `"sources"` | What a deposit carries: `sources`, the dataset's files, or `sources_and_derived`, also what is derived from them, waited for at most `DATASET_PUBLISH_WAIT` seconds |
-| `DATASET_PUBLISH_POLICY` | `"open"` | Who publishes (PB-8): `open`, any owner; `verified`, an owner whose address is confirmed; `curated`, that, and a review of the accounts the reviewer does not trust. `curated` needs a reviewer (curation), or the product does not start. See "Who publishes" |
-| `DATASET_PUBLISH_PAUSED` | `false` | Holds every publication, whatever the policy: a cutover. API v1 answers 423 `publication_paused`, the web sends the dataset to review. A deployment's setting |
-| `DATASET_PUBLISH_PAUSED_RETRY_AFTER` | `3600` | The seconds the Retry-After of a paused publication says. A deployment's setting |
-| `DATASET_DESCRIPTION_ALLOWED_TAGS` | `["p", "br", "hr", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "code"]` | The elements a description keeps, Markdown or inherited HTML (see "The description"). The schema's choices are the safe ones (`descriptions.SAFE_TAGS`: no script, style, iframe or form ever); `img` is among them, off by default |
-| `DATASET_ORCID_CHECK_URL` | `"https://pub.orcid.org/v3.0"` | Where whether a credited ORCID iD exists is asked, after the credit is saved, in the background (DL-5). Empty asks nothing: a deployment that cannot reach orcid.org. A deployment's setting |
+| Variable | Type | Default | Meaning |
+|---|---|---|---|
+| `DATASET_PUBLISHER_NAME` | str | `""`    | Publisher, provider and data catalog named in the FAIR metadata (citation's JSON-LD, DataCite, RDF and meta tags, and the deposit), and the site the mails and API messages name. Empty uses `SITE_NAME`, and without one the catalog's host name |
+| `DATASET_CATALOG_URL` | url | `""`    | Address of that catalog. Empty uses the site's own external address: the one the request reached, or `PREFERRED_URL_SCHEME` and `SERVER_NAME` outside a request |
+| `DATASET_QR_LOGO` | str, an image path (`.png`, `.jpg`, `.gif`, `.webp`) | `""`    | Image in the product's static folder drawn in the middle of the PNG and JPG QR codes, for example `media/logos/logo.png`; citation draws it unless its `CITATION_QR_LOGO` names another. Empty draws none |
+| `DATASET_LICENSE` | enum | `"CC-BY-4.0"` | The license every dataset is published under, as an SPDX identifier: `CC-BY-4.0`, `CC-BY-SA-4.0` or `CC0-1.0`. The FAIR metadata, the landing page and the deposit name it |
+| `DATASET_HOME_ORDER` | enum (`uvl`) | `"newest"` | Which datasets the home section puts first: `newest`, `items` (those that hold the most items, the count the file type keeps on the dataset: uvl's UVL models) or `rating` (the best rated, which the rating feature provides) |
+| `DATASET_PUBLICATION_PROVIDER` | str, `[a-z][a-z0-9_]{0,31}` | `""` | The provider a publication goes through when its request names none (`zenodo`, `local_publication`). Empty: the only one installed |
+| `DATASET_PUBLISH_WAIT` | int, `0` to `3600` | `100` | Seconds a request that publishes waits for the record before it answers that it is still under way (D5). Keep it under the worker's and the proxy's timeouts. A deployment's setting |
+| `DATASET_PUBLISH_MAX_IN_FLIGHT` | int, `0` to `100` | `3` | Publications of one account under way at once; one more is answered 429. `0` for no limit. A deployment's setting |
+| `DATASET_DEPOSIT_CONTENT` | enum | `"sources"` | What a deposit carries: `sources`, the dataset's files, or `sources_and_derived`, also what is derived from them, waited for at most `DATASET_PUBLISH_WAIT` seconds |
+| `DATASET_PUBLISH_POLICY` | enum (`uvl`) | `"open"` | Who publishes (PB-8): `open`, any owner; `verified`, an owner whose address is confirmed; `curated`, that, and a review of the accounts the reviewer does not trust. `curated` needs a reviewer (curation), or the product does not start. See "Who publishes" |
+| `DATASET_PUBLISH_PAUSED` | bool | `false` | Holds every publication, whatever the policy: a cutover. API v1 answers 423 `publication_paused`, the web sends the dataset to review. A deployment's setting |
+| `DATASET_PUBLISH_PAUSED_RETRY_AFTER` | int, `1` to `604800` | `3600` | The seconds the Retry-After of a paused publication says. A deployment's setting |
+| `DATASET_DESCRIPTION_ALLOWED_TAGS` | list | `["p", "br", "hr", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "code"]` | The elements a description keeps, Markdown or inherited HTML (see "The description"). The schema's choices are the safe ones (`descriptions.SAFE_TAGS`: no script, style, iframe or form ever); `img` is among them, off by default |
+| `DATASET_ORCID_CHECK_URL` | url | `"https://pub.orcid.org/v3.0"` | Where whether a credited ORCID iD exists is asked, after the credit is saved, in the background (DL-5). Empty asks nothing: a deployment that cannot reach orcid.org. A deployment's setting |
 
 ```toml
 [tool.splent.config]
@@ -799,7 +807,9 @@ when the feature is missing.
 | `dataset.form.scripts` | On the upload and edit form, ahead of this feature's bundle | hubfile, with the bundle of its dropzone |
 | `dataset.view.meta` | The metadata column of the dataset page | hubfile (file tree), rating |
 | `dataset.view.workbench` | The body of the dataset page | hubfile |
-| `dataset.view.scripts` | The end of the dataset page | hubfile |
+| `dataset.view.scripts` | The end of the dataset page | hubfile, citation (its Cite dialog) |
+| `dataset.view.actions` | The actions of a published dataset's page | citation's Cite, curation's request to withdraw |
+| `dataset.view.head` | The page's head | citation, with the FAIR metadata (see "FAIR metadata and citations") |
 | `dataset.files.nouns` | What the pages call a dataset's files, `{"noun", "nouns"}` (`dataset_files_nouns()`) | uvl, with model and models on a hub of UVL models |
 
 The callbacks of `dataset.home.actions` and `dataset.form.scripts` take no
@@ -810,6 +820,16 @@ they are in (None: the zone draws one). With nothing in
 `dataset.form.upload` the upload step says the site cannot take files. What
 the forms call the files ("UVL files" in uvlhub) and which extensions their
 inputs take are hubfile's (`hubfile_files_noun`, `hubfile_accept`).
+
+It announces what happens to a dataset with signals, which the features
+above connect to without dataset naming them:
+
+| Signal | Sent when |
+|--------|-----------|
+| `dataset-published`, `dataset-updated`, `dataset-withdrawn`, `dataset-deleted` | The lifecycle moved (explore indexes again, audit records it) |
+| `dataset-submitted`, `dataset-submission-cancelled` | A dataset went to review, or its owner took it back (curation) |
+| `dataset-viewed`, `dataset-downloaded` | Somebody read it, which statistics counts |
+| `dataset-credits-changed` | A credit was added or taken away |
 
 ### The upload contract
 
