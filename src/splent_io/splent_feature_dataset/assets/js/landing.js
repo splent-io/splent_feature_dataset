@@ -1,7 +1,7 @@
 // The dataset page (dataset/view_dataset.html): the toggle of a long
 // description and the BibTeX export's dialogs. Bootstrap is the shell's (a
 // peerDependency, window.bootstrap).
-import { Modal, Tooltip } from 'bootstrap';
+import { Modal } from 'bootstrap';
 
 // ---------- Description toggle ----------
 function initDescriptionToggle() {
@@ -47,7 +47,11 @@ function initBibtexExport() {
                 })
                 .catch(err => {
                     console.error('Error fetching BibTeX content:', err);
-                    alert('Error loading BibTeX content');
+                    modal.hide();
+                    const viewModal = new Modal(document.getElementById('bibtexViewModal'));
+                    document.getElementById('bibtexCodeBlock').querySelector('code').textContent =
+                        document.getElementById('bibtexViewModal').dataset.failed || 'The BibTeX could not be loaded.';
+                    viewModal.show();
                 });
         };
 
@@ -55,22 +59,6 @@ function initBibtexExport() {
             window.location.href = downloadUrl;
             modal.hide();
         };
-    });
-
-    document.getElementById('bibtexCopyButton').addEventListener('click', () => {
-        const codeEl = document.getElementById('bibtexCodeBlock').querySelector('code');
-        const content = codeEl.textContent;
-        navigator.clipboard.writeText(content).then(() => {
-            const btn = document.getElementById('bibtexCopyButton');
-            const originalTitle = btn.getAttribute('data-bs-original-title') || btn.getAttribute('title') || 'Copy to clipboard';
-            const tooltip = Tooltip.getOrCreateInstance(btn);
-            tooltip.setContent({ '.tooltip-inner': 'Copied!' });
-            tooltip.show();
-            setTimeout(() => {
-                tooltip.hide();
-                tooltip.setContent({ '.tooltip-inner': originalTitle });
-            }, 1500);
-        }).catch(() => alert('Failed to copy'));
     });
 }
 

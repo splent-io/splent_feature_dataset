@@ -188,16 +188,15 @@ def test_the_layout_hook_loads_the_features_script_and_runs_none_inline(
     )
 
 
-def test_the_layout_script_is_served_with_the_dialog_and_copy_handlers(test_client):
+def test_the_layout_script_is_served_with_the_dialog(test_client):
     response = test_client.get(LAYOUT_JS_URL)
 
     assert response.status_code == 200
     script = response.get_data(as_text=True)
     assert "dialog.showModal()" in script
-    assert "function copyText(id, button)" in script
-    assert "closest('[data-copy-target]')" in script
-    # Bootstrap's tooltip only when the shell has it.
-    assert "window.bootstrap && bootstrap.Tooltip" in script
+    # Copying is the framework's data-copy-target, on every shell.
+    assert "copyText" not in script
+    assert "navigator.clipboard" not in script
 
 
 # Runs layout.js against a home section form of two format boxes and reports

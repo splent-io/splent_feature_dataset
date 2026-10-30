@@ -691,19 +691,15 @@ def test_the_doi_pill_needs_no_inline_script(test_client, make_user, make_datase
 # The QR dialog the pill's QR button opens: test_qr_dialog.py.
 
 
-def test_the_copy_handler_works_without_bootstrap(test_client, make_user, make_dataset):
+def test_the_pills_copy_with_the_frameworks_handler(test_client, make_user, make_dataset):
     _setup(test_client, make_user, make_dataset)
 
     body = test_client.get("/").data.decode()
-    script = test_client.get("/dataset/js/layout.js").get_data(as_text=True)
 
-    # The home page loads the feature's script, which holds the handler.
-    assert "/dataset/js/layout.js" in body
-    # Kept for the pages that still call copyText('<id>') inline.
-    assert "function copyText(id, button)" in script
-    assert "closest('[data-copy-target]')" in script
-    # Bootstrap's tooltip only when the shell has it.
-    assert "window.bootstrap && bootstrap.Tooltip" in script
+    # The pill names what it copies, and the framework's script, which every
+    # shell loads, copies it.
+    assert 'data-copy-target="dataset_doi_url_' in body
+    assert "/splent/ui/splent-ui.js" in body
 
 
 def test_the_home_section_shows_its_cards_without_javascript(

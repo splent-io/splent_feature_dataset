@@ -360,7 +360,7 @@
     </div>
 
     {# ---------- BibTeX View Modal ---------- #}
-    <div class="modal fade" id="bibtexViewModal" tabindex="-1" aria-labelledby="bibtexViewModalLabel" aria-hidden="true">
+    <div class="modal fade" id="bibtexViewModal" tabindex="-1" aria-labelledby="bibtexViewModalLabel" aria-hidden="true" data-failed="{{ _('The BibTeX could not be loaded.') }}">
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0">
@@ -371,7 +371,8 @@
                     <div class="position-relative">
                         <pre id="bibtexCodeBlock" class="bg-light p-3 rounded dataset-code-block"><code></code></pre>
                         <button type="button" class="btn btn-sm btn-light position-absolute top-0 end-0 m-2" id="bibtexCopyButton"
-                                data-bs-toggle="tooltip" title="Copy to clipboard" aria-label="Copy to clipboard">
+                                data-copy-target="bibtexCodeBlock" data-copied-label="{{ _('Copied!') }}"
+                                data-bs-toggle="tooltip" title="{{ _('Copy to clipboard') }}" aria-label="{{ _('Copy to clipboard') }}">
                             {{ icon('copy', size=16) }}
                         </button>
                     </div>
