@@ -45,7 +45,9 @@ def landing_url(dataset) -> str:
             return landing
     if has_request_context() and doi:
         return url_for("dataset.subdomain_index", doi=doi, _external=True)
-    return f"{site_root()}/doi/{doi}"
+    # Outside a request, the address the route answers, with its slash; a
+    # draft's ".../doi/None" stays as API v1 has always answered it.
+    return f"{site_root()}/doi/{doi}/" if doi else f"{site_root()}/doi/{doi}"
 
 
 def landing_path(dataset) -> str:

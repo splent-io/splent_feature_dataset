@@ -24,10 +24,14 @@
     <div class="doi-pill">
         {#- A DOI, or an identifier of the hub's own, which is no DOI (DL-15). -#}
         <span class="doi-pill-label">{{ dataset.identifier_label() }}</span>
+        {#- A DOI shows as itself, as Zenodo's badge does, and is copied as
+            https://doi.org/<doi>, the form DataCite's display guidelines
+            ask for; an identifier of the hub's own shows its landing. -#}
+        {% set _doi = dataset.ds_meta_data.dataset_doi if dataset.has_doi() else none %}
         <a href="{{ dataset.landing_url() }}" target="_blank"
            class="doi-pill-value"
-           title="{{ dataset.landing_path() }}">
-            {{ dataset.landing_path() }}
+           title="{{ dataset.landing_url() }}">
+            {{ _doi or dataset.landing_path() }}
         </a>
     </div>
     {% if _copy %}
