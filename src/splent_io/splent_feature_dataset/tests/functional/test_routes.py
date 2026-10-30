@@ -473,19 +473,15 @@ def test_the_notices_speak_spanish(spanish, make_user, make_dataset):
     assert notice.startswith("No hay conexión con Zenodo.")
 
 
-def test_profile_summary_counts_the_users_datasets(
-    test_client, make_user, make_dataset, login
-):
+def test_the_old_profile_summary_leads_to_my_datasets(test_client, make_user, login):
     with test_client.application.app_context():
-        user = make_user()
-        make_dataset(user, title="One")
-        make_dataset(user, doi="10.1234/two", title="Two")
+        make_user()
     login()
 
-    body = test_client.get("/profile/summary").data.decode()
+    response = test_client.get("/profile/summary")
 
-    assert "Uploaded datasets:</strong> 2 datasets" in body
-    assert "One" in body and "Two" in body
+    assert response.status_code == 301
+    assert response.headers["Location"].endswith("/datasets/list")
 
 
 # ── Layout and home ──────────────────────────────────────────────────────────

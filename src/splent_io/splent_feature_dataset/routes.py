@@ -417,23 +417,15 @@ def authorship_claim(dataset_id):
     ), (400 if error else 200)
 
 
-# ── /profile/summary: the user's profile and their datasets ─────────────────
+# ── /profile/summary: uvlhub 2.12's page, now My datasets ─────────────────
 
 
 @dataset_bp.route("/profile/summary")
 @login_required
 def my_profile():
-    page = request.args.get("page", 1, type=int)
-    pagination = dataset_service.paginate_user_datasets(current_user.id, page=page)
-
-    return render_template(
-        "dataset/profile_summary.html",
-        user_profile=getattr(current_user, "profile", None),
-        user=current_user,
-        datasets=pagination.items,
-        pagination=pagination,
-        total_datasets=pagination.total,
-    )
+    """uvlhub 2.12's profile summary, which said again what the profile and
+    My datasets say: the address goes on, to My datasets."""
+    return redirect(url_for("dataset.list_dataset"), code=301)
 
 
 # The pages that change things live in their own module. API v1 is

@@ -105,13 +105,6 @@ class DataSetService(BaseService):
             .paginate(page=page, per_page=per_page, error_out=False)
         )
 
-    def paginate_user_datasets(self, user_id, page: int = 1, per_page: int = 5):
-        return (
-            DataSet.query.filter_by(user_id=user_id)
-            .order_by(DataSet.created_at.desc())
-            .paginate(page=page, per_page=per_page, error_out=False)
-        )
-
     def get_synchronized_datasets_by_user(self, current_user_id: int) -> List[DataSet]:
         """``current_user_id``'s datasets with an identifier, the newest
         version of each lineage: My datasets' published table."""
