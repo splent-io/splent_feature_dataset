@@ -27,6 +27,7 @@ is there or nothing is:
    files are checked before the dataset exists.
 """
 
+import json
 import logging
 import os
 import re
@@ -187,6 +188,33 @@ def tags_from_form(form) -> list[str]:
     if tags:
         return tags
     return [tag for tag in (form.get("tags") or "").split(",")]
+
+
+#: How the form sends the parts its dataset takes: one JSON file of them.
+#: As fields, one per part, a dataset of thousands of files went past
+#: Flask's MAX_FORM_PARTS (1000) and MAX_FORM_MEMORY_SIZE (500 KB) and was
+#: refused before the route ran (RU-02). A file part counts against neither.
+UPLOAD_PARTS_FILE = "upload_parts_file"
+
+
+def upload_parts_of(req) -> list[str]:
+    """The parts of the upload a request names, from its JSON file
+    (UPLOAD_PARTS_FILE, a list of part ids), else from its upload_parts[]
+    fields, which a client written before the file still sends."""
+    sent = req.files.get(UPLOAD_PARTS_FILE)
+    if sent is not None:
+        try:
+            parts = json.loads(sent.read().decode("utf-8") or "[]")
+        except (UnicodeDecodeError, ValueError):
+            raise DatasetMetadataValidationError(
+                "The list of uploaded files could not be read: upload them again."
+            )
+        if not isinstance(parts, list) or not all(isinstance(p, str) for p in parts):
+            raise DatasetMetadataValidationError(
+                "The list of uploaded files could not be read: upload them again."
+            )
+        return [part for part in parts if part]
+    return [part for part in req.form.getlist("upload_parts[]") if part]
 
 
 def _upload_service():

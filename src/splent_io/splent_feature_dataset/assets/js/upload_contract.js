@@ -20,8 +20,9 @@
  *   hasErrors()  -> true while a file is 'error' or 'canceled'.
  *   manifest()   -> { upload_id, parts }, the upload the files are staged
  *                   in and the ones the dataset takes, in order. The form
- *                   sends them as upload_id and upload_parts[], and the
- *                   dataset takes those files and nothing else.
+ *                   sends them as upload_id and upload_parts_file (a JSON
+ *                   list of the parts), and the dataset takes those files
+ *                   and nothing else.
  *
  * It calls SPLENT.dataset.uploads.register(provider) once it can answer,
  * which sends READY ('dataset:upload-ready') on the document, and

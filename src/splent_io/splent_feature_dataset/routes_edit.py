@@ -50,6 +50,7 @@ from splent_io.splent_feature_dataset.creation import (
     CreateDataset,
     DatasetDraft,
     read_dataset_type,
+    upload_parts_of,
 )
 from splent_io.splent_feature_dataset.decorators import is_dataset_owner
 from splent_io.splent_feature_dataset.editing import CONFIRM_NAMED_FIELD
@@ -137,7 +138,7 @@ def create_dataset():
                 current_user,
                 draft,
                 request.form.get("upload_id"),
-                request.form.getlist("upload_parts[]"),
+                upload_parts_of(request),
             )
         except DatasetMetadataValidationError as exc:
             return jsonify({"error": str(exc)}), 400

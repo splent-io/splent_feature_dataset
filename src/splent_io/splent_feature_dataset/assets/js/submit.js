@@ -21,7 +21,13 @@ function buildFormData() {
         const manifest = provider.manifest();
         if (manifest.upload_id && (manifest.parts || []).length) {
             formData.append("upload_id", manifest.upload_id);
-            manifest.parts.forEach(part => formData.append("upload_parts[]", part));
+            // One JSON file of them, whatever their number: as a field each,
+            // thousands of files went past the server's form limits (RU-02).
+            formData.append(
+                "upload_parts_file",
+                new Blob([JSON.stringify(manifest.parts)], { type: 'application/json' }),
+                'upload_parts.json',
+            );
         }
     }
 

@@ -253,3 +253,65 @@ def test_the_api_creates_a_draft_with_its_file_in_one_go(
 
 def _valid():
     return "features\n    Pizza\n        optional\n            Cheese\n"
+
+
+def test_the_form_names_its_files_in_one_json_file(test_client, signed_in, stage):
+    # RU-02: one field per part took a dataset of thousands of files past
+    # Flask's MAX_FORM_PARTS and MAX_FORM_MEMORY_SIZE; the form sends them
+    # as one JSON file, which neither limit counts.
+    import json
+
+    with test_client.application.app_context():
+        upload_id, parts = stage(
+            _user(signed_in), {"kept.uvl": _valid(), "dropped.uvl": _valid()}
+        )
+    data = _form(upload_id, [])
+    del data["upload_parts[]"]
+    data["upload_parts_file"] = (
+        io.BytesIO(json.dumps(parts[:1]).encode()),
+        "upload_parts.json",
+        "application/json",
+    )
+
+    response = test_client.post(
+        "/datasets/upload", data=data, content_type="multipart/form-data"
+    )
+
+    assert response.status_code == 200, response.get_json()
+    with test_client.application.app_context():
+        dataset = db.session.get(DataSet, response.get_json()["dataset_id"])
+        assert [hubfile.name for hubfile in dataset.files()] == ["kept.uvl"]
+
+
+def test_thousands_of_parts_fit_in_the_json_file(test_client):
+    from flask import request
+
+    from splent_io.splent_feature_dataset.creation import upload_parts_of
+    import json
+
+    parts = [f"part-{n:05d}" for n in range(15002)]
+    body = io.BytesIO(json.dumps(parts).encode())
+    with test_client.application.test_request_context(
+        "/datasets/upload",
+        method="POST",
+        data={"upload_parts_file": (body, "upload_parts.json", "application/json")},
+        content_type="multipart/form-data",
+    ):
+        assert upload_parts_of(request) == parts
+
+
+def test_a_list_of_parts_that_is_not_one_is_refused(test_client, signed_in, stage):
+    with test_client.application.app_context():
+        upload_id, parts = stage(_user(signed_in), {"kept.uvl": _valid()})
+    data = _form(upload_id, [])
+    del data["upload_parts[]"]
+    data["upload_parts_file"] = (io.BytesIO(b'{"not": "a list"}'), "upload_parts.json")
+
+    response = test_client.post(
+        "/datasets/upload", data=data, content_type="multipart/form-data"
+    )
+
+    assert response.status_code == 400
+    assert "could not be read" in response.get_json()["error"]
+    with test_client.application.app_context():
+        assert _nothing_created()
