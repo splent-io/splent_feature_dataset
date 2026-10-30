@@ -2,7 +2,7 @@
      datasets : the published datasets with the most models, at least one
    (the hook renders nothing when there are none).
    The section needs nothing from the scripts of the shell that draws the
-   home page. Its icons are inline SVG (dataset/_icons.html), and each
+   home page. Its icons are inline SVG drawn by the server (icon()), and each
    download menu is a <details> holding a plain form that asks for the
    ticked formats, so the section reads and works the same in the public
    shell and in the app shell, with or without JavaScript. Its looks are in
@@ -12,7 +12,6 @@
    the home said "Top datasets" twice, under the shell's title, and its
    cards started lower than the column beside them. Its name is for screen
    readers (aria-label). #}
-{% from "dataset/_icons.html" import icon %}
 <section class="container section datasets-home" aria-label="{{ _('Top datasets') }}">
     <div class="datasets-home-list">
     {% for dataset in datasets %}
@@ -55,8 +54,7 @@
                                    class="datasets-home-orcid"
                                    data-bs-toggle="tooltip" data-bs-placement="top"
                                    title="ORCID {{ author.orcid }}">
-                                    <img src="{{ url_for('dataset.assets', subfolder='vendor', filename='orcid/orcid-id.svg') }}"
-                                         alt="ORCID" width="14" height="14" />
+                                    {{ icon('orcid', set='brands', size=14, class_='orcid-icon', label='ORCID') }}
                                 </a>
                             {% endif %}
                         </li>

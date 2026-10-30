@@ -1,5 +1,4 @@
 {% extends shell('app') %}
-{% from "dataset/_icons.html" import icon %}
 
 {% set title = dataset.ds_meta_data.title %}
 {#- What the page says of publishing and of the files, from what the product
@@ -121,7 +120,7 @@
                                     <a href="https://orcid.org/{{ author.orcid }}" target="_blank" rel="noopener"
                                        class="text-success ms-1"
                                        data-bs-toggle="tooltip" title="ORCID: {{ author.orcid }}">
-                                        <img src="{{ url_for('dataset.assets', subfolder='vendor', filename='orcid/orcid-id.svg') }}" alt="ORCID" width="12" height="12" />
+                                        {{ icon('orcid', set='brands', size=12, class_='orcid-icon', label='ORCID') }}
                                     </a>
                                 {% endif %}
                                 {% if author.affiliation %}

@@ -820,3 +820,8 @@
 .dataset-export-option:active :is(h6, p, .dataset-icon) {
     color: #fff !important;
 }
+
+/* ORCID's iD in its own green, as ORCID's brand guidelines ask. */
+.orcid-icon {
+    color: #a6ce39;
+}

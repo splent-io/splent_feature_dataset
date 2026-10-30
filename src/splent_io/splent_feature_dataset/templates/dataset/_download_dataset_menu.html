@@ -5,7 +5,6 @@
     - size (optional): bool, default True; show size in label.
     - button_class (optional): extra classes for the button.
 #}
-{% from "dataset/_icons.html" import icon %}
 {% from "dataset/_format_menu.html" import format_menu %}
 {% set _size = size if size is defined else True %}
 {% set _button_class = button_class if button_class is defined else 'btn-primary' %}

@@ -1,7 +1,10 @@
-"""Every icon the feature's templates ask for is drawn by dataset/_icons.html.
+"""The icons the feature's templates ask for, which the framework's icon()
+draws from the set splent_feature_icons registers.
 
-The macro draws a name it does not know as an empty svg, which shows
-nothing and fails no page, so a misspelt or missing icon would go unseen.
+icon() draws a name its set does not have as an empty svg, which shows
+nothing and fails no page, so a misspelt icon would go unseen: the
+functional test_every_icon_asked_for_is_in_the_set checks each name these
+find against the set.
 """
 
 import re
@@ -10,17 +13,12 @@ from pathlib import Path
 PACKAGE = Path(__file__).resolve().parents[2]
 TEMPLATES = PACKAGE / "templates"
 
-DRAWN = re.compile(r'^\s+"([a-z0-9-]+)":', re.M)
 # icon('name' ...), and the (value, label, icon) rows of the upload form's
-# dataset types, which reach the macro through a variable.
+# dataset types, which reach icon() through a variable.
 ASKED = (
     re.compile(r"""\bicon\(\s*['"]([a-z0-9-]+)['"]"""),
     re.compile(r"""\(\s*'\w+',\s*'[^']+',\s*'([a-z0-9-]+)'\s*\)"""),
 )
-
-
-def drawn():
-    return set(DRAWN.findall((TEMPLATES / "dataset" / "_icons.html").read_text()))
 
 
 def asked():
@@ -41,11 +39,11 @@ def test_the_check_finds_the_icons_of_the_pages():
     assert names["wifi-off"] == "dataset/view_dataset.html"
 
 
-def test_every_icon_asked_for_is_drawn():
-    missing = {name: page for name, page in asked().items() if name not in drawn()}
+def test_no_template_draws_an_icon_by_hand():
+    drawn = [
+        path.relative_to(TEMPLATES).as_posix()
+        for path in TEMPLATES.rglob("*.html")
+        if re.search(r"<svg\b", path.read_text())
+    ]
 
-    assert missing == {}
-
-
-def test_the_macro_draws_no_icon_nobody_asks_for():
-    assert drawn() - set(asked()) == set()
+    assert drawn == [], f"draw these with icon(): {drawn}"

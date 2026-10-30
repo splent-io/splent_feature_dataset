@@ -615,14 +615,23 @@ def test_every_icon_has_a_drawing(test_client, name):
     from flask import render_template_string
 
     with test_client.application.test_request_context("/"):
-        svg = render_template_string(
-            '{% from "dataset/_icons.html" import icon %}{{ icon(name, size=18) }}',
-            name=name,
-        )
+        svg = render_template_string("{{ icon(name, size=18) }}", name=name)
 
-    assert svg.startswith('<svg class="dataset-icon"')
+    assert svg.startswith("<svg ")
+    assert 'class="splent-icon splent-icon-' in svg
     assert 'width="18" height="18"' in svg
     assert re.search(r"<(path|polyline|line|circle|rect)\b", svg)
+
+
+def test_every_icon_asked_for_is_in_the_set(test_client):
+    from splent_framework.icons import has_icon
+
+    from splent_io.splent_feature_dataset.tests.unit.test_icons import asked
+
+    with test_client.application.app_context():
+        missing = {name: page for name, page in asked().items() if not has_icon(name)}
+
+    assert missing == {}
 
 
 def test_the_home_download_menu_needs_no_menu_script(
@@ -760,15 +769,15 @@ def test_the_home_section_speaks_spanish(spanish, make_user, make_dataset):
         assert "0 me gusta" in body
 
 
-def test_the_orcid_mark_comes_with_the_feature(test_client, make_user, make_dataset):
+def test_the_orcid_mark_is_the_brand_icon(test_client, make_user, make_dataset):
+    # ORCID's iD, simple-icons' (icon(set="brands")), drawn by the server in
+    # ORCID's green (.orcid-icon); no copy of it ships with the feature.
     _setup(test_client, make_user, make_dataset)
-    mark = "/dataset/vendor/orcid/orcid-id.svg"
 
-    assert mark in _home_section(test_client)
-    assert mark in test_client.get(DOI_PAGE).data.decode()
-    asset = test_client.get(mark)
-    assert asset.status_code == 200
-    assert asset.content_type.startswith("image/svg+xml")
+    for body in (_home_section(test_client), test_client.get(DOI_PAGE).data.decode()):
+        assert 'class="splent-icon orcid-icon splent-icon-orcid"' in body
+        assert 'aria-label="ORCID"' in body
+        assert "/dataset/vendor/orcid" not in body
 
 
 def test_header_offers_download_all(test_client, make_user, make_dataset):
