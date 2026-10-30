@@ -32,7 +32,10 @@ class FakeElement {
         this.tagName = String(tag).toUpperCase();
         this.className = "";
         this.childNodes = [];
+        this.dataset = {};
+        this.attributes = {};
     }
+    setAttribute(name, value) { this.attributes[name] = String(value); }
     append(...nodes) {
         for (const node of nodes) this.childNodes.push(typeof node === "string" ? { text: node } : node);
     }
@@ -43,7 +46,12 @@ class FakeElement {
     get innerHTML() { return this.html || ""; }
     set innerHTML(value) { markup.push(String(value)); this.html = String(value); this.childNodes = []; }
     insertAdjacentHTML(position, value) { markup.push(String(value)); }
-    toJSON() { return { tag: this.tagName.toLowerCase(), class: this.className, children: this.childNodes }; }
+    toJSON() {
+        return {
+            tag: this.tagName.toLowerCase(), class: this.className, children: this.childNodes,
+            href: this.href, data: this.dataset, attrs: this.attributes,
+        };
+    }
 }
 
 const doc = { createElement: (tag) => new FakeElement(tag) };
@@ -62,15 +70,20 @@ def _node():
 
 def _summary(tmp_path, **values):
     summary = {
+        "steps": {"type": 1, "files": 2, "info": 3, "authors": 4},
         "datasetType": "Draft",
         "isAnonymousUpload": False,
+        "files": ["a.uvl", "b.uvl"],
+        "filesNoun": "UVL files",
+        "filesTitle": "UVL files",
         "title": "A title",
         "description": "A description",
         "publicationType": "Book",
         "publicationDoi": "10.1000/xyz",
         "tags": ["uvl"],
+        "license": "Creative Commons Attribution 4.0 International",
         "authors": [
-            {"name": "Ada Lovelace", "affiliation": "Engine", "orcid": "No ORCID"}
+            {"name": "Ada Lovelace", "affiliation": "Engine", "orcid": "0000-0002-1825-0097"}
         ],
         **values,
     }
@@ -101,6 +114,20 @@ def _text(node):
     return "".join(_text(child) for child in node.get("children", []))
 
 
+def _all(drawn):
+    return [node for top in drawn["nodes"] for node in _walk(top)]
+
+
+def _rows(drawn):
+    """{label: value text} of every row of the review."""
+    rows = {}
+    for node in _all(drawn):
+        if node.get("class") == "dataset-review-row":
+            term, detail = node["children"]
+            rows[_text(term)] = _text(detail)
+    return rows
+
+
 def test_stored_values_show_as_text(tmp_path):
     drawn = _summary(
         tmp_path,
@@ -108,46 +135,59 @@ def test_stored_values_show_as_text(tmp_path):
         description=f"Description {HOSTILE}",
         publicationDoi=f"javascript:{HOSTILE}",
         tags=[f"tag {HOSTILE}"],
-        authors=[{"name": f"Ada {HOSTILE}", "affiliation": HOSTILE, "orcid": HOSTILE}],
+        authors=[{"name": f"Ada {HOSTILE}", "affiliation": HOSTILE, "orcid": ""}],
     )
 
     assert drawn["markup"] == []
-    lines = [_text(node) for node in drawn["nodes"]]
-    assert f"Title: Title {HOSTILE}" in lines
-    assert f"Description:Description {HOSTILE}" in lines
-    assert f"Publication DOI: javascript:{HOSTILE}" in lines
-    assert f"Tags: tag {HOSTILE}" in lines
-    assert f"Name: Ada {HOSTILE}" in _text(drawn["nodes"][-1])
-    tags = {
-        node.get("tag")
-        for top in drawn["nodes"]
-        for node in _walk(top)
-        if "tag" in node
-    }
-    assert not tags & {"img", "script", "a"}
+    rows = _rows(drawn)
+    assert rows["Title"] == f"Title {HOSTILE}"
+    assert rows["Description"] == f"Description {HOSTILE}"
+    assert rows["Publication DOI"] == f"javascript:{HOSTILE}"
+    assert rows["Tags"] == f"tag {HOSTILE}"
+    assert f"Ada {HOSTILE}" in rows["In order"]
+    tags = {node.get("tag") for node in _all(drawn) if "tag" in node}
+    assert not tags & {"img", "script"}
+    # A javascript: DOI is no link.
+    assert not [n for n in _all(drawn) if n.get("tag") == "a" and "javascript" in (n.get("href") or "")]
 
 
-def test_the_summary_keeps_its_layout(tmp_path):
+def test_the_review_has_a_block_per_step_with_its_change_button(tmp_path):
     drawn = _summary(tmp_path)
 
-    assert [node["tag"] for node in drawn["nodes"]] == [
-        "h3",
-        "p",
-        "p",
-        "div",
-        "p",
-        "p",
-        "p",
-        "h4",
-        "ul",
+    blocks = [n for n in drawn["nodes"] if n.get("class") == "dataset-review-block"]
+    titles = [
+        _text(n)
+        for block in blocks
+        for n in _walk(block)
+        if n.get("class") == "dataset-review-title"
     ]
-    assert _text(drawn["nodes"][1]) == "Dataset Type:Draft"
-    badges = [
-        node
-        for node in _walk(drawn["nodes"][6])
-        if node.get("class") == "badge bg-primary me-1"
-    ]
-    assert [_text(badge) for badge in badges] == ["uvl"]
+    assert titles == ["Visibility", "UVL files", "Information", "Authors"]
+    steps = [n["data"].get("reviewStep") for n in _all(drawn) if n.get("tag") == "button"]
+    assert steps == ["1", "2", "3", "4"]
+
+
+def test_the_edit_page_has_no_files_block(tmp_path):
+    drawn = _summary(tmp_path, steps={"type": 1, "files": None, "info": 3, "authors": 4})
+
+    assert "UVL files" not in [_text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"]
+
+
+def test_a_doi_links_to_doi_org_and_the_license_is_said(tmp_path):
+    drawn = _summary(tmp_path, publicationDoi="https://doi.org/10.1145/3646548.3672589")
+
+    links = [n["href"] for n in _all(drawn) if n.get("tag") == "a"]
+    assert "https://doi.org/10.1145/3646548.3672589" in links
+    assert "https://orcid.org/0000-0002-1825-0097" in links
+    assert _rows(drawn)["License"] == "Creative Commons Attribution 4.0 International"
+
+
+def test_empty_values_are_said_in_words(tmp_path):
+    drawn = _summary(tmp_path, publicationType="", publicationDoi="", tags=[])
+
+    rows = _rows(drawn)
+    assert rows["Publication type"] == "Not selected"
+    assert rows["Publication DOI"] == "None"
+    assert rows["Tags"] == "None"
 
 
 def test_the_description_has_a_place_for_its_preview(tmp_path):
@@ -167,9 +207,7 @@ def test_the_description_has_a_place_for_its_preview(tmp_path):
 def test_an_anonymous_upload_hides_its_authors(tmp_path):
     drawn = _summary(tmp_path, isAnonymousUpload=True)
 
-    lines = [_text(node) for node in drawn["nodes"]]
-    assert "Anonymous upload: enabled." in lines
-    assert (
-        lines[-1] == "Anonymous: Enabled. Author details will be hidden in publication."
-    )
-    assert "Ada Lovelace" not in "".join(lines)
+    text = "".join(_text(n) for n in drawn["nodes"])
+    assert "Anonymous: the dataset names nobody" in text
+    assert "Ada Lovelace" not in text
+    assert "Authors" not in [_text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"]

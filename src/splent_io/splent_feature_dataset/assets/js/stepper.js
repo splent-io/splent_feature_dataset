@@ -1,4 +1,4 @@
-import { authorCards, authorValues, declarationGiven, findDuplicateAuthor, validateAllAuthors } from './authors.js';
+import { authorCards, authorValues, declarationGiven, findDuplicateAuthor, normalizeOrcid, validateAllAuthors } from './authors.js';
 import { descriptionField, descriptionText, drawDescription } from './editor.js';
 import { hideError, showError } from './errors.js';
 import { Stepper } from './stepper_widget.js';
@@ -14,6 +14,9 @@ const STEP_SUMMARY = 5;
 
 let stepper = null;
 let continueButton = null;
+// Set by a Change button of the review: Continue then goes back to it.
+let reviewing = false;
+let continueLabel = '';
 
 // The registry upload_contract.js defines, and the provider that registered
 // in it (hubfile's dropzone), if any.
@@ -62,7 +65,11 @@ const stepHandlers = {
         onEnter: () => toggleContinueButton(true),
     },
     [STEP_SUMMARY]: {
-        onEnter: () => getSummary(),
+        onEnter: () => {
+            reviewing = false;
+            continueButton.textContent = continueLabel;
+            getSummary();
+        },
     },
 };
 
@@ -133,7 +140,23 @@ async function handleNextStep(stepperObj) {
         hideError();
     }
 
+    // Changed from the review: back to it, without the steps between.
+    if (reviewing) {
+        stepperObj.goTo(STEP_SUMMARY);
+        return;
+    }
+
     stepperObj.goNext();
+}
+
+// A Change button of the review opens its step, whose Continue then reads
+// "Back to review".
+function changeFromReview(event) {
+    const button = event.target.closest('[data-review-step]');
+    if (!button) return;
+    reviewing = true;
+    stepper.goTo(Number(button.dataset.reviewStep));
+    continueButton.textContent = 'Back to review';
 }
 
 // The upload step follows the provider: Continue waits for every file to be
@@ -170,6 +193,8 @@ export function initializeStepper() {
 
     stepper = new Stepper(root);
     continueButton = stepper.buttons.next;
+    continueLabel = continueButton.textContent.trim();
+    document.getElementById('summary')?.addEventListener('click', changeFromReview);
 
     stepper.on('changed', handleStepChange);
     stepper.on('next', handleNextStep);
@@ -188,18 +213,13 @@ function getSummary() {
     const datasetTypeElement = document.querySelector('input[name="dataset_type"]:checked');
     const isAnonymousUpload = datasetTypeElement?.value === 'anonymous';
     const datasetType = datasetTypeElement
-        ? document.querySelector(`label[for="${datasetTypeElement.id}"] .dataset-type-label`)?.textContent.trim() || 'Not selected'
-        : 'Not selected';
-
-    const title = document.querySelector('input[name="title"]')?.value.trim() || 'No title provided';
-    const description = descriptionText() || 'No description provided';
+        ? document.querySelector(`label[for="${datasetTypeElement.id}"] .dataset-type-label`)?.textContent.trim() || ''
+        : '';
 
     const publicationTypeElement = document.querySelector('select[name="publication_type"]');
-    const publicationType = publicationTypeElement
-        ? publicationTypeElement.options[publicationTypeElement.selectedIndex]?.text.trim() || 'Not selected'
-        : 'Not selected';
-
-    const publicationDoi = document.querySelector('input[name="publication_doi"]')?.value.trim() || 'No DOI provided';
+    const publicationType = publicationTypeElement?.value
+        ? publicationTypeElement.options[publicationTypeElement.selectedIndex]?.text.trim() || ''
+        : '';
 
     const tagsInput = document.querySelector('input#tags');
     let tags = [];
@@ -214,20 +234,40 @@ function getSummary() {
     const authors = authorCards().map((card) => {
         const values = authorValues(card);
         return {
-            name: values.name.trim() || 'No name provided',
-            affiliation: values.affiliation.trim() || 'No affiliation provided',
-            orcid: values.orcid.trim() || 'No ORCID provided',
+            name: values.name.trim(),
+            affiliation: values.affiliation.trim(),
+            orcid: normalizeOrcid(values.orcid),
         };
     });
 
+    // The files staged for the dataset, on the upload page; the edit page
+    // has no upload step, so no block of them.
+    const registry = uploads();
+    const provider = registry ? registry.provider() : null;
+    const files = provider
+        ? provider.files().filter((file) => file.status === 'success').map((file) => file.name)
+        : [];
+    const root = document.getElementById('stepper_upload_dataset');
+    const noun = root?.dataset.filesNoun || 'files';
+
     document.getElementById('summary')?.replaceChildren(...buildSummary(document, {
+        steps: {
+            type: STEP_TYPE,
+            files: stepper.isSkipped(STEP_UPLOAD) ? null : STEP_UPLOAD,
+            info: STEP_INFO,
+            authors: STEP_AUTHORS,
+        },
         datasetType,
         isAnonymousUpload,
-        title,
-        description,
+        files,
+        filesNoun: noun,
+        filesTitle: noun.charAt(0).toUpperCase() + noun.slice(1),
+        title: document.querySelector('input[name="title"]')?.value.trim() || '',
+        description: descriptionText(),
         publicationType,
-        publicationDoi,
+        publicationDoi: document.querySelector('input[name="publication_doi"]')?.value.trim() || '',
         tags,
+        license: root?.dataset.license || '',
         authors,
     }));
     drawDescription(document.querySelector('#summary .dataset-summary-description'), descriptionText());

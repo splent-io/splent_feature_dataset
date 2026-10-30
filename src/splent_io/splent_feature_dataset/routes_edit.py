@@ -45,6 +45,7 @@ from splent_io.splent_feature_auth.decorators import (
 )
 from splent_io.splent_feature_dataset import authors as author_rules
 from splent_io.splent_feature_dataset import credits, dataset_bp, descriptions
+from splent_io.splent_feature_dataset.fair_metadata import dataset_license
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.creation import (
     CreateDataset,
@@ -166,6 +167,7 @@ def create_dataset():
         form=form,
         preloaded_temp_files=[],
         declaration_text=credits.DECLARATION_TEXT,
+        license=dataset_license(),
     )
 
 
@@ -276,6 +278,7 @@ def edit_metadata(dataset_id):
         preloaded_temp_files=[],
         form_authors=_form_authors(dataset),
         declaration_text=credits.DECLARATION_TEXT,
+        license=dataset_license(),
         version_changes=lineage.changes(dataset) if is_version_draft else None,
         open_version=(
             lineage.open_draft_of(dataset) if dataset.is_published() else None

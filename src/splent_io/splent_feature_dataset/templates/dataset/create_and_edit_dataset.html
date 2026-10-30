@@ -50,10 +50,10 @@
     ('Upload ' ~ files_noun, 'step_2_summary', is_edit),
     ('Setup dataset info', None, False),
     ('Setup authors', None, False),
-    ('Save dataset' if is_edit else 'Upload dataset', None, False),
+    ('Review and save' if is_edit else 'Review and create', None, False),
 ] %}
 
-<div class="row g-4 dataset-form" id="stepper_upload_dataset" data-files-noun="{{ files_noun }}">
+<div class="row g-4 dataset-form" id="stepper_upload_dataset" data-files-noun="{{ files_noun }}"{% if license is defined and license %} data-license="{{ license.name }}"{% endif %}>
 
     <div class="col-12 col-xl-4 col-xxl-3">
         <div class="card">
@@ -242,6 +242,13 @@
                     <label class="form-label" for="tags">Tags</label>
                     <input name="tags" class="form-control" id="tags" value="{{ dataset.ds_meta_data.tags if dataset else '' }}"/>
                 </div>
+
+                {% if license is defined and license %}
+                <p class="small text-body-secondary mb-0 dataset-license-note">
+                    {{ icon('scale', size=14, class_='me-1') }}{{ _('Published under') }}
+                    <a href="{{ license.url }}" target="_blank" rel="noopener">{{ license.name }}</a>.
+                </p>
+                {% endif %}
             </section>
 
             {# ── STEP 4 — Authors ── #}
@@ -274,9 +281,10 @@
             {# ── STEP 5 — Summary / Save ── #}
             <section class="d-none" data-stepper-element="content" aria-labelledby="dataset_step_5">
                 <div class="mb-4">
-                    <h2 class="h4 mb-0" id="dataset_step_5">{% if is_edit %}Save dataset{% else %}Upload dataset{% endif %}</h2>
+                    <h2 class="h4 mb-1" id="dataset_step_5">{% if is_edit %}Review and save{% else %}Review and create the draft{% endif %}</h2>
+                    <p class="text-body-secondary mb-0">{% if is_edit %}Check what the dataset will hold. Change takes you back to that step.{% else %}Check what the draft will hold. Change takes you back to that step. Nothing is published yet: you publish the draft from My datasets.{% endif %}</p>
                 </div>
-                <div id="summary"></div>
+                <div id="summary" class="dataset-review"></div>
 
                 {# ── The files of a draft (a version draft among them, DL-4) ── #}
                 {% if is_edit and dataset and not dataset.is_synchronized() %}
@@ -354,7 +362,7 @@
                     <button type="button" class="btn btn-outline-primary d-none" data-stepper-action="previous">Back</button>
                 </div>
                 <div class="d-flex gap-2">
-                    <button type="button" class="btn btn-primary d-none" data-stepper-action="submit">{% if is_edit %}Update metadata{% else %}Submit{% endif %}</button>
+                    <button type="button" class="btn btn-primary d-none" data-stepper-action="submit">{% if is_edit %}Save changes{% else %}Create draft{% endif %}</button>
                     <button type="button" class="btn btn-primary" data-stepper-action="next" id="continue_button">Continue</button>
                 </div>
             </div>
