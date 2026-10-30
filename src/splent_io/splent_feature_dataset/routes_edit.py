@@ -161,14 +161,41 @@ def create_dataset():
         )
 
     # Nothing is emptied here: the zone draws an upload of its own, and one
-    # left behind expires (hubfile's uploads-cleanup).
+    # left behind expires (hubfile's uploads-cleanup). ?upload=<id> is an
+    # upload of this account's that the form had already staged files in
+    # (form_memory.js, coming back to the form): the zone draws it with them.
+    upload_id, preloaded = _earlier_upload(request.args.get("upload"))
     return render_template(
         "dataset/create_and_edit_dataset.html",
         form=form,
-        preloaded_temp_files=[],
+        preloaded_temp_files=preloaded,
+        upload_id=upload_id,
         declaration_text=credits.DECLARATION_TEXT,
         license=dataset_license(),
     )
+
+
+def _earlier_upload(upload_id):
+    """(upload_id, its staged files) of an upload of the signed-in account
+    that has not expired, else (None, []): what the upload zone draws again
+    for a form coming back to it."""
+    if not upload_id:
+        return None, []
+    from splent_io.splent_feature_dataset.creation import _upload_service
+
+    try:
+        uploads = _upload_service()
+    except Exception:
+        # A hub without the feature that stages files.
+        return None, []
+    try:
+        upload = uploads.owned(current_user, upload_id)
+    except uploads.UploadError:
+        return None, []
+    return upload.id, [
+        {"name": file.relative_path, "part": file.part, "size": file.size, "label": "Uploaded earlier"}
+        for file in upload.files
+    ]
 
 
 def _form_authors(dataset) -> list[dict]:

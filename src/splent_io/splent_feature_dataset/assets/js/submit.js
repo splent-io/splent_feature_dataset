@@ -2,6 +2,7 @@ import { authorCards, authorValues, declarationGiven, findDuplicateAuthor } from
 import { formConfig } from './config.js';
 import { descriptionText } from './editor.js';
 import { hideError, showError } from './errors.js';
+import { forgetForm } from './form_memory.js';
 
 // The upload provider (hubfile's zone), through the contract.
 function uploadProvider() {
@@ -117,6 +118,7 @@ export function initializeSubmit() {
             });
 
             if (response.ok) {
+                forgetForm();
                 window.location.href = config.listUrl;
                 return;
             }

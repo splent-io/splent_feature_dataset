@@ -315,3 +315,21 @@ def test_a_list_of_parts_that_is_not_one_is_refused(test_client, signed_in, stag
     assert "could not be read" in response.get_json()["error"]
     with test_client.application.app_context():
         assert _nothing_created()
+
+
+def test_the_form_comes_back_to_an_upload_with_its_files(test_client, signed_in, stage):
+    # UXA-52: the form memory asks for the upload its files were staged in.
+    with test_client.application.app_context():
+        upload_id, _ = stage(_user(signed_in), {"kept.uvl": _valid()})
+
+    page = test_client.get(f"/datasets/upload?upload={upload_id}").data.decode()
+
+    assert f'data-upload-id="{upload_id}"' in page
+    assert "kept.uvl" in page and "Uploaded earlier" in page
+
+
+def test_an_upload_that_is_not_the_accounts_is_not_drawn(test_client, signed_in):
+    page = test_client.get("/datasets/upload?upload=not-an-upload").data.decode()
+
+    assert 'data-upload-id="not-an-upload"' not in page
+    assert "Uploaded earlier" not in page

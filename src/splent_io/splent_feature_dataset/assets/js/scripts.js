@@ -8,6 +8,7 @@ import { initializeTagify } from './tagify.js';
 import { initializeSummary } from './summary.js';
 import { initializeSubmit } from './submit.js';
 import { initializeEditFiles } from './edit_files.js';
+import { initializeFormMemory } from './form_memory.js';
 
 // Now, before the steps send anything.
 initializeCsrfHeader();
@@ -20,4 +21,6 @@ document.addEventListener('DOMContentLoaded', function () {
     initializeSummary();
     initializeSubmit();
     initializeEditFiles();
+    // Last: it may fill what the others have drawn.
+    initializeFormMemory();
 });
