@@ -931,3 +931,17 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* On a screen too narrow for the steps beside the form (below xl), only the
+   current step shows, under its "Step 2 of 5", so the form is in view. */
+@media (max-width: 1199.98px) {
+    .dataset-stepper-nav .dataset-stepper-item:not(.current) {
+        display: none;
+    }
+}
+
+@media (min-width: 1200px) {
+    .dataset-step-count {
+        display: none;
+    }
+}

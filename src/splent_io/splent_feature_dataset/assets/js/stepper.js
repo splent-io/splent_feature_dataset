@@ -52,11 +52,11 @@ const stepHandlers = {
         onEnter: () => toggleContinueButton(true),
     },
     [STEP_UPLOAD]: {
-        onEnter: () => toggleContinueButton(uploadsReady()),
+        onEnter: () => toggleContinueButton(true),
     },
     [STEP_INFO]: {
         onEnter: () => {
-            validateStep3();
+            toggleContinueButton(true);
             initializeStep3Listeners();
         },
         onExit: () => removeStep3Listeners(),
@@ -73,24 +73,80 @@ const stepHandlers = {
     },
 };
 
-function validateStep3() {
-    const title = document.querySelector('input[name="title"]')?.value.trim();
-    toggleContinueButton(Boolean(title && descriptionText()));
+// The info step's required fields: marked and said when Continue is pressed,
+// cleared as each is filled. Returns whether the step may go on.
+function validateStep3(mark = false) {
+    const fields = [
+        [document.querySelector('input[name="title"]'), 'Give the dataset a title.'],
+        [descriptionField(), 'Describe the dataset: what its models are and where they come from.'],
+    ];
+    let first = null;
+    fields.forEach(([field, message]) => {
+        if (!field) return;
+        const missing = !field.value.trim();
+        if (!missing) {
+            field.classList.remove('is-invalid');
+            return;
+        }
+        if (!mark) return;
+        field.classList.add('is-invalid');
+        field.setAttribute('aria-invalid', 'true');
+        let feedback = field.parentElement.querySelector(`.invalid-feedback[data-for="${field.id}"]`);
+        if (!feedback) {
+            feedback = document.createElement('div');
+            feedback.className = 'invalid-feedback';
+            feedback.dataset.for = field.id;
+            feedback.id = `${field.id}_error`;
+            field.after(feedback);
+            field.setAttribute('aria-describedby', `${field.getAttribute('aria-describedby') || ''} ${feedback.id}`.trim());
+        }
+        feedback.textContent = message;
+        first = first || field;
+    });
+    if (first) first.focus();
+    return first === null;
 }
 
+const clearStep3 = () => validateStep3(false);
+
 function initializeStep3Listeners() {
-    document.querySelector('input[name="title"]')?.addEventListener('input', validateStep3);
-    descriptionField()?.addEventListener('input', validateStep3);
+    document.querySelector('input[name="title"]')?.addEventListener('input', clearStep3);
+    descriptionField()?.addEventListener('input', clearStep3);
 }
 
 function removeStep3Listeners() {
-    document.querySelector('input[name="title"]')?.removeEventListener('input', validateStep3);
-    descriptionField()?.removeEventListener('input', validateStep3);
+    document.querySelector('input[name="title"]')?.removeEventListener('input', clearStep3);
+    descriptionField()?.removeEventListener('input', clearStep3);
 }
 
 function toggleContinueButton(enable) {
     continueButton.classList.toggle('disabled', !enable);
     continueButton.disabled = !enable;
+}
+
+const PAGE_TITLE = document.title;
+
+// Where the reader is, said three ways: "Step 2 of 5" over the steps (the
+// only line of them a phone shows), the window's title, and the focus,
+// moved to the step's heading so a screen reader starts reading there.
+function announceStep(moved) {
+    const steps = [];
+    for (let index = 1; index <= stepper.totalSteps; index += 1) {
+        if (!stepper.isSkipped(index)) steps.push(index);
+    }
+    const position = steps.indexOf(stepper.getCurrentStepIndex()) + 1;
+    const panel = stepper.panels[stepper.getCurrentStepIndex() - 1];
+    const heading = panel?.querySelector('h2');
+    const counter = document.getElementById('dataset_step_count');
+    const where = `Step ${position} of ${steps.length}`;
+    if (counter) counter.textContent = where;
+    if (heading) {
+        document.title = `${heading.textContent.trim()} · ${where} · ${PAGE_TITLE}`;
+        if (moved) {
+            heading.setAttribute('tabindex', '-1');
+            heading.focus({ preventScroll: false });
+        }
+    }
 }
 
 function handleStepChange() {
@@ -99,16 +155,25 @@ function handleStepChange() {
 
     if (previousStep !== null) stepHandlers[previousStep]?.onExit?.();
     stepHandlers[currentStep]?.onEnter?.();
+    hideError('continue');
+    announceStep(previousStep !== null);
 }
 
 // Continue moves on once the step is valid.
 async function handleNextStep(stepperObj) {
     const currentStep = stepperObj.getCurrentStepIndex();
 
-    if (currentStep === STEP_UPLOAD && !uploadsReady()) {
-        refreshUploadStep();
-        return;
+    if (currentStep === STEP_UPLOAD) {
+        const problem = uploadProblem();
+        if (problem) {
+            refreshUploadStep();
+            showError(problem, 'continue');
+            return;
+        }
+        hideError('continue');
     }
+
+    if (currentStep === STEP_INFO && !validateStep3(true)) return;
 
     // An anonymous dataset names no authors, so the summary follows the info.
     if (currentStep === STEP_INFO) {
@@ -182,9 +247,20 @@ function refreshUploadStep() {
         hideError('upload');
     }
 
-    if (stepper && stepper.getCurrentStepIndex() === STEP_UPLOAD) {
-        toggleContinueButton(uploadsReady());
+    if (stepper && stepper.getCurrentStepIndex() === STEP_UPLOAD && uploadsReady()) {
+        hideError('continue');
     }
+}
+
+// Why the upload step cannot go on yet, in words, or null when it can.
+function uploadProblem() {
+    const state = uploadState();
+    const form = document.getElementById('stepper_upload_dataset');
+    const noun = (form && form.dataset.filesNoun) || 'files';
+    if (state.count === 0) return `Add one of your ${noun} at least: drop it on the zone, or attach it.`;
+    if (state.pending) return 'Wait until every file has finished uploading.';
+    if (state.errors) return 'Remove the files that could not be uploaded, or upload them again.';
+    return null;
 }
 
 export function initializeStepper() {

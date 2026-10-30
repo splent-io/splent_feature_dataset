@@ -58,6 +58,9 @@
     <div class="col-12 col-xl-4 col-xxl-3">
         <div class="card">
             <div class="card-body p-4">
+                {#- "Step 2 of 5", which stepper.js writes; on a narrow screen
+                    it stands for the list, of which only the current step shows. -#}
+                <p class="dataset-step-count small fw-semibold text-body-secondary mb-2" id="dataset_step_count"></p>
                 <ol class="dataset-stepper-nav list-unstyled mb-0">
                     {% set shown = namespace(number=0) %}
                     {% for step_title, summary_id, skipped in steps %}
