@@ -136,8 +136,87 @@ export function authorValues(card) {
     };
 }
 
+// The authors of the form, in order: not the one removed a moment ago,
+// which waits for its Undo (removeAuthor).
 export function authorCards() {
-    return Array.from(document.querySelectorAll('#authors-container .dataset-author'));
+    return Array.from(document.querySelectorAll('#authors-container .dataset-author:not([data-removed])'));
+}
+
+// "Author 1", "Author 2"... on each block, and the arrow buttons named for
+// the author they move.
+function renumber() {
+    const cards = authorCards();
+    cards.forEach((card, index) => {
+        const name = authorValues(card).name || `author ${index + 1}`;
+        card.querySelector('.author-position').textContent = `Author ${index + 1}`;
+        const up = card.querySelector('[data-move="up"]');
+        const down = card.querySelector('[data-move="down"]');
+        up.disabled = index === 0;
+        down.disabled = index === cards.length - 1;
+        up.setAttribute('aria-label', `Move ${name} up`);
+        down.setAttribute('aria-label', `Move ${name} down`);
+    });
+}
+
+// A polite line under the list, for what a move or a removal did.
+function announce(text) {
+    let live = document.getElementById('authors-live');
+    if (!live) {
+        live = document.createElement('div');
+        live.id = 'authors-live';
+        live.className = 'visually-hidden';
+        live.setAttribute('aria-live', 'polite');
+        document.getElementById('authors-container').after(live);
+    }
+    live.textContent = text;
+}
+
+function moveAuthor(card, direction) {
+    const cards = authorCards();
+    const index = cards.indexOf(card);
+    const target = direction === 'up' ? cards[index - 1] : cards[index + 1];
+    if (!target) return;
+    if (direction === 'up') target.before(card);
+    else target.after(card);
+    renumber();
+    const position = authorCards().indexOf(card) + 1;
+    announce(`${authorValues(card).name || 'The author'} is now author ${position}.`);
+    card.querySelector(`[data-move="${direction}"]`)?.focus();
+}
+
+// Removing hides the block for a few seconds, with an Undo, before it goes.
+function removeAuthor(card, onGone) {
+    const name = authorValues(card).name || 'The author';
+    card.dataset.removed = '1';
+    card.classList.add('d-none');
+    const bar = document.createElement('div');
+    bar.className = 'alert alert-secondary d-flex align-items-center justify-content-between gap-2 py-2 mb-3';
+    bar.setAttribute('role', 'status');
+    const text = document.createElement('span');
+    text.textContent = `${name} was removed.`;
+    const undo = document.createElement('button');
+    undo.type = 'button';
+    undo.className = 'btn btn-sm btn-outline-secondary';
+    undo.textContent = 'Undo';
+    bar.append(text, undo);
+    card.before(bar);
+    undo.focus();
+    const gone = setTimeout(() => {
+        bar.remove();
+        card.remove();
+        onGone();
+    }, 8000);
+    undo.addEventListener('click', () => {
+        clearTimeout(gone);
+        bar.remove();
+        delete card.dataset.removed;
+        card.classList.remove('d-none');
+        renumber();
+        refreshDeclaration();
+        card.querySelector('.remove-author')?.focus();
+    });
+    renumber();
+    refreshDeclaration();
 }
 
 // What is wrong when two authors of the list are the same person, or "": the
@@ -235,6 +314,7 @@ export function addAuthor(values = {}) {
     card.querySelector('.orcid-unknown')?.classList.toggle('d-none', !values.orcid_unknown);
     markMyself(card, Boolean(values.myself));
     refreshDeclaration();
+    renumber();
     return uniqueId;
 }
 
@@ -250,18 +330,25 @@ export function initializeAuthors() {
 
     // "Remove author" button
     container.addEventListener('click', function (e) {
+        const move = e.target.closest('.move-author');
+        if (move) {
+            moveAuthor(move.closest('.dataset-author'), move.dataset.move);
+            return;
+        }
         const button = e.target.closest('.remove-author');
         if (!button) return;
         const authorId = button.getAttribute('data-id');
-        document.getElementById(`author-${authorId}`)?.remove();
-
-        // If the deletion targets the "myself" block, re-enable its button.
-        const myselfBtn = document.getElementById('add-myself-btn');
-        if (myselfBtn.dataset.myselfId === authorId) {
-            myselfBtn.disabled = false;
-            delete myselfBtn.dataset.myselfId;
-        }
-        refreshDeclaration();
+        const card = document.getElementById(`author-${authorId}`);
+        if (!card) return;
+        removeAuthor(card, () => {
+            // The "myself" block gone for good: its button comes back.
+            const myselfBtn = document.getElementById('add-myself-btn');
+            if (myselfBtn.dataset.myselfId === authorId) {
+                myselfBtn.disabled = false;
+                delete myselfBtn.dataset.myselfId;
+            }
+            refreshDeclaration();
+        });
     });
 
     // Drag & drop, by the handle of each block. The order of the blocks is
@@ -271,6 +358,7 @@ export function initializeAuthors() {
         draggable: '.dataset-author',
         animation: 150,
         ghostClass: 'dataset-author-ghost',
+        onEnd: renumber,
     });
 
     // "Add myself" button: the user's own credit, which stays theirs.
@@ -312,7 +400,10 @@ export function initializeAuthors() {
         }
     });
 
-    container.addEventListener('input', refreshDeclaration);
+    container.addEventListener('input', () => {
+        refreshDeclaration();
+        renumber();
+    });
 
     // Blur validation
     document.addEventListener("blur", (e) => {

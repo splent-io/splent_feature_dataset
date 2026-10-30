@@ -226,7 +226,7 @@
                 </div>
 
                 <div class="mb-4">
-                    <label class="form-label" for="dataset_publication_type">Publication type</label>
+                    <label class="form-label" for="dataset_publication_type">Publication type <span class="text-body-secondary fw-normal">(optional)</span></label>
                     <select name="publication_type" id="dataset_publication_type" class="form-select">
                         <option value=""></option>
                         {% for value, label in form.publication_type.choices %}
@@ -236,13 +236,13 @@
                 </div>
 
                 <div class="mb-4">
-                    <label class="form-label" for="dataset_publication_doi">Publication DOI</label>
-                    <input name="publication_doi" id="dataset_publication_doi" class="form-control" placeholder="10.1145/3646548.3672589" aria-describedby="dataset_publication_doi_help" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
+                    <label class="form-label" for="dataset_publication_doi">Publication DOI <span class="text-body-secondary fw-normal">(optional)</span></label>
+                    <input name="publication_doi" id="dataset_publication_doi" class="form-control" aria-describedby="dataset_publication_doi_help" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
                     <div class="form-text" id="dataset_publication_doi_help">{{ _('The DOI of the paper this dataset comes with, if there is one. Write it either way: 10.1145/3646548.3672589 or https://doi.org/10.1145/3646548.3672589.') }}</div>
                 </div>
 
                 <div class="mb-4">
-                    <label class="form-label" for="tags">Tags</label>
+                    <label class="form-label" for="tags">Tags <span class="text-body-secondary fw-normal">(optional)</span></label>
                     <input name="tags" class="form-control" id="tags" value="{{ dataset.ds_meta_data.tags if dataset else '' }}"/>
                 </div>
 
@@ -259,7 +259,7 @@
                 <div class="mb-4">
                     <h2 class="h4 mb-1" id="dataset_step_4">Setup authors</h2>
                     <p class="text-muted mb-0">
-                        One author at least, in the order the citation names them: drag an author by its handle to move it.
+                        One author at least, in the order the citation names them. Move an author with its arrows, or drag it by its handle.
                         An ORCID iD linked to an account here credits that account, which is told when the dataset is published.
                     </p>
                 </div>
@@ -447,37 +447,46 @@
 
 
 <script id="author-template" type="x-tmpl-mustache">
+{#- One author, in the order the citation names them: moved with the arrow
+    buttons (or dragged by the handle), removed with a few seconds to undo
+    (authors.js). Each field has its label, and what is not required says
+    so. -#}
 <div class="card dataset-author mb-3" id="author-[[id]]">
-    <div class="card-header d-flex align-items-center justify-content-between py-2">
-        <span class="draggable-handle btn btn-sm btn-light" role="button" tabindex="0" title="Drag to reorder" aria-label="Drag to reorder">
-            {{ icon('move', size=16) }}
+    <div class="card-header d-flex flex-wrap align-items-center gap-2 py-2">
+        <span class="draggable-handle btn btn-sm btn-light" title="Drag to reorder" aria-hidden="true">
+            {{ icon('grip-vertical', size=16) }}
         </span>
+        <span class="fw-semibold author-position">Author</span>
         <span class="badge text-bg-success d-none author-myself-badge">You</span>
-        <button type="button" class="btn btn-sm btn-outline-danger remove-author" data-id="[[id]]">Remove author</button>
+        <span class="ms-auto d-flex gap-1">
+            <button type="button" class="btn btn-sm btn-light move-author" data-move="up" aria-label="Move up">{{ icon('arrow-up', size=16) }}</button>
+            <button type="button" class="btn btn-sm btn-light move-author" data-move="down" aria-label="Move down">{{ icon('arrow-down', size=16) }}</button>
+            <button type="button" class="btn btn-sm btn-outline-danger remove-author" data-id="[[id]]">{{ icon('trash-2', size=16, class_='me-1') }}Remove</button>
+        </span>
     </div>
     <div class="card-body">
         <input type="hidden" name="[[myselfField]]" class="author-myself">
         <div class="row g-3">
             <div class="col-md-6">
-                <label class="form-label">Given names</label>
-                <input type="text" name="[[givenField]]" class="form-control author-given-name" maxlength="120">
+                <label class="form-label" for="author-[[id]]-given">Given names <span class="text-body-secondary fw-normal">(optional)</span></label>
+                <input type="text" id="author-[[id]]-given" name="[[givenField]]" class="form-control author-given-name" maxlength="120" autocomplete="off">
                 <div class="invalid-feedback"></div>
             </div>
             <div class="col-md-6">
-                <label class="form-label">Family names, or the name of an organization *</label>
-                <input type="text" name="[[familyField]]" class="form-control author-name" maxlength="120" required>
+                <label class="form-label" for="author-[[id]]-family">Family names, or the name of an organization</label>
+                <input type="text" id="author-[[id]]-family" name="[[familyField]]" class="form-control author-name" maxlength="120" required autocomplete="off">
                 <div class="invalid-feedback"></div>
             </div>
             <div class="col-md-6">
-                <label class="form-label">Affiliation</label>
-                <input type="text" name="[[affiliationField]]" class="form-control author-affiliation" maxlength="120">
+                <label class="form-label" for="author-[[id]]-affiliation">Affiliation <span class="text-body-secondary fw-normal">(optional)</span></label>
+                <input type="text" id="author-[[id]]-affiliation" name="[[affiliationField]]" class="form-control author-affiliation" maxlength="120" autocomplete="off">
                 <div class="invalid-feedback"></div>
             </div>
             <div class="col-md-6">
-                <label class="form-label">ORCID</label>
-                <input type="text" name="[[orcidField]]" class="form-control orcid-input" placeholder="0000-0002-1825-0097">
+                <label class="form-label" for="author-[[id]]-orcid">ORCID iD <span class="text-body-secondary fw-normal">(optional)</span></label>
+                <input type="text" id="author-[[id]]-orcid" name="[[orcidField]]" class="form-control orcid-input" inputmode="numeric" autocomplete="off" aria-describedby="author-[[id]]-orcid-help">
                 <div class="invalid-feedback"></div>
-                <div class="form-text">{{ _('The 16-digit iD, either way: 0000-0002-1825-0097 or https://orcid.org/0000-0002-1825-0097.') }}</div>
+                <div class="form-text" id="author-[[id]]-orcid-help">{{ _('The 16-digit iD, either way: 0000-0002-1825-0097 or https://orcid.org/0000-0002-1825-0097.') }}</div>
                 <div class="form-text text-warning d-none orcid-unknown">orcid.org does not know this iD: check it before you publish.</div>
             </div>
         </div>
