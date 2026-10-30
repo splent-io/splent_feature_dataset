@@ -61,6 +61,7 @@ export function initializeDescriptionEditor() {
             button.setAttribute('aria-pressed', String(active));
         });
         source.classList.toggle('d-none', mode !== 'write');
+        editor.querySelector('markdown-toolbar')?.classList.toggle('d-none', mode !== 'write');
         preview.classList.toggle('d-none', mode !== 'preview');
     };
 

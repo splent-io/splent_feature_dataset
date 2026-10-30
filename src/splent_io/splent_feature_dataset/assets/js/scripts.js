@@ -1,3 +1,5 @@
+// <markdown-toolbar>, GitHub's, the bar over the description's textarea.
+import '@github/markdown-toolbar-element';
 import { initializeCsrfHeader } from './csrf.js';
 import { initializeStepper } from './stepper.js';
 import { initializeAuthors } from './authors.js';

@@ -197,6 +197,23 @@
                             <button type="button" class="btn btn-outline-secondary" data-description-mode="preview" aria-pressed="false">{{ _('Preview') }}</button>
                         </div>
                     </div>
+                    {#- GitHub's <markdown-toolbar> (npm), over the same textarea:
+                        each button writes the Markdown around the selection,
+                        with its keyboard shortcut. -#}
+                    <markdown-toolbar for="dataset_editor" class="dataset-markdown-toolbar btn-toolbar gap-1 mb-2" role="toolbar" aria-label="{{ _('Formatting') }}">
+                        {% for tag, icon_name, label in [
+                            ('md-header', 'heading', _('Heading')),
+                            ('md-bold', 'bold', _('Bold')),
+                            ('md-italic', 'italic', _('Italic')),
+                            ('md-quote', 'quote', _('Quote')),
+                            ('md-code', 'code', _('Code')),
+                            ('md-link', 'link', _('Link')),
+                            ('md-unordered-list', 'list', _('Bulleted list')),
+                            ('md-ordered-list', 'list-ordered', _('Numbered list')),
+                        ] %}
+                        <{{ tag }} class="btn btn-sm btn-outline-secondary" role="button" tabindex="0" title="{{ label }}" aria-label="{{ label }}">{{ icon(icon_name) }}</{{ tag }}>
+                        {% endfor %}
+                    </markdown-toolbar>
                     <textarea name="description" id="dataset_editor" class="form-control dataset-description-source" rows="10" maxlength="{{ description_max_length }}" aria-describedby="dataset_editor_help">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
                     <div class="dataset-description-preview form-control d-none" id="dataset_editor_preview" aria-live="polite"></div>
                     <div class="form-text" id="dataset_editor_help">
