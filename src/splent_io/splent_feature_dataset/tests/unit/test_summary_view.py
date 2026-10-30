@@ -114,7 +114,7 @@ def test_stored_values_show_as_text(tmp_path):
     assert drawn["markup"] == []
     lines = [_text(node) for node in drawn["nodes"]]
     assert f"Title: Title {HOSTILE}" in lines
-    assert f"Description: Description {HOSTILE}" in lines
+    assert f"Description:Description {HOSTILE}" in lines
     assert f"Publication DOI: javascript:{HOSTILE}" in lines
     assert f"Tags: tag {HOSTILE}" in lines
     assert f"Name: Ada {HOSTILE}" in _text(drawn["nodes"][-1])
@@ -134,7 +134,7 @@ def test_the_summary_keeps_its_layout(tmp_path):
         "h3",
         "p",
         "p",
-        "p",
+        "div",
         "p",
         "p",
         "p",
@@ -148,6 +148,20 @@ def test_the_summary_keeps_its_layout(tmp_path):
         if node.get("class") == "badge bg-primary me-1"
     ]
     assert [_text(badge) for badge in badges] == ["uvl"]
+
+
+def test_the_description_has_a_place_for_its_preview(tmp_path):
+    """The stepper draws the description as the dataset page will
+    (editor.drawDescription) into the element that holds its text."""
+    drawn = _summary(tmp_path, description="**Bold** and\n\n- a list")
+
+    places = [
+        node
+        for top in drawn["nodes"]
+        for node in _walk(top)
+        if "dataset-summary-description" in node.get("class", "").split()
+    ]
+    assert [_text(place) for place in places] == ["**Bold** and\n\n- a list"]
 
 
 def test_an_anonymous_upload_hides_its_authors(tmp_path):

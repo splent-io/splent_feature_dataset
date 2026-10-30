@@ -218,7 +218,8 @@
 
                 <div class="mb-4">
                     <label class="form-label" for="dataset_publication_doi">Publication DOI</label>
-                    <input name="publication_doi" id="dataset_publication_doi" class="form-control" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
+                    <input name="publication_doi" id="dataset_publication_doi" class="form-control" placeholder="10.1145/3646548.3672589" aria-describedby="dataset_publication_doi_help" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
+                    <div class="form-text" id="dataset_publication_doi_help">{{ _('The DOI of the paper this dataset comes with, if there is one. Write it either way: 10.1145/3646548.3672589 or https://doi.org/10.1145/3646548.3672589.') }}</div>
                 </div>
 
                 <div class="mb-4">
@@ -447,8 +448,9 @@
             </div>
             <div class="col-md-6">
                 <label class="form-label">ORCID</label>
-                <input type="text" name="[[orcidField]]" class="form-control orcid-input" placeholder="0000-0000-0000-0000">
+                <input type="text" name="[[orcidField]]" class="form-control orcid-input" placeholder="0000-0002-1825-0097">
                 <div class="invalid-feedback"></div>
+                <div class="form-text">{{ _('The 16-digit iD, either way: 0000-0002-1825-0097 or https://orcid.org/0000-0002-1825-0097.') }}</div>
                 <div class="form-text text-warning d-none orcid-unknown">orcid.org does not know this iD: check it before you publish.</div>
             </div>
         </div>

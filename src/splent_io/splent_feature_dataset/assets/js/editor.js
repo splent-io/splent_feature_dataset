@@ -31,6 +31,22 @@ async function render(url, text) {
     return answer.html || '';
 }
 
+// Draws the description into target as the dataset page will show it, for
+// the summary step. Its text stays as it is when the preview fails, and a
+// call that a later one overtook leaves target to the later one.
+let lastDraw = 0;
+export async function drawDescription(target, text) {
+    const editor = descriptionField()?.closest('[data-preview-url]');
+    if (!target || !editor || !text) return;
+    const draw = ++lastDraw;
+    try {
+        const html = await render(editor.dataset.previewUrl, text);
+        if (draw === lastDraw && html) fill(target, html);
+    } catch (error) {
+        // The text the summary already shows stands.
+    }
+}
+
 export function initializeDescriptionEditor() {
     const source = descriptionField();
     const preview = document.querySelector(PREVIEW);

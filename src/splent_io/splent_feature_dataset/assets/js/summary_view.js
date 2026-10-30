@@ -32,9 +32,19 @@ export function buildSummary(doc, summary) {
         nodes.push(notice);
     }
 
+    // The description goes in as text too. The stepper then draws it as the
+    // dataset page will, from the server's preview (editor.drawDescription),
+    // into its .dataset-summary-description.
+    const description = doc.createElement('div');
+    description.className = 'mb-3';
+    description.append(
+        element(doc, 'strong', 'Description:'),
+        element(doc, 'div', summary.description, 'dataset-summary-description dataset-description-body mt-1'),
+    );
+
     nodes.push(
         labelled(doc, 'Title', summary.title),
-        labelled(doc, 'Description', summary.description),
+        description,
         labelled(doc, 'Publication Type', summary.publicationType),
         labelled(doc, 'Publication DOI', summary.publicationDoi),
     );

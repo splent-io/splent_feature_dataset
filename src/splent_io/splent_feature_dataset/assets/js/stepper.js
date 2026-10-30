@@ -1,5 +1,5 @@
 import { authorCards, authorValues, declarationGiven, findDuplicateAuthor, validateAllAuthors } from './authors.js';
-import { descriptionField, descriptionText } from './editor.js';
+import { descriptionField, descriptionText, drawDescription } from './editor.js';
 import { hideError, showError } from './errors.js';
 import { Stepper } from './stepper_widget.js';
 import { buildSummary } from './summary_view.js';
@@ -230,4 +230,5 @@ function getSummary() {
         tags,
         authors,
     }));
+    drawDescription(document.querySelector('#summary .dataset-summary-description'), descriptionText());
 }
