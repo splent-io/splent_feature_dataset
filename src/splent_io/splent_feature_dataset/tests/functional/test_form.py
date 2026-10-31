@@ -117,8 +117,8 @@ def test_the_upload_form_tells_its_scripts_where_to_send(
 ):
     settings = _settings(_page(test_client, make_user, login))
 
-    # The token the form's requests carry (assets/js/csrf.js), which the
-    # test app, without CSRF, leaves empty.
+    # The page's token, which the test app, without CSRF, leaves empty. The
+    # form's requests carry the one the framework's page script reads.
     assert "csrfToken" in settings
     settings.pop("csrfToken")
     assert settings == {

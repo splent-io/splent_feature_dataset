@@ -25,7 +25,7 @@ function fill(preview, html) {
 async function render(url, text) {
     const body = new FormData();
     body.append('description', text);
-    const response = await fetch(url, { method: 'POST', body });
+    const response = await window.SPLENT.fetch(url, { method: 'POST', body });
     const answer = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(answer.error || answer.message || response.statusText);
     return answer.html || '';

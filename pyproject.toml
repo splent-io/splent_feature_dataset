@@ -55,7 +55,7 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 features = ["auth>=1.23.0", "icons"]
 features_manual = ["icons"]
 features_optional = ["apikeys", "citation", "curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
-env_vars = ["DATASET_CATALOG_URL", "DATASET_DEPOSIT_CONTENT", "DATASET_DESCRIPTION_ALLOWED_TAGS", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
+env_vars = ["DATASET_CATALOG_URL", "DATASET_CREATE_IN_BACKGROUND_FROM", "DATASET_DEPOSIT_CONTENT", "DATASET_DESCRIPTION_ALLOWED_TAGS", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
 signals  = ["dataset-published", "user-deleting"]
 
 [tool.splent.contract.extensible]
@@ -88,6 +88,7 @@ DATASET_CATALOG_URL = ""
 # An image in the product's static folder drawn in the middle of the PNG and
 # JPG QR codes, for example "media/logos/logo.png". Empty draws none.
 DATASET_QR_LOGO = ""
+DATASET_CREATE_IN_BACKGROUND_FROM = 300
 # The license every dataset is published under, as an SPDX identifier: what
 # its FAIR metadata, its landing page and its deposit name.
 DATASET_LICENSE = "CC-BY-4.0"
@@ -139,6 +140,7 @@ DATASET_DESCRIPTION_ALLOWED_TAGS = ["p", "br", "hr", "h4", "h5", "h6", "blockquo
 DATASET_ORCID_CHECK_URL = "https://pub.orcid.org/v3.0"
 
 [tool.splent.config_schema]
+DATASET_CREATE_IN_BACKGROUND_FROM = { type = "int", min = 1, bind = "deploy", help = "Files from which the upload form creates a dataset in the background, showing its progress, instead of in the request." }
 DATASET_PUBLISHER_NAME = { type = "str", bind = "derivation", help = "Who publishes the datasets, in their metadata, mails and messages. Empty uses SITE_NAME." }
 DATASET_CATALOG_URL = { type = "url", bind = "derivation", help = "Address of the catalog the metadata names. Empty uses the site's own." }
 DATASET_QR_LOGO = { type = "str", pattern = "[^/.][^:]*\\.(png|jpe?g|gif|webp)", bind = "derivation", help = "PNG, JPG, GIF or WebP image in the product's static folder drawn in the middle of the PNG and JPG QR codes. Empty draws none." }

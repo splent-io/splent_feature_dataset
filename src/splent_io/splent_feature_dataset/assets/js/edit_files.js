@@ -17,7 +17,8 @@ function say(element, message, tone) {
 async function post(url, file) {
     const body = new FormData();
     body.append('file', file);
-    const response = await fetch(url, {
+    // SPLENT.fetch sends the page's CSRF token.
+    const response = await window.SPLENT.fetch(url, {
         method: 'POST',
         body,
         headers: { 'X-Requested-With': 'XMLHttpRequest' },
@@ -60,7 +61,7 @@ function initializeRemove() {
             if (!window.confirm(`Remove ${button.dataset.fileName} from this draft?`)) return;
             say(message, `Removing ${button.dataset.fileName}…`, 'muted');
             try {
-                const response = await fetch(button.dataset.removeUrl, {
+                const response = await window.SPLENT.fetch(button.dataset.removeUrl, {
                     method: 'POST',
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                 });

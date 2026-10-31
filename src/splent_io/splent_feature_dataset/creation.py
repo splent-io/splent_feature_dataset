@@ -328,9 +328,12 @@ class CreateDataset:
     def __init__(self):
         self.session = db.session
 
-    def from_upload(self, user, draft: DatasetDraft, upload_id, parts) -> DataSet:
+    def from_upload(
+        self, user, draft: DatasetDraft, upload_id, parts, progress=None
+    ) -> DataSet:
         """With the parts of the upload ``upload_id`` the form names, and
-        nothing else the upload holds."""
+        nothing else the upload holds. ``progress(done, total)`` hears how
+        many files are in (background.py)."""
         uploads = _upload_service()
         parts = [part for part in parts or [] if part]
         if not upload_id or not parts:
@@ -341,7 +344,22 @@ class CreateDataset:
             upload, staged = uploads.manifest(user, upload_id, parts)
         except uploads.UploadError as error:
             raise DatasetMetadataValidationError(str(error))
-        return self._create(user, draft, uploads, upload, staged)
+        return self._create(user, draft, uploads, upload, staged, progress=progress)
+
+    def staged_count(self, user, upload_id, parts) -> int:
+        """How many files of the upload the form names, or the reason it
+        cannot be the dataset's, as from_upload would say it."""
+        uploads = _upload_service()
+        parts = [part for part in parts or [] if part]
+        if not upload_id or not parts:
+            raise DatasetMetadataValidationError(
+                "Upload at least one file before creating the dataset."
+            )
+        try:
+            _upload, staged = uploads.manifest(user, upload_id, parts)
+        except uploads.UploadError as error:
+            raise DatasetMetadataValidationError(str(error))
+        return len(staged)
 
     def from_content(
         self,
@@ -362,7 +380,9 @@ class CreateDataset:
             raise FileRefused(str(error), status=getattr(error, "status", 400))
         return self._create(user, draft, uploads, upload, staged, api_publisher)
 
-    def _create(self, user, draft, uploads, upload, staged, api_publisher=None):
+    def _create(
+        self, user, draft, uploads, upload, staged, api_publisher=None, progress=None
+    ):
         session = self.session
         try:
             if not staged:
@@ -406,7 +426,7 @@ class CreateDataset:
             session.flush()
 
             try:
-                hubfiles = uploads.ingest(dataset, upload, staged)
+                hubfiles = uploads.ingest(dataset, upload, staged, progress=progress)
             except uploads.UploadError as error:
                 raise DatasetMetadataValidationError(str(error))
             if not hubfiles:

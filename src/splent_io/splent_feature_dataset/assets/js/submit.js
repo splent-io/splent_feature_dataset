@@ -120,6 +120,30 @@ function waitFor(count) {
     return `Saving ${files} files takes ${time}. Keep this page open, your datasets open when it is done.`;
 }
 
+// A dataset of many files is created in the background (background.py,
+// RU-02): the server answers 202 with the address of its progress, asked
+// here every two seconds until it is done or failed.
+const PROGRESS_EVERY_MS = 2000;
+
+function wait(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function followCreation(progressUrl) {
+    for (;;) {
+        await wait(PROGRESS_EVERY_MS);
+        const response = await fetch(progressUrl, { headers: { 'Accept': 'application/json' } });
+        if (!response.ok) throw new Error(await failureMessage(response));
+        const state = await response.json();
+        if (state.state === 'failed') throw new Error(state.error);
+        if (state.state === 'done') return state;
+        if (state.total) {
+            const done = (state.done || 0).toLocaleString();
+            savingNote(`Saving the files: ${done} of ${state.total.toLocaleString()}. Keep this page open.`);
+        }
+    }
+}
+
 export function initializeSubmit() {
     const submitBtn = document.querySelector('[data-stepper-action="submit"]');
     const continueBtn = document.querySelector('[data-stepper-action="next"]');
@@ -149,12 +173,19 @@ export function initializeSubmit() {
         savingNote(config.isEdit ? '' : waitFor(stagedFiles()));
 
         try {
-            const response = await fetch(config.submitUrl, {
+            const response = await window.SPLENT.fetch(config.submitUrl, {
                 method: "POST",
                 body: buildFormData(),
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
             });
 
+            if (response.status === 202) {
+                const started = await response.json();
+                const done = await followCreation(started.progress_url);
+                forgetForm();
+                window.location.href = done.list_url || config.listUrl;
+                return;
+            }
             if (response.ok) {
                 forgetForm();
                 window.location.href = config.listUrl;
@@ -164,7 +195,11 @@ export function initializeSubmit() {
             showError(config.isEdit ? `The changes were not saved. ${message}` : `The dataset was not created. ${message}`);
         } catch (error) {
             console.error("Error on submit:", error);
-            showError('The hub could not be reached. Check your connection and try again. What you wrote is kept in this tab.');
+            // A creation that failed in the background says why; a request
+            // that never got an answer did not reach the hub.
+            showError(error instanceof TypeError || !error.message
+                ? 'The hub could not be reached. Check your connection and try again. What you wrote is kept in this tab.'
+                : `The dataset was not created. ${error.message}`);
         } finally {
             savingNote('');
             // Restore button state

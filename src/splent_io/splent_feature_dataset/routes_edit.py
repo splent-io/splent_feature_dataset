@@ -24,6 +24,7 @@ confirm.
 
 import logging
 
+from flask_babel import gettext as _
 from flask import (
     abort,
     current_app,
@@ -44,7 +45,12 @@ from splent_io.splent_feature_auth.decorators import (
     login_required,
 )
 from splent_io.splent_feature_dataset import authors as author_rules
-from splent_io.splent_feature_dataset import credits, dataset_bp, descriptions
+from splent_io.splent_feature_dataset import (
+    background,
+    credits,
+    dataset_bp,
+    descriptions,
+)
 from splent_io.splent_feature_dataset.fair_metadata import dataset_license
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.creation import (
@@ -138,19 +144,36 @@ def create_dataset():
             read_dataset_type(dataset_type)
         except DatasetMetadataValidationError:
             return jsonify({"error": f"Invalid dataset_type: {dataset_type}"}), 400
+        # An upload of many files is created in the background, and the form
+        # follows its progress (background.py, RU-02).
+        upload_id = request.form.get("upload_id")
+        parts = upload_parts_of(request.form, request.files)
         try:
             draft = DatasetDraft.from_form(request.form, depositor=current_user)
-            dataset = CreateDataset().from_upload(
-                current_user,
-                draft,
-                request.form.get("upload_id"),
-                upload_parts_of(request.form, request.files),
-            )
+            creation = CreateDataset()
+            total = creation.staged_count(current_user, upload_id, parts)
+            if total >= background.threshold():
+                token = background.start(current_user, draft, upload_id, parts, total)
+                return (
+                    jsonify(
+                        {
+                            "message": "The dataset is being created.",
+                            "progress_url": url_for(
+                                "dataset.creation_progress", token=token
+                            ),
+                            "total": total,
+                        }
+                    ),
+                    202,
+                )
+            dataset = creation.from_upload(current_user, draft, upload_id, parts)
         except DatasetMetadataValidationError as exc:
             return jsonify({"error": str(exc)}), 400
-        except Exception as exc:
+        except Exception:
+            # The exception's own text says how the code failed, not what the
+            # depositor can do: it stays in the log.
             logger.exception("[CREATE DATASET] Unexpected error creating a dataset")
-            return jsonify({"error": f"Error creating dataset: {str(exc)}"}), 400
+            return jsonify({"error": background.UNEXPECTED}), 500
 
         return (
             jsonify(
@@ -235,6 +258,20 @@ def _form_authors(dataset) -> list[dict]:
     ]
 
 
+@dataset_bp.route("/datasets/creating/<token>", methods=["GET"])
+@login_required
+def creation_progress(token):
+    """How far a dataset created in the background is (background.py): its
+    state, files done of the total, and where to go when it is done. Only
+    for the account that started it."""
+    found = background.progress_of(token, current_user)
+    if found is None:
+        abort(404)
+    if found["state"] == background.DONE:
+        found["list_url"] = url_for("dataset.list_dataset")
+    return jsonify(found)
+
+
 @dataset_bp.route("/dataset/edit/<int:dataset_id>", methods=["GET", "POST"])
 @login_required
 def edit_metadata(dataset_id):
@@ -279,7 +316,7 @@ def edit_metadata(dataset_id):
                     ),
                     200,
                 )
-            flash("Dataset updated successfully!", "success")
+            flash(_("Dataset updated successfully!"), "success")
         except DatasetMetadataValidationError as exc:
             if is_ajax:
                 return jsonify({"message": str(exc)}), 400
@@ -355,7 +392,7 @@ def name_authors(dataset_id):
     """
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     if not _confirmed(request.form.get(CONFIRM_NAMED_FIELD)):
-        flash("Confirm that the dataset is to name its authors.", "danger")
+        flash(_("Confirm that the dataset is to name its authors."), "danger")
     else:
         try:
             commands.name_authors(dataset)
@@ -363,7 +400,7 @@ def name_authors(dataset_id):
             flash(str(exc), "danger")
         else:
             _announce_update(dataset)
-            flash("The dataset names its authors now.", "success")
+            flash(_("The dataset names its authors now."), "success")
     return redirect(url_for("dataset.edit_metadata", dataset_id=dataset_id))
 
 
@@ -606,7 +643,9 @@ def cancel_submission(dataset_id):
     except DatasetMetadataValidationError as exc:
         flash(str(exc), "danger")
     else:
-        flash("The dataset is a draft again: change it, and send it again.", "success")
+        flash(
+            _("The dataset is a draft again: change it, and send it again."), "success"
+        )
     return redirect(url_for("dataset.list_dataset"))
 
 
@@ -669,7 +708,7 @@ def delete_dataset(dataset_id):
 
     try:
         commands.delete(dataset)
-        flash("Dataset deleted successfully.", "success")
+        flash(_("Dataset deleted successfully."), "success")
         return redirect(url_for("dataset.list_dataset"))
     except Exception as exc:
         current_app.logger.exception(f"Error deleting dataset {dataset_id}: {exc}")

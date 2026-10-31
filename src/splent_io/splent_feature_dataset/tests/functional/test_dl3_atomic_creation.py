@@ -184,7 +184,10 @@ def test_a_failure_in_the_transaction_leaves_no_dataset_and_the_upload_whole(
     with patch.object(uploads, "ingest", ingest_then_fail):
         response = test_client.post("/datasets/upload", data=_form(upload_id, parts))
 
-    assert response.status_code == 400
+    # A failure of the hub's, in words for the depositor: the exception's
+    # own text stays in the log.
+    assert response.status_code == 500
+    assert "went away" not in response.get_json()["error"]
     with test_client.application.app_context():
         assert _nothing_created()
         upload = service_proxy("UploadSessionService").owned(
@@ -333,3 +336,84 @@ def test_an_upload_that_is_not_the_accounts_is_not_drawn(test_client, signed_in)
 
     assert 'data-upload-id="not-an-upload"' not in page
     assert "Uploaded earlier" not in page
+
+
+# ── Many files: created in the background (RU-02) ──────────────────────
+
+
+def test_an_upload_of_many_files_is_created_in_the_background(
+    test_client, signed_in, stage, monkeypatch
+):
+    """From DATASET_CREATE_IN_BACKGROUND_FROM files the form gets 202 and the
+    address of the creation's progress, which says done, with the dataset,
+    once the task has made it in one transaction (the tests run tasks in
+    the caller)."""
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_CREATE_IN_BACKGROUND_FROM", 2
+    )
+    with test_client.application.app_context():
+        upload_id, parts = stage(
+            _user(signed_in), {"one.uvl": _valid(), "two.uvl": _valid()}
+        )
+
+    response = test_client.post("/datasets/upload", data=_form(upload_id, parts))
+
+    assert response.status_code == 202, response.get_json()
+    started = response.get_json()
+    assert started["total"] == 2
+    progress = test_client.get(started["progress_url"]).get_json()
+    assert progress["state"] == "done"
+    assert (progress["done"], progress["total"]) == (2, 2)
+    assert progress["list_url"] == "/datasets/list"
+    with test_client.application.app_context():
+        dataset = db.session.get(DataSet, progress["dataset_id"])
+        assert sorted(hubfile.name for hubfile in dataset.files()) == [
+            "one.uvl",
+            "two.uvl",
+        ]
+
+
+def test_a_background_creation_that_fails_says_why_and_creates_nothing(
+    test_client, signed_in, stage, monkeypatch
+):
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_CREATE_IN_BACKGROUND_FROM", 1
+    )
+    with test_client.application.app_context():
+        upload_id, parts = stage(_user(signed_in))
+        uploads = type(service_proxy("UploadSessionService")._get_current_object())
+
+    def ingest_and_fail(self, *args, **kwargs):
+        raise RuntimeError("the database went away")
+
+    with patch.object(uploads, "ingest", ingest_and_fail):
+        response = test_client.post("/datasets/upload", data=_form(upload_id, parts))
+
+    assert response.status_code == 202
+    progress = test_client.get(response.get_json()["progress_url"]).get_json()
+    assert progress["state"] == "failed"
+    assert "went away" not in progress["error"]
+    with test_client.application.app_context():
+        assert _nothing_created()
+
+
+def test_only_its_depositor_follows_a_creation(
+    test_client, signed_in, stage, monkeypatch, make_user
+):
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_CREATE_IN_BACKGROUND_FROM", 1
+    )
+    with test_client.application.app_context():
+        upload_id, parts = stage(_user(signed_in))
+    url = test_client.post("/datasets/upload", data=_form(upload_id, parts)).get_json()[
+        "progress_url"
+    ]
+
+    with test_client.application.app_context():
+        other_id = make_user("someone-else@example.com").id
+    with test_client.session_transaction() as session:
+        session["_user_id"] = str(other_id)
+        session["_fresh"] = True
+
+    assert test_client.get(url).status_code == 404
+    assert test_client.get("/datasets/creating/not-a-token").status_code == 404
