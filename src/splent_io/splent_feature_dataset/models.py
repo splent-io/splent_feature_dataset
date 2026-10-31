@@ -395,7 +395,7 @@ class DataSet(db.Model):
     # The identifier it was published under, neutral (F5-3): a DOI
     # (pid_scheme "doi", also in ds_meta_data.dataset_doi, which the /doi
     # landings and API v1 read), or the hub's own (local_publication's).
-    pid = db.Column(db.String(255), index=True)
+    pid = db.Column(ExactIdentifier, index=True)
     pid_scheme = db.Column(db.String(16))
     # The identifier of every version of its lineage, in the scheme of pid
     # (Zenodo's concept DOI for a DOI), once it is published: what
