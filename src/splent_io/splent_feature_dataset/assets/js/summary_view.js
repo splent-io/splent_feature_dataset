@@ -119,7 +119,7 @@ export function buildSummary(doc, summary) {
     if (summary.isAnonymousUpload) {
         type.append(element(
             doc, 'div',
-            'Anonymous: the dataset names nobody until you name its authors.',
+            'Anonymous. The dataset names nobody until you name its authors.',
             'small text-body-secondary mt-1',
         ));
     }

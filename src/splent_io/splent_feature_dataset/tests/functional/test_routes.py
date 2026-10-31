@@ -687,7 +687,9 @@ def test_the_doi_pill_needs_no_inline_script(test_client, make_user, make_datase
 # The QR dialog the pill's QR button opens: test_qr_dialog.py.
 
 
-def test_the_pills_copy_with_the_frameworks_handler(test_client, make_user, make_dataset):
+def test_the_pills_copy_with_the_frameworks_handler(
+    test_client, make_user, make_dataset
+):
     _setup(test_client, make_user, make_dataset)
 
     body = test_client.get("/").data.decode()

@@ -254,8 +254,8 @@
                     <textarea name="description" id="dataset_editor" class="form-control dataset-description-source" rows="10" maxlength="{{ description_max_length }}" aria-describedby="dataset_editor_help">{{ dataset.ds_meta_data.description if dataset else '' }}</textarea>
                     <div class="dataset-description-preview form-control d-none" id="dataset_editor_preview" aria-live="polite"></div>
                     <div class="form-text" id="dataset_editor_help">
-                        {{ _('Markdown: **bold**, *italic*, [a link](https://example.org), lists that start with - or 1., and a blank line between paragraphs.') }}
-                        {% if _legacy %}{{ _('This description comes from the previous version of the site and is kept as its HTML. Write it in Markdown if you change it: the HTML you leave in it shows as it does now.') }}{% endif %}
+                        {{ _('Write in Markdown, with **bold**, *italic*, [a link](https://example.org), lists that start with - or 1., and a blank line between paragraphs.') }}
+                        {% if _legacy %}{{ _('This description comes from the previous version of the site and is kept as its HTML. Write it in Markdown if you change it. The HTML you leave in it shows as it does now.') }}{% endif %}
                     </div>
                 </div>
 
@@ -272,7 +272,7 @@
                 <div class="mb-4">
                     <label class="form-label" for="dataset_publication_doi">Publication DOI <span class="text-body-secondary fw-normal">(optional)</span></label>
                     <input name="publication_doi" id="dataset_publication_doi" class="form-control" aria-describedby="dataset_publication_doi_help" value="{{ dataset.ds_meta_data.publication_doi if dataset else '' }}">
-                    <div class="form-text" id="dataset_publication_doi_help">{{ _('The DOI of the paper this dataset comes with, if there is one. Write it either way: 10.1145/3646548.3672589 or https://doi.org/10.1145/3646548.3672589.') }}</div>
+                    <div class="form-text" id="dataset_publication_doi_help">{{ _('The DOI of the paper this dataset comes with, if there is one. Write it either way, as 10.1145/3646548.3672589 or as https://doi.org/10.1145/3646548.3672589.') }}</div>
                 </div>
 
                 <div class="mb-4">
@@ -520,7 +520,7 @@
                 <label class="form-label" for="author-[[id]]-orcid">ORCID iD <span class="text-body-secondary fw-normal">(optional)</span></label>
                 <input type="text" id="author-[[id]]-orcid" name="[[orcidField]]" class="form-control orcid-input" inputmode="numeric" autocomplete="off" aria-describedby="author-[[id]]-orcid-help">
                 <div class="invalid-feedback"></div>
-                <div class="form-text" id="author-[[id]]-orcid-help">{{ _('The 16-digit iD, either way: 0000-0002-1825-0097 or https://orcid.org/0000-0002-1825-0097.') }}</div>
+                <div class="form-text" id="author-[[id]]-orcid-help">{{ _('The 16-digit iD, as 0000-0002-1825-0097 or as https://orcid.org/0000-0002-1825-0097.') }}</div>
                 <div class="form-text text-warning d-none orcid-unknown">orcid.org does not know this iD: check it before you publish.</div>
             </div>
         </div>

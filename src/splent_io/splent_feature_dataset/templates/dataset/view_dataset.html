@@ -331,7 +331,7 @@
                     <div class="modal-body">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <p class="small">
-                            {{ _('Its %(identifier)s stays, and answers with a tombstone: how to cite it, and why it went.', identifier='DOI' if dataset.has_doi() else _('identifier')) }}
+                            {{ _('Its %(identifier)s stays and answers with a tombstone that says how to cite it and why it went.', identifier='DOI' if dataset.has_doi() else _('identifier')) }}
                             Its files are no longer served. This cannot be undone.
                         </p>
                         <div class="mb-3">

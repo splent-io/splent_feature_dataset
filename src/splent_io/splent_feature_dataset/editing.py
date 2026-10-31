@@ -419,7 +419,7 @@ class DatasetCommands:
         hubfile = self._file_of(dataset, hubfile_id)
         if len(dataset.files()) <= 1:
             raise DatasetMetadataValidationError(
-                "A dataset keeps one file at least: add another before removing "
+                "A dataset keeps one file at least. Add another before removing "
                 "this one, or replace it."
             )
         try:

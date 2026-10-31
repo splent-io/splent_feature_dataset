@@ -83,7 +83,11 @@ def _summary(tmp_path, **values):
         "tags": ["uvl"],
         "license": "Creative Commons Attribution 4.0 International",
         "authors": [
-            {"name": "Ada Lovelace", "affiliation": "Engine", "orcid": "0000-0002-1825-0097"}
+            {
+                "name": "Ada Lovelace",
+                "affiliation": "Engine",
+                "orcid": "0000-0002-1825-0097",
+            }
         ],
         **values,
     }
@@ -148,7 +152,11 @@ def test_stored_values_show_as_text(tmp_path):
     tags = {node.get("tag") for node in _all(drawn) if "tag" in node}
     assert not tags & {"img", "script"}
     # A javascript: DOI is no link.
-    assert not [n for n in _all(drawn) if n.get("tag") == "a" and "javascript" in (n.get("href") or "")]
+    assert not [
+        n
+        for n in _all(drawn)
+        if n.get("tag") == "a" and "javascript" in (n.get("href") or "")
+    ]
 
 
 def test_the_review_has_a_block_per_step_with_its_change_button(tmp_path):
@@ -162,14 +170,20 @@ def test_the_review_has_a_block_per_step_with_its_change_button(tmp_path):
         if n.get("class") == "dataset-review-title"
     ]
     assert titles == ["Visibility", "UVL files", "Information", "Authors"]
-    steps = [n["data"].get("reviewStep") for n in _all(drawn) if n.get("tag") == "button"]
+    steps = [
+        n["data"].get("reviewStep") for n in _all(drawn) if n.get("tag") == "button"
+    ]
     assert steps == ["1", "2", "3", "4"]
 
 
 def test_the_edit_page_has_no_files_block(tmp_path):
-    drawn = _summary(tmp_path, steps={"type": 1, "files": None, "info": 3, "authors": 4})
+    drawn = _summary(
+        tmp_path, steps={"type": 1, "files": None, "info": 3, "authors": 4}
+    )
 
-    assert "UVL files" not in [_text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"]
+    assert "UVL files" not in [
+        _text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"
+    ]
 
 
 def test_a_doi_links_to_doi_org_and_the_license_is_said(tmp_path):
@@ -208,6 +222,8 @@ def test_an_anonymous_upload_hides_its_authors(tmp_path):
     drawn = _summary(tmp_path, isAnonymousUpload=True)
 
     text = "".join(_text(n) for n in drawn["nodes"])
-    assert "Anonymous: the dataset names nobody" in text
+    assert "Anonymous. The dataset names nobody" in text
     assert "Ada Lovelace" not in text
-    assert "Authors" not in [_text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"]
+    assert "Authors" not in [
+        _text(n) for n in _all(drawn) if n.get("class") == "dataset-review-title"
+    ]

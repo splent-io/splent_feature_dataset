@@ -78,7 +78,7 @@ const stepHandlers = {
 function validateStep3(mark = false) {
     const fields = [
         [document.querySelector('input[name="title"]'), 'Give the dataset a title.'],
-        [descriptionField(), 'Describe the dataset: what its models are and where they come from.'],
+        [descriptionField(), 'Describe the dataset, what its models are and where they come from.'],
     ];
     let first = null;
     fields.forEach(([field, message]) => {
@@ -189,7 +189,7 @@ async function handleNextStep(stepperObj) {
     // that they know (D18).
     if (currentStep === STEP_AUTHORS) {
         if (authorCards().length === 0) {
-            showError('Add one author at least: "Add myself" credits you.');
+            showError('Add one author at least. "Add myself" credits you.');
             return;
         }
         const duplicate = findDuplicateAuthor();
@@ -257,7 +257,7 @@ function uploadProblem() {
     const state = uploadState();
     const form = document.getElementById('stepper_upload_dataset');
     const noun = (form && form.dataset.filesNoun) || 'files';
-    if (state.count === 0) return `Add one of your ${noun} at least: drop it on the zone, or attach it.`;
+    if (state.count === 0) return `Add one of your ${noun} at least. Drop it on the zone, or attach it.`;
     if (state.pending) return 'Wait until every file has finished uploading.';
     if (state.errors) return 'Remove the files that could not be uploaded, or upload them again.';
     return null;
