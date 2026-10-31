@@ -61,7 +61,12 @@ from splent_io.splent_feature_dataset.errors import (
 )
 from splent_io.splent_feature_dataset.forms import DataSetForm
 from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalReason
-from splent_io.splent_feature_dataset.policy import AddressUnconfirmed, PublicationHeld
+from splent_io.splent_feature_dataset.policy import (
+    AddressUnconfirmed,
+    PublicationHeld,
+    PublishPolicy,
+    publish_policy,
+)
 from splent_io.splent_feature_dataset.publication import (
     ProviderError,
     PublicationFailed,
@@ -172,6 +177,8 @@ def create_dataset():
         upload_id=upload_id,
         declaration_text=credits.DECLARATION_TEXT,
         license=dataset_license(),
+        # The entry of the form says a curator looks at it before it is out.
+        curated=publish_policy() is PublishPolicy.CURATED,
     )
 
 
@@ -193,7 +200,12 @@ def _earlier_upload(upload_id):
     except uploads.UploadError:
         return None, []
     return upload.id, [
-        {"name": file.relative_path, "part": file.part, "size": file.size, "label": "Uploaded earlier"}
+        {
+            "name": file.relative_path,
+            "part": file.part,
+            "size": file.size,
+            "label": "Uploaded earlier",
+        }
         for file in upload.files
     ]
 

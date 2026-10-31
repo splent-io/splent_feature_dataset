@@ -46,12 +46,45 @@
     data-stepper-action. The edit form keeps the upload step in the page,
     marked data-stepper-skip, so the steps have the same numbers in both. -#}
 {% set steps = [
-    ('Setup dataset type', 'step_1_summary', False),
+    ('Visibility', 'step_1_summary', False),
     ('Upload ' ~ files_noun, 'step_2_summary', is_edit),
-    ('Setup dataset info', None, False),
-    ('Setup authors', None, False),
+    ('Describe the dataset', None, False),
+    ('Authors', None, False),
     ('Review and save' if is_edit else 'Review and create', None, False),
 ] %}
+
+{#- The entry of a new upload (UXA-55): what it takes, how it goes and that
+    nothing is public until its owner publishes it. -#}
+{% if not is_edit %}
+<section class="card dataset-intro mb-4" aria-labelledby="dataset_intro_title">
+    <div class="card-body p-4">
+        <h2 class="h5 mb-3" id="dataset_intro_title">{{ _('Before you start') }}</h2>
+        <div class="row g-4">
+            <div class="col-md-6">
+                <p class="fw-semibold mb-2">{{ _('You need') }}</p>
+                <ul class="dataset-intro-list mb-0">
+                    <li>{{ icon('file-up', size=18) }}<span>{{ _('Your %(files)s', files=files_noun) }}</span></li>
+                    <li>{{ icon('text', size=18) }}<span>{{ _('A title and a description of what the models are and where they come from') }}</span></li>
+                    <li>{{ icon('users', size=18) }}<span>{{ _('The names of the authors, and their ORCID iDs if they have one') }}</span></li>
+                </ul>
+            </div>
+            <div class="col-md-6">
+                <p class="fw-semibold mb-2">{{ _('What happens') }}</p>
+                <ul class="dataset-intro-list mb-0">
+                    <li>{{ icon('list-ordered', size=18) }}<span>{{ _('Five short steps, the last one a review of everything') }}</span></li>
+                    <li>{{ icon('file-pen', size=18) }}<span>{{ _('It is saved as a draft that only you see. Nothing is public until you publish it from My datasets.') }}</span></li>
+                    {% if curated is defined and curated %}
+                    <li>{{ icon('shield-check', size=18) }}<span>{{ _('A curator of this hub reviews it before it is published.') }}</span></li>
+                    {% endif %}
+                    {% if license is defined and license %}
+                    <li>{{ icon('scale', size=18) }}<span>{{ _('Published datasets are under') }} <a href="{{ license.url }}" target="_blank" rel="noopener">{{ license.name }}</a>.</span></li>
+                    {% endif %}
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+{% endif %}
 
 <div class="row g-4 dataset-form" id="stepper_upload_dataset" data-files-noun="{{ files_noun }}"{% if license is defined and license %} data-license="{{ license.name }}"{% endif %}>
 
@@ -89,9 +122,9 @@
             {# ── STEP 1 — Dataset type ── #}
             <section class="current" data-stepper-element="content" aria-labelledby="dataset_step_1">
                 <div class="mb-4">
-                    <h2 class="h4 mb-1" id="dataset_step_1">Setup dataset type</h2>
+                    <h2 class="h4 mb-1" id="dataset_step_1">Visibility</h2>
                     <p class="text-muted mb-0">
-                        With this option you can control the visibility of your dataset. It is very useful if, for example, your paper is in a double-blind review process.
+                        Whether the dataset names its authors. An anonymous draft suits a paper in double-blind review, and you can name the authors later.
                     </p>
                 </div>
                 {#- Before publication the type only says whether the dataset
@@ -135,7 +168,8 @@
                     </label>
                 </div>
                 {% endfor %}
-                {% if not published %}
+                {#- A new upload says it in its entry. -#}
+                {% if is_edit and not published %}
                 <p class="text-muted small mb-0">
                     {{ icon('info', size=14, class_='me-1') }}{{ _('Saving never publishes. You publish the draft from My datasets when it is ready, which mints its %(identifier)s for good.', identifier='DOI' if publication_mints_dois() else _('identifier')) }}
                 </p>
@@ -178,7 +212,7 @@
             {# ── STEP 3 — Dataset info ── #}
             <section class="d-none" data-stepper-element="content" aria-labelledby="dataset_step_3">
                 <div class="mb-4">
-                    <h2 class="h4 mb-0" id="dataset_step_3">Setup dataset info</h2>
+                    <h2 class="h4 mb-0" id="dataset_step_3">Describe the dataset</h2>
                 </div>
 
                 <div class="mb-4">
@@ -257,7 +291,7 @@
             {# ── STEP 4 — Authors ── #}
             <section class="d-none" data-stepper-element="content" aria-labelledby="dataset_step_4">
                 <div class="mb-4">
-                    <h2 class="h4 mb-1" id="dataset_step_4">Setup authors</h2>
+                    <h2 class="h4 mb-1" id="dataset_step_4">Authors</h2>
                     <p class="text-muted mb-0">
                         One author at least, in the order the citation names them. Move an author with its arrows, or drag it by its handle.
                         An ORCID iD linked to an account here credits that account, which is told when the dataset is published.

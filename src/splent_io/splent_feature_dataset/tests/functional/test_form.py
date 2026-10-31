@@ -209,9 +209,7 @@ def test_the_author_block_takes_its_values_through_the_inputs(
     assert 'data-move="up"' in template and 'data-move="down"' in template
 
 
-def test_the_form_draws_its_icons_on_the_server(
-    test_client, make_user, login, storage
-):
+def test_the_form_draws_its_icons_on_the_server(test_client, make_user, login, storage):
     form = _form(_page(test_client, make_user, login))
 
     assert form.count('class="splent-icon') >= 8
@@ -263,3 +261,45 @@ def test_the_error_box_starts_hidden_and_empty(test_client, make_user, login, st
 
     assert "d-none" in box.group(0)
     assert box.group(1) == ""
+
+
+# ── The entry of the upload ──────────────────────────────────────────────────
+
+
+def test_the_upload_says_what_it_takes_before_it_starts(
+    test_client, make_user, login, storage, monkeypatch
+):
+    # UXA-55: what is needed, that it is a draft, the review of a curated
+    # hub and the license, before the first step.
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_PUBLISH_POLICY", "curated"
+    )
+    body = _page(test_client, make_user, login)
+    entry = body[
+        body.index('id="dataset_intro_title"') : body.index(
+            'id="stepper_upload_dataset"'
+        )
+    ]
+
+    assert "Before you start" in entry
+    assert "saved as a draft that only you see" in entry
+    assert "A curator of this hub reviews it" in entry
+    assert "Creative Commons Attribution 4.0" in entry
+
+
+def test_an_open_hub_names_no_curator(
+    test_client, make_user, login, storage, monkeypatch
+):
+    monkeypatch.setitem(
+        test_client.application.config, "DATASET_PUBLISH_POLICY", "open"
+    )
+    body = _page(test_client, make_user, login)
+
+    assert "Before you start" in body
+    assert "A curator of this hub" not in body
+
+
+def test_the_edit_form_has_no_entry(test_client, make_user, make_dataset, login):
+    _, body = _edit_page(test_client, make_user, make_dataset, login)
+
+    assert "Before you start" not in body
