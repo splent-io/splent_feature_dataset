@@ -660,7 +660,7 @@ def delete_dataset(dataset_id):
     if not dataset.is_deletable():
         identifier = "DOI" if dataset.has_doi() else "identifier"
         flash(
-            f"This dataset cannot be deleted: it is published, and its "
+            f"This dataset cannot be deleted, as it is published and its "
             f"{identifier} has to keep leading to it. An administrator can "
             "withdraw it.",
             "danger",
