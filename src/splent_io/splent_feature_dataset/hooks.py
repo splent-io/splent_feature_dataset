@@ -28,8 +28,12 @@ from markupsafe import Markup
 from splent_framework.hooks.template_hooks import register_template_hook
 
 
-def navbar_download_all():
-    return render_template("hooks/navbar_download_all.html")
+def explore_download_all():
+    """Every public dataset in one ZIP, in the explore page (explore.aside):
+    the one built ahead (dump.py), with its size and date."""
+    from splent_io.splent_feature_dataset import dump
+
+    return render_template("hooks/explore_download_all.html", dump=dump.info())
 
 
 def home_datasets():
@@ -52,7 +56,7 @@ def dataset_stylesheet():
     return Markup(f'<link rel="stylesheet" href="{href}">')
 
 
-register_template_hook("layout.navbar.items", navbar_download_all)
+register_template_hook("explore.aside", explore_download_all)
 # home.section is the slot every home page opens for content features, in
 # their registered order. Order 10 puts the datasets ahead of the usual
 # sections (posts and events at 20, partners at 30, photos at 40).

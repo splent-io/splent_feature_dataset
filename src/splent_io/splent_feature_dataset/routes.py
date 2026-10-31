@@ -1,8 +1,6 @@
 import logging
 import os
 import shutil
-import tempfile
-from datetime import datetime
 
 from flask import (
     abort,
@@ -172,29 +170,26 @@ def download_dataset(dataset_id):
 
 @dataset_bp.route("/datasets/download/all", methods=["GET"])
 def download_all_dataset():
-    selected_formats = request.args.getlist("formats")
-    selected_formats = selected_formats if selected_formats else None
+    """The address of before for every public dataset in one ZIP: the one a
+    task built ahead (dump.py), or, while there is none yet, a 503 that says
+    when to ask again, the build asked for."""
+    from flask import jsonify, redirect
 
-    # Create a temporary directory
-    temp_dir = tempfile.mkdtemp()
-    zip_path = os.path.join(temp_dir, "all_datasets.zip")
+    from splent_io.splent_feature_dataset import dump
 
-    try:
-        # Build the ZIP file
-        downloads.zip_all(zip_path, formats=selected_formats)
-
-        # Build the filename with the current date
-        current_date = datetime.now().strftime("%Y_%m_%d")
-        zip_filename = f"all_datasets_{current_date}.zip"
-
-        # Send the file as the response (send_file opens it right away, so
-        # removing the folder below does not cut the download short).
-        return send_file(zip_path, as_attachment=True, download_name=zip_filename)
-    except ValueError as exc:
-        abort(400, description=str(exc))
-    finally:
-        if os.path.exists(temp_dir):
-            shutil.rmtree(temp_dir)
+    built = dump.info()
+    if built is not None:
+        return redirect(built["url"])
+    dump.ask_for_an_update()
+    response = jsonify(
+        {
+            "error": "preparing",
+            "message": "The ZIP of every dataset is being prepared. Ask again in a minute.",
+        }
+    )
+    response.status_code = 503
+    response.headers["Retry-After"] = "60"
+    return response
 
 
 def _render_dataset(dataset: DataSet, landing=None):

@@ -152,4 +152,21 @@ def publication_reconcile(dry_run):
         raise SystemExit(1)
 
 
-cli_commands = [withdraw, purge, publication_reconcile]
+@click.command("dump")
+def dump_command():
+    """Bring the ZIP of every public dataset in step now: append what is
+    missing, rebuild only after a withdrawal. A publication asks for it;
+    this is for a cron, which catches any missed, and a first deploy."""
+    from splent_io.splent_feature_dataset.dump import info, update_dump
+
+    update_dump()
+    built = info()
+    click.echo(
+        f"  {built['datasets']} datasets, {built['files']} files, "
+        f"{built['size']} bytes, at {built['url']}"
+        if built
+        else "  no ZIP was built"
+    )
+
+
+cli_commands = [withdraw, purge, publication_reconcile, dump_command]

@@ -372,14 +372,21 @@ def test_download_rejects_unknown_formats(test_client, make_user, make_dataset):
     )
 
 
-def test_download_all(test_client, tmp_path, monkeypatch):
-    monkeypatch.setenv("WORKING_DIR", str(tmp_path))
-    monkeypatch.setenv("PROTECTED_UPLOADS_DIR", str(tmp_path / "protected"))
+def test_download_all_answers_while_the_zip_is_prepared(test_client, monkeypatch):
+    """No ZIP of every dataset yet: a 503 with Retry-After, and the build
+    asked for (dump.py), never a ZIP made in the request."""
+    from splent_io.splent_feature_dataset import dump
+
+    asked = []
+    monkeypatch.setattr(dump, "info", lambda: None)
+    monkeypatch.setattr(dump, "ask_for_an_update", lambda: asked.append(True))
 
     response = test_client.get("/datasets/download/all")
 
-    assert response.status_code == 200
-    assert "all_datasets_" in response.headers["Content-Disposition"]
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "60"
+    assert response.get_json()["error"] == "preparing"
+    assert asked == [True]
 
 
 # ── My datasets, local datasets, profile summary ─────────────────────────────
@@ -776,13 +783,39 @@ def test_the_orcid_mark_is_the_brand_icon(test_client, make_user, make_dataset):
     assert 'aria-label="ORCID iD of Ada Lovelace"' in page
 
 
-def test_header_offers_download_all(test_client, make_user, make_dataset):
+def test_every_dataset_is_offered_in_explore_not_in_the_header(
+    test_client, make_user, make_dataset
+):
+    """The header no longer zips the hub on every page; explore offers the
+    ZIP built ahead, with its size and date (explore.aside)."""
     _setup(test_client, make_user, make_dataset)
 
-    body = test_client.get(DOI_PAGE).data.decode()
+    page = test_client.get(DOI_PAGE).data.decode()
+    assert 'id="download-all-button"' not in page
 
-    assert 'id="download-all-button"' in body
-    assert "/datasets/download/all" in body
+    from splent_io.splent_feature_dataset import dump
+    from splent_io.splent_feature_dataset.hooks import explore_download_all
+
+    with test_client.application.test_request_context("/explore"):
+        waiting = explore_download_all()
+    assert "explore-download-all" in waiting and "being prepared" in waiting
+
+    ready = {
+        "url": "/files/dataset/dump/all_datasets.zip",
+        "size": 2048,
+        "updated_at": None,
+        "datasets": 3,
+        "files": 9,
+    }
+    with test_client.application.test_request_context("/explore"):
+        original = dump.info
+        dump.info = lambda: ready
+        try:
+            offered = explore_download_all()
+        finally:
+            dump.info = original
+    assert 'href="/files/dataset/dump/all_datasets.zip"' in offered
+    assert "all 3 public datasets" in offered
 
 
 def _format_menus(body):
@@ -824,7 +857,6 @@ def test_the_format_menus_are_bootstrap_dropdowns(
 
         assert "data-kt-menu" not in "".join(menu["toggle"] for menu in menus)
         assert {menu["url"] for menu in menus} >= {
-            "/datasets/download/all",
             f"/datasets/download/{dataset_id}",
         }, page
         for menu in menus:
@@ -832,17 +864,6 @@ def test_the_format_menus_are_bootstrap_dropdowns(
             assert 'data-bs-auto-close="outside"' in menu["toggle"]
             assert 'aria-expanded="false"' in menu["toggle"]
             assert menu["formats"] == ["uvl", "glencoe", "dimacs", "splot"]
-
-
-def test_the_header_download_all_is_a_dropdown(test_client, make_user, make_dataset):
-    _setup(test_client, make_user, make_dataset)
-
-    body = test_client.get(DOI_PAGE).data.decode()
-    toggle = re.search(r'<a\b[^>]*id="download-all-button"[^>]*>', body).group(0)
-
-    assert 'data-bs-toggle="dropdown"' in toggle
-    assert 'aria-label="Download all"' in toggle
-    assert 'data-bs-auto-close="outside"' in toggle
 
 
 def test_the_list_menus_escape_the_scrolling_table(

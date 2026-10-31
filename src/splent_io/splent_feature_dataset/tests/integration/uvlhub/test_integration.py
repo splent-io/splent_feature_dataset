@@ -199,27 +199,34 @@ def test_download_dataset_route_passes_selected_formats_to_service():
     p_zip.assert_called_once_with(dataset, formats=["uvl", "dimacs"])
 
 
-def test_download_all_dataset_route_passes_selected_formats_to_service():
+def test_download_all_sends_to_the_zip_built_ahead_whatever_formats_are_asked():
+    """The address of before keeps answering: to the ZIP of every public
+    dataset built ahead (dump.py), formats or not; while there is none, a
+    503 that says when to ask again."""
+    from splent_io.splent_feature_dataset import dump
+
     app = create_app("testing")
 
     with app.test_request_context("/datasets/download/all?formats=uvl&formats=splot"):
         with (
-            patch.object(downloads, "zip_all") as p_zip_all,
-            patch(
-                "splent_io.splent_feature_dataset.routes.send_file",
-                return_value=Response("ok", status=200),
+            patch.object(
+                dump,
+                "info",
+                return_value={"url": "/files/dataset/dump/all_datasets.zip"},
             ),
-            patch(
-                "splent_io.splent_feature_dataset.routes.os.path.exists",
-                return_value=False,
-            ),
-            patch("splent_io.splent_feature_dataset.routes.shutil.rmtree"),
+            patch.object(dump, "ask_for_an_update") as asked,
         ):
-            response = dataset_routes.download_all_dataset()
+            ready = dataset_routes.download_all_dataset()
+        with (
+            patch.object(dump, "info", return_value=None),
+            patch.object(dump, "ask_for_an_update") as asked,
+        ):
+            waiting = dataset_routes.download_all_dataset()
 
-    assert response.status_code == 200
-    _, kwargs = p_zip_all.call_args
-    assert kwargs["formats"] == ["uvl", "splot"]
+    assert ready.status_code == 302
+    assert ready.location.endswith("/files/dataset/dump/all_datasets.zip")
+    assert waiting.status_code == 503 and waiting.headers["Retry-After"] == "60"
+    asked.assert_called_once()
 
 
 # --- flamapyIDE upload API ----------------------------------------------

@@ -106,6 +106,27 @@ def search_forgets_a_deletion(sender, dataset_id, **kwargs):
             logger.warning("Search not updated for dataset %s: %s", dataset_id, error)
 
 
+# ── The ZIP of every dataset ────────────────────────────────────────────────
+#
+# What anyone may read grew or shrank, so the ZIP of every public dataset
+# follows (dump.py): a publication appends, a withdrawal rebuilds. A
+# deletion only ever takes a draft, which the ZIP never held.
+
+
+@connect_signal("dataset-published", "splent_feature_dataset")
+def dump_follows_a_publication(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.dump import ask_for_an_update
+
+    ask_for_an_update()
+
+
+@connect_signal("dataset-withdrawn", "splent_feature_dataset")
+def dump_follows_a_withdrawal(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.dump import ask_for_an_update
+
+    ask_for_an_update()
+
+
 # ── An account that goes ─────────────────────────────────────────────────────
 #
 # Every dataset row points at its owner, the records of visits and downloads
