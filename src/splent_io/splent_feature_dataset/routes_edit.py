@@ -139,7 +139,7 @@ def create_dataset():
                 current_user,
                 draft,
                 request.form.get("upload_id"),
-                upload_parts_of(request),
+                upload_parts_of(request.form, request.files),
             )
         except DatasetMetadataValidationError as exc:
             return jsonify({"error": str(exc)}), 400

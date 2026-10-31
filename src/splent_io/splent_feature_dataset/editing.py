@@ -459,12 +459,14 @@ class DatasetCommands:
             raise DatasetMetadataValidationError(str(error))
 
     def _take_uploaded_files(self, dataset: DataSet, form, user) -> None:
-        from flask import request
+        from flask import has_request_context, request
 
         from splent_io.splent_feature_dataset.creation import upload_parts_of
 
         upload_id = form.get("upload_id")
-        parts = upload_parts_of(request)
+        # The JSON file of the parts travels in the request's files; a form
+        # built outside one (a test, a command) names them as fields.
+        parts = upload_parts_of(form, request.files if has_request_context() else None)
         if upload_id and parts:
             self.add_files(dataset, user, upload_id, parts)
 

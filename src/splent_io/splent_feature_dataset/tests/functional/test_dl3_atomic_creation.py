@@ -297,7 +297,7 @@ def test_thousands_of_parts_fit_in_the_json_file(test_client):
         data={"upload_parts_file": (body, "upload_parts.json", "application/json")},
         content_type="multipart/form-data",
     ):
-        assert upload_parts_of(request) == parts
+        assert upload_parts_of(request.form, request.files) == parts
 
 
 def test_a_list_of_parts_that_is_not_one_is_refused(test_client, signed_in, stage):

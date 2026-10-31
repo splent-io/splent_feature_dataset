@@ -197,11 +197,11 @@ def tags_from_form(form) -> list[str]:
 UPLOAD_PARTS_FILE = "upload_parts_file"
 
 
-def upload_parts_of(req) -> list[str]:
-    """The parts of the upload a request names, from its JSON file
+def upload_parts_of(form, files=None) -> list[str]:
+    """The parts of the upload a form names, from its JSON file in ``files``
     (UPLOAD_PARTS_FILE, a list of part ids), else from its upload_parts[]
     fields, which a client written before the file still sends."""
-    sent = req.files.get(UPLOAD_PARTS_FILE)
+    sent = files.get(UPLOAD_PARTS_FILE) if files is not None else None
     if sent is not None:
         try:
             parts = json.loads(sent.read().decode("utf-8") or "[]")
@@ -214,7 +214,7 @@ def upload_parts_of(req) -> list[str]:
                 "The list of uploaded files could not be read: upload them again."
             )
         return [part for part in parts if part]
-    return [part for part in req.form.getlist("upload_parts[]") if part]
+    return [part for part in form.getlist("upload_parts[]") if part]
 
 
 def _upload_service():
