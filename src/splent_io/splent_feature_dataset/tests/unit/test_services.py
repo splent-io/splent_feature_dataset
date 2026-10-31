@@ -23,9 +23,10 @@ from splent_io.splent_feature_dataset.urls import landing_url
     "size, expected",
     [
         (512, "512 bytes"),
-        (2048, "2.0 KB"),
-        (5 * 1024**2, "5.0 MB"),
-        (3 * 1024**3, "3.0 GB"),
+        (2048, "2 KB"),
+        (1536, "1.5 KB"),
+        (5 * 1024**2, "5 MB"),
+        (3 * 1024**3, "3 GB"),
     ],
 )
 def test_human_readable_size(size, expected):
