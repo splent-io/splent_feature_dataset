@@ -83,6 +83,43 @@ async function failureMessage(response) {
     }
 }
 
+// How long the hub takes per file to make the dataset, measured (RU-02):
+// about 20 ms each, so 15,000 files take some five minutes in one request,
+// which nginx and gunicorn give up to ten (NGINX_LONG_REQUEST_TIMEOUT).
+const SECONDS_PER_FILE = 0.02;
+
+// Under the buttons while the dataset is saved: how long a big one takes,
+// so nobody closes the page thinking it hung. Nothing for a small one.
+function savingNote(text) {
+    let note = document.getElementById('dataset-saving-note');
+    if (!note) {
+        const anchor = document.querySelector('[data-stepper-action="submit"]')?.closest('.d-flex, div');
+        if (!anchor) return;
+        note = document.createElement('p');
+        note.id = 'dataset-saving-note';
+        note.className = 'small text-body-secondary mt-2 mb-0 w-100';
+        note.setAttribute('role', 'status');
+        anchor.after(note);
+    }
+    note.textContent = text;
+    note.classList.toggle('d-none', !text);
+}
+
+function stagedFiles() {
+    const registry = window.SPLENT && window.SPLENT.dataset ? window.SPLENT.dataset.uploads : null;
+    const provider = registry ? registry.provider() : null;
+    return provider ? provider.files().filter((file) => file.status === 'success').length : 0;
+}
+
+function waitFor(count) {
+    const seconds = count * SECONDS_PER_FILE;
+    if (seconds < 20) return '';
+    const minutes = Math.max(1, Math.round(seconds / 60));
+    const files = count.toLocaleString();
+    const time = seconds < 60 ? 'under a minute' : `about ${minutes} minute${minutes > 1 ? 's' : ''}`;
+    return `Saving ${files} files takes ${time}. Keep this page open, your datasets open when it is done.`;
+}
+
 export function initializeSubmit() {
     const submitBtn = document.querySelector('[data-stepper-action="submit"]');
     const continueBtn = document.querySelector('[data-stepper-action="next"]');
@@ -108,7 +145,8 @@ export function initializeSubmit() {
         const originalHTML = submitBtn.innerHTML;
         submitBtn.disabled = true;
         if (continueBtn) continueBtn.disabled = true;
-        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Please wait...';
+        submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Saving...';
+        savingNote(config.isEdit ? '' : waitFor(stagedFiles()));
 
         try {
             const response = await fetch(config.submitUrl, {
@@ -123,11 +161,12 @@ export function initializeSubmit() {
                 return;
             }
             const message = await failureMessage(response);
-            showError(config.isEdit ? `Error updating dataset: ${message}` : `Error creating dataset: ${message}`);
+            showError(config.isEdit ? `The changes were not saved. ${message}` : `The dataset was not created. ${message}`);
         } catch (error) {
             console.error("Error on submit:", error);
-            showError(error?.message || "Error connecting to the server. Please try again.");
+            showError('The hub could not be reached. Check your connection and try again. What you wrote is kept in this tab.');
         } finally {
+            savingNote('');
             // Restore button state
             submitBtn.innerHTML = originalHTML;
             submitBtn.disabled = false;
