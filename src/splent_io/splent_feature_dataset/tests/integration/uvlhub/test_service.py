@@ -59,22 +59,20 @@ def _published_at_the_fake(dataset, record_id="99"):
     return dataset
 
 
-def test_get_uvlhub_doi_builds_the_external_url():
+def test_get_uvlhub_doi_builds_the_external_url(monkeypatch):
+    # The deployment's address, the framework's site_root: SERVER_NAME in
+    # the environment, or SPLENT_SITE_SERVER_NAME, on https by default.
     app = create_app("testing")
     dataset = MagicMock()
     dataset.ds_meta_data.dataset_doi = "10.1234/test_doi"
+    monkeypatch.delenv("SERVER_NAME", raising=False)
+    monkeypatch.delenv("PREFERRED_URL_SCHEME", raising=False)
+    monkeypatch.setitem(app.config, "SPLENT_SITE_SERVER_NAME", "uvlhub.io")
 
     with app.app_context():
-        # One app serves the whole session here: put SERVER_NAME back, or
-        # every later request would be routed for that host only.
-        previous = app.config.get("SERVER_NAME")
-        app.config["SERVER_NAME"] = "uvlhub.io"
-        try:
-            result = landing_url(dataset)
-        finally:
-            app.config["SERVER_NAME"] = previous
+        result = landing_url(dataset)
 
-    assert result == "http://uvlhub.io/doi/10.1234/test_doi/"
+    assert result == "https://uvlhub.io/doi/10.1234/test_doi/"
 
 
 def test_update_metadata_from_request_success():
