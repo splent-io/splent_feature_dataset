@@ -26,7 +26,7 @@
                 </div>
 
                 <p class="datasets-home-meta">
-                    <span>{{ dataset.created_at.strftime('%B %d, %Y at %I:%M %p') }}</span>
+                    <span>{{ dataset.created_at | time_tag(with_time=True) }}</span>
                     {% if dataset.ds_meta_data.dataset_doi and dataset_rating_counts is defined %}
                         {% set _rating = dataset_rating_counts(dataset) %}
                         <span class="datasets-home-rating" title="{{ _('Community rating') }}">

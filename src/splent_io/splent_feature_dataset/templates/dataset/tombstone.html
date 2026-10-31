@@ -27,7 +27,7 @@
                 <div class="d-flex align-items-center gap-2 mb-3">
                     <span class="badge text-bg-secondary">{{ _('Withdrawn') }}</span>
                     {% if tombstone.withdrawn_at %}
-                    <span class="text-muted small">{{ dataset.withdrawn_at.strftime('%b %d, %Y') }}</span>
+                    <span class="text-muted small">{{ dataset.withdrawn_at | time_tag }}</span>
                     {% endif %}
                 </div>
                 <h1 class="h3 fw-bold mb-3">{{ tombstone.title }}</h1>

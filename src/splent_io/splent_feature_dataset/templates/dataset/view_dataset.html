@@ -228,7 +228,7 @@
                                 <span>{{ v.ds_meta_data.title }}</span>
                             {% endif %}
                             <span class="text-muted" aria-hidden="true">·</span>
-                            <span class="text-muted">{{ v.created_at.strftime('%b %d, %Y') }}</span>
+                            <span class="text-muted">{{ v.created_at | time_tag }}</span>
                         </div>
                         {% endfor %}
                     </div>
