@@ -361,4 +361,7 @@ def test_uvlhub_names_zenodo_and_its_dois(test_client, make_user, make_dataset, 
     ):
         assert words in text, words
     assert not re.search(r"(?i)\bunsynchronized\b|\bsync now\b", text), text
-    assert "This dataset is a draft. Only you see it until you publish it on Zenodo." in page
+    assert (
+        "This dataset is a draft. Only you see it until you publish it on Zenodo."
+        in page
+    )
