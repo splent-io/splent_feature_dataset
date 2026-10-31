@@ -315,6 +315,10 @@
 
 </div>{# /row workbench-root #}
 
+    {# Sections other features add under the files, the width of the page:
+       the fact label of the whole dataset (factlabel), say. #}
+    {% for hook in get_template_hooks("dataset.view.sections") %}{{ hook(dataset) | safe }}{% endfor %}
+
     {% if can_withdraw | default(false) %}
     {# ---------- Withdraw Modal (administrators) ---------- #}
     <div class="modal fade" id="withdrawDatasetModal" tabindex="-1" aria-labelledby="withdrawDatasetLabel" aria-hidden="true">
