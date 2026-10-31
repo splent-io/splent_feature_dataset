@@ -1,0 +1,141 @@
+{#- One dataset found by the search, as explore draws it: a Mustache
+    template ([[ ]]) over the result /api/v1/search gives (search_sources.py,
+    present). [[& icons.name]] draws an icon unescaped: explore's script
+    passes the icon's own SVG, never a stored value. The description slot is
+    filled by the script from the description the API cleaned. -#}
+<div class="row">
+  <div class="col-12 mb-4">
+    <div class="card">
+      <div class="card-body">
+
+        <!-- Title + badge -->
+        <div class="d-flex align-items-center justify-content-between">
+          <h3 class="h5 mb-0">
+            <a href="[[url]]">
+              [[title]]
+            </a>
+          </h3>
+          <span class="badge bg-secondary">[[publication_type_label]]</span>
+        </div>
+
+        <!-- Date + ratings -->
+        <p class="text-muted mt-2 mb-1">
+          [[created_at]]
+          [[#rated]]
+          <span class="ms-3" title="{{ _('Community rating') }}">
+            [[& icons.like]] [[likes]]
+            [[#disliked]]<span class="ms-2">[[& icons.dislike]]</span> [[dislikes]][[/disliked]]
+          </span>
+          [[/rated]]
+        </p>
+
+        <!-- Authors -->
+        [[#authors_is_anonymous]]
+        <div class="row mb-3">
+          <div class="col-12">
+            <p class="text-muted fst-italic">{{ _('Anonymous') }}</p>
+          </div>
+        </div>
+        [[/authors_is_anonymous]]
+        [[^authors_is_anonymous]]
+        <div class="row mb-3">
+          <div class="col-12">
+            <ul class="list-unstyled mb-0 explore-authors">
+              [[#authors]]
+              <li class="d-flex align-items-center mb-1">
+                [[& icons.author]] &nbsp;
+
+                <span class="me-2">[[name]]</span>
+                [[#affiliation]]
+                <span class="badge bg-light text-muted me-2">
+                  [[affiliation]]
+                </span>
+                [[/affiliation]]
+                [[#orcid]]
+                <a href="https://orcid.org/[[orcid]]"
+                   target="_blank"
+                   class="text-success d-flex align-items-center"
+                   data-bs-toggle="tooltip"
+                   data-bs-placement="top"
+                   title="ORCID: [[orcid]]">
+                  {{ icon('orcid', set='brands', size=14, class_='orcid-icon me-1', label='ORCID') }}
+                </a>
+                [[/orcid]]
+              </li>
+              [[/authors]]
+            </ul>
+          </div>
+        </div>
+        [[/authors_is_anonymous]]
+
+        <!-- Description: the one field that is markup. Every Mustache tag
+             here escapes what it draws, and scripts.js fills this slot from
+             the description the API cleaned. -->
+        <div class="row mb-2">
+          <div class="col-12">
+            <div class="card-text" data-result-description></div>
+          </div>
+        </div>
+
+        <!-- Tags -->
+        <div class="row mb-3">
+          <div class="col-12">
+            [[#tags]]
+            <span class="badge bg-secondary">[[.]]</span>
+            [[/tags]]
+          </div>
+        </div>
+
+        <!-- View and download -->
+        <div class="row mt-4">
+          <div class="col-12">
+            <a href="[[url]]"
+               class="btn btn-sm btn-outline-secondary explore-result-button me-2 d-inline-flex align-items-center gap-1">
+              [[& icons.view]]
+              {{ _('View') }}
+            </a>
+
+            <a href="/datasets/download/[[id]]"
+               class="btn btn-sm btn-outline-secondary explore-result-button d-inline-flex align-items-center gap-1">
+              [[& icons.download]]
+              {{ _('Download') }} ([[total_size_in_human_format]])
+            </a>
+          </div>
+        </div>
+
+        <!-- Its identifier, as the document names it: DOI, or ID for one
+             of the hub's own (dataset's identifier_label). -->
+        <div class="row mt-3">
+          <div class="col-12">
+            <div class="d-flex align-items-center flex-nowrap gap-2">
+              <div class="doi-pill explore-doi d-inline-flex align-items-stretch flex-grow-1">
+                <span class="doi-pill-label px-2 rounded-start">[[identifier_label]]</span>
+                <a href="[[url]]" target="_blank"
+                   class="doi-pill-value px-2 rounded-end text-truncate flex-grow-1"
+                   title="[[url]]">
+                  [[identifier_text]]
+                </a>
+              </div>
+              <button type="button"
+                      class="btn btn-sm btn-light flex-shrink-0"
+                      data-copy-target="dataset_doi_[[id]]"
+                      data-bs-toggle="tooltip" title="{{ _('Copy') }} [[identifier_label]]" aria-label="{{ _('Copy') }} [[identifier_label]]">
+                [[& icons.copy]]
+              </button>
+              <button type="button"
+                      class="btn btn-sm btn-light flex-shrink-0 dataset-qr-trigger"
+                      aria-label="{{ _('Show the QR code') }}"
+                      data-dataset-id="[[id]]"
+                      data-doi-url="[[url]]"
+                      data-bs-toggle="tooltip" title="{{ _('Show the QR code') }}">
+                {{ icon('qr-code') }}
+              </button>
+              <div id="dataset_doi_[[id]]" hidden>[[identifier_copy]]</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>

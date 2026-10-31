@@ -200,6 +200,13 @@ def init_feature(app):
     # features stacked on top.
     register_service(app, "DatasetAccessPolicy", DatasetAccessPolicy)
     register_file_access_resolver(FILE_ACCESS_OWNER, DatasetAccessPolicy().resolve)
+    # The published datasets, their facets and orders, for a search feature
+    # and explore to browse (search_sources.py).
+    from splent_io.splent_feature_dataset.search_sources import (
+        register as register_search_source,
+    )
+
+    register_search_source(app)
     # The versions of a lineage the visitor may read, for the dataset page,
     # which hubfile draws too.
     app.add_template_global(

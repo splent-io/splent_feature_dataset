@@ -9,7 +9,11 @@ or lets go of it, in the same transaction as the account (see
 forget_the_account below).
 """
 
+import logging
+
 from splent_framework.signals.signal_utils import connect_signal, define_signal
+
+logger = logging.getLogger(__name__)
 
 dataset_viewed = define_signal("dataset-viewed", "splent_feature_dataset")
 dataset_downloaded = define_signal("dataset-downloaded", "splent_feature_dataset")
@@ -48,6 +52,58 @@ def tell_the_credited(sender, dataset, **kwargs):
 
     if not dataset.is_anonymous():
         notify_credited(dataset)
+
+
+# ── The search ───────────────────────────────────────────────────────────────
+#
+# A version published, edited or withdrawn can change which version its
+# lineage shows, so the lineage goes to the search again (search_sources.py);
+# a vote changes the counts its document carries. Through the search
+# feature's service, asked for by name: a hub without it loses nothing.
+
+
+@connect_signal("dataset-published", "splent_feature_dataset")
+def search_follows_a_publication(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.search_sources import index_lineage
+
+    index_lineage(dataset)
+
+
+@connect_signal("dataset-updated", "splent_feature_dataset")
+def search_follows_an_edit(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.search_sources import index_lineage
+
+    index_lineage(dataset)
+
+
+@connect_signal("dataset-withdrawn", "splent_feature_dataset")
+def search_follows_a_withdrawal(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.search_sources import index_lineage
+
+    index_lineage(dataset)
+
+
+@connect_signal("dataset-rated", "splent_feature_dataset")
+def search_follows_a_vote(sender, dataset, **kwargs):
+    # rating announces a vote once per version of the lineage, which has
+    # one document: it goes once, for its first version.
+    if dataset.version_root().id != dataset.id:
+        return
+    from splent_io.splent_feature_dataset.search_sources import index_lineage
+
+    index_lineage(dataset)
+
+
+@connect_signal("dataset-deleted", "splent_feature_dataset")
+def search_forgets_a_deletion(sender, dataset_id, **kwargs):
+    from splent_io.splent_feature_dataset.search_sources import KEY, _search
+
+    search = _search()
+    if search is not None and hasattr(search, "remove_matching"):
+        try:
+            search.remove_matching(KEY, "dataset_id", dataset_id)
+        except Exception as error:  # noqa: BLE001 - the deletion stands
+            logger.warning("Search not updated for dataset %s: %s", dataset_id, error)
 
 
 # ── An account that goes ─────────────────────────────────────────────────────
