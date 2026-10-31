@@ -24,6 +24,7 @@ from splent_io.splent_feature_dataset import credits, dataset_bp, downloads
 from splent_io.splent_feature_dataset import publication
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.citation import citation
+from splent_io.splent_feature_dataset import fair_metadata
 from splent_io.splent_feature_dataset.models import (
     WITHDRAWAL_REASON_LABELS,
     DataSet,
@@ -181,6 +182,7 @@ def _render_dataset(dataset: DataSet, landing=None):
         withdrawal_reasons=[
             (reason.value, label) for reason, label in WITHDRAWAL_REASON_LABELS.items()
         ],
+        license=fair_metadata.dataset_license(),
     )
 
 
