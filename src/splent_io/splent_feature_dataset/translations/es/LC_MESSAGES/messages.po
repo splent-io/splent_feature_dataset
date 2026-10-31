@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version:  splent_feature_dataset\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-31 01:18+0000\n"
+"POT-Creation-Date: 2026-10-31 11:22+0000\n"
 "PO-Revision-Date: 2026-10-20 12:00+0000\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: es\n"
@@ -16,24 +16,30 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:236
+#: src/splent_io/splent_feature_dataset/__init__.py:243
+#: src/splent_io/splent_feature_dataset/search_sources.py:239
+#: src/splent_io/splent_feature_dataset/search_sources.py:256
+#: src/splent_io/splent_feature_dataset/search_sources.py:267
+#: src/splent_io/splent_feature_dataset/search_sources.py:277
+#: src/splent_io/splent_feature_dataset/search_sources.py:286
+#: src/splent_io/splent_feature_dataset/search_sources.py:298
 msgid "Datasets"
 msgstr "Datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:239
+#: src/splent_io/splent_feature_dataset/__init__.py:246
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:142
 msgid "Upload dataset"
 msgstr "Subir dataset"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:248
+#: src/splent_io/splent_feature_dataset/__init__.py:255
 msgid "My datasets"
 msgstr "Mis datasets"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:286
+#: src/splent_io/splent_feature_dataset/__init__.py:293
 msgid "Read datasets and their files"
 msgstr "Leer datasets y sus ficheros"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:288
+#: src/splent_io/splent_feature_dataset/__init__.py:295
 msgid "Upload, publish and version datasets"
 msgstr "Subir, publicar y versionar datasets"
 
@@ -50,6 +56,40 @@ msgstr "%(provider)s no está disponible en este momento."
 #: src/splent_io/splent_feature_dataset/routes.py:147
 msgid "Choose at least one format to download."
 msgstr "Elige al menos un formato para descargar."
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:252
+msgid "Publication type"
+msgstr "Tipo de publicación"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:263
+msgid "Tags"
+msgstr "Etiquetas"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:273
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:28
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:42
+msgid "Published"
+msgstr "Publicado"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:282
+msgid "With a DOI"
+msgstr "Con DOI"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:289
+msgid "Published on Zenodo, with a DOI, rather than with an identifier of this hub."
+msgstr "Publicado en Zenodo, con DOI, en lugar de con un identificador de este hub."
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:294
+msgid "Only datasets that name their authors"
+msgstr "Solo datasets que nombran a sus autores"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:302
+msgid "Newest first"
+msgstr "Más recientes primero"
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:305
+msgid "Oldest first"
+msgstr "Más antiguos primero"
 
 #: src/splent_io/splent_feature_dataset/stacked.py:62
 msgid "file"
@@ -97,6 +137,39 @@ msgstr "Formatos del ZIP"
 msgid "Download these formats"
 msgstr "Descargar estos formatos"
 
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:25
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:181
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
+msgid "Community rating"
+msgstr "Valoración de la comunidad"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:36
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:177
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:41
+msgid "Anonymous"
+msgstr "Anónimo"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:95
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:242
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:255
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:85
+msgid "View"
+msgstr "Ver"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:101
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:108
+msgid "Download"
+msgstr "Descargar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:122
+msgid "Copy"
+msgstr "Copiar"
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:127
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:130
+msgid "Show the QR code"
+msgstr "Mostrar el código QR"
+
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:61
 msgid "Before you start"
 msgstr "Antes de empezar"
@@ -130,7 +203,9 @@ msgstr "Cinco pasos cortos, el último para revisarlo todo"
 msgid ""
 "It is saved as a draft that only you see. Nothing is public until you "
 "publish it from My datasets."
-msgstr "Se guarda como un borrador que solo ves tú. Nada es público hasta que lo publicas desde Mis datasets."
+msgstr ""
+"Se guarda como un borrador que solo ves tú. Nada es público hasta que lo "
+"publicas desde Mis datasets."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:77
 msgid "A curator of this hub reviews it before it is published."
@@ -155,7 +230,9 @@ msgstr "Publicado de forma anónima en %(provider)s"
 msgid ""
 "Saving never publishes. You publish the draft from My datasets when it is"
 " ready, which mints its %(identifier)s for good."
-msgstr "Guardar nunca publica. El borrador se publica desde Mis datasets cuando está listo, y entonces recibe su %(identifier)s para siempre."
+msgstr ""
+"Guardar nunca publica. El borrador se publica desde Mis datasets cuando "
+"está listo, y entonces recibe su %(identifier)s para siempre."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:174
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:23
@@ -217,21 +294,30 @@ msgid ""
 "Write in Markdown, with **bold**, *italic*, [a "
 "link](https://example.org), lists that start with - or 1., and a blank "
 "line between paragraphs."
-msgstr "Escribe en Markdown, con **negrita**, *cursiva*, [un enlace](https://example.org), listas que empiezan por - o 1. y una línea en blanco entre párrafos."
+msgstr ""
+"Escribe en Markdown, con **negrita**, *cursiva*, [un "
+"enlace](https://example.org), listas que empiezan por - o 1. y una línea "
+"en blanco entre párrafos."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:258
 msgid ""
 "This description comes from the previous version of the site and is kept "
 "as its HTML. Write it in Markdown if you change it. The HTML you leave in"
 " it shows as it does now."
-msgstr "Esta descripción viene de la versión anterior del sitio y se conserva como HTML. Si la cambias, escríbela en Markdown. El HTML que dejes se verá como ahora."
+msgstr ""
+"Esta descripción viene de la versión anterior del sitio y se conserva "
+"como HTML. Si la cambias, escríbela en Markdown. El HTML que dejes se "
+"verá como ahora."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:275
 msgid ""
 "The DOI of the paper this dataset comes with, if there is one. Write it "
 "either way, as 10.1145/3646548.3672589 or as "
 "https://doi.org/10.1145/3646548.3672589."
-msgstr "El DOI del artículo que acompaña a este dataset, si lo hay. Vale de las dos formas, como 10.1145/3646548.3672589 o como https://doi.org/10.1145/3646548.3672589."
+msgstr ""
+"El DOI del artículo que acompaña a este dataset, si lo hay. Vale de las "
+"dos formas, como 10.1145/3646548.3672589 o como "
+"https://doi.org/10.1145/3646548.3672589."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:285
 msgid "Published under"
@@ -241,7 +327,9 @@ msgstr "Publicado con"
 msgid ""
 "The 16-digit iD, as 0000-0002-1825-0097 or as "
 "https://orcid.org/0000-0002-1825-0097."
-msgstr "El iD de 16 cifras, como 0000-0002-1825-0097 o como https://orcid.org/0000-0002-1825-0097."
+msgstr ""
+"El iD de 16 cifras, como 0000-0002-1825-0097 o como "
+"https://orcid.org/0000-0002-1825-0097."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:26
 msgid "Drafts"
@@ -252,11 +340,6 @@ msgstr "Borradores"
 #: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:119
 msgid "In review"
 msgstr "En revisión"
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:28
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:42
-msgid "Published"
-msgstr "Publicado"
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:29
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:41
@@ -310,7 +393,9 @@ msgstr "espera revisión. Un revisor lo mira antes de publicarlo."
 msgid ""
 "is being published. Reload this page in a minute to see its "
 "%(identifier)s."
-msgstr "se está publicando. Recarga esta página en un minuto para ver su %(identifier)s."
+msgstr ""
+"se está publicando. Recarga esta página en un minuto para ver su "
+"%(identifier)s."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:93
 msgid "was not published."
@@ -324,13 +409,17 @@ msgstr "Aún no tienes datasets"
 msgid ""
 "Upload your models, describe them and publish them with a DOI, so others "
 "can find, download and cite them."
-msgstr "Sube tus modelos, descríbelos y publícalos con un DOI para que otros puedan encontrarlos, descargarlos y citarlos."
+msgstr ""
+"Sube tus modelos, descríbelos y publícalos con un DOI para que otros "
+"puedan encontrarlos, descargarlos y citarlos."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:110
 msgid ""
 "Upload your files, describe them and publish them, so others can find, "
 "download and cite them."
-msgstr "Sube tus ficheros, descríbelos y publícalos para que otros puedan encontrarlos, descargarlos y citarlos."
+msgstr ""
+"Sube tus ficheros, descríbelos y publícalos para que otros puedan "
+"encontrarlos, descargarlos y citarlos."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:115
 msgid "Upload your first dataset"
@@ -388,16 +477,6 @@ msgid_plural "%(num)s files"
 msgstr[0] "%(num)s fichero"
 msgstr[1] "%(num)s ficheros"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:177
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:41
-msgid "Anonymous"
-msgstr "Anónimo"
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:181
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
-msgid "Community rating"
-msgstr "Valoración de la comunidad"
-
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:182
 msgid "Likes"
 msgstr "Me gusta"
@@ -453,12 +532,6 @@ msgstr "Publicar"
 msgid "Send changes to %(provider)s"
 msgstr "Enviar cambios a %(provider)s"
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:242
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:255
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:85
-msgid "View"
-msgstr "Ver"
-
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:249
 #, python-format
 msgid "More actions for %(title)s"
@@ -469,6 +542,7 @@ msgid "More actions"
 msgstr "Más acciones"
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:260
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:272
 msgid "Edit metadata"
 msgstr "Editar metadatos"
 
@@ -511,7 +585,9 @@ msgstr "Ver todos tus datasets"
 msgid ""
 "A published dataset cannot be deleted, as its %(identifier)s has to keep "
 "leading to it. An administrator can withdraw it."
-msgstr "Un dataset publicado no se puede borrar, porque su %(identifier)s tiene que seguir llevando a él. Un administrador puede retirarlo."
+msgstr ""
+"Un dataset publicado no se puede borrar, porque su %(identifier)s tiene "
+"que seguir llevando a él. Un administrador puede retirarlo."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:329
 msgid "Title"
@@ -579,7 +655,9 @@ msgstr "Enviar tus cambios a %(provider)s"
 msgid ""
 "The dataset is published. The changes you made to its metadata since then"
 " are saved here, and this sends them to %(provider)s."
-msgstr "El dataset está publicado. Los cambios que has hecho en sus metadatos desde entonces están guardados aquí, y esto los envía a %(provider)s."
+msgstr ""
+"El dataset está publicado. Los cambios que has hecho en sus metadatos "
+"desde entonces están guardados aquí, y esto los envía a %(provider)s."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:385
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:436
@@ -607,7 +685,10 @@ msgid ""
 "%(provider)s mints a DOI for it, and the dataset becomes public for good."
 " It cannot be deleted afterwards, only withdrawn by an administrator, and"
 " its DOI keeps leading to it."
-msgstr "%(provider)s le asigna un DOI y el dataset pasa a ser público para siempre. Después no se puede borrar, solo un administrador puede retirarlo, y su DOI sigue llevando a él."
+msgstr ""
+"%(provider)s le asigna un DOI y el dataset pasa a ser público para "
+"siempre. Después no se puede borrar, solo un administrador puede "
+"retirarlo, y su DOI sigue llevando a él."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:425
 #, python-format
@@ -615,11 +696,16 @@ msgid ""
 "The dataset becomes public for good on %(provider)s, under an identifier "
 "of its own. It cannot be deleted afterwards, only withdrawn by an "
 "administrator."
-msgstr "El dataset pasa a ser público para siempre en %(provider)s, con un identificador propio. Después no se puede borrar, solo un administrador puede retirarlo."
+msgstr ""
+"El dataset pasa a ser público para siempre en %(provider)s, con un "
+"identificador propio. Después no se puede borrar, solo un administrador "
+"puede retirarlo."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:427
 msgid "An anonymous draft is published anonymously, and the record names nobody."
-msgstr "Un borrador anónimo se publica de forma anónima, y el registro no nombra a nadie."
+msgstr ""
+"Un borrador anónimo se publica de forma anónima, y el registro no nombra "
+"a nadie."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:459
 msgid "Publishing..."
@@ -725,7 +811,9 @@ msgstr "Los últimos cambios aún no están en %(provider)s."
 msgid ""
 "They are saved here, and the record on %(provider)s shows the previous "
 "ones until they are sent."
-msgstr "Están guardados aquí, y el registro de %(provider)s muestra los anteriores hasta que se envíen."
+msgstr ""
+"Están guardados aquí, y el registro de %(provider)s muestra los "
+"anteriores hasta que se envíen."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:65
 msgid "Send them from My datasets."
@@ -787,7 +875,9 @@ msgstr "Todavía no hay %(nouns)s en este dataset"
 msgid ""
 "Its %(identifier)s stays and answers with a tombstone that says how to "
 "cite it and why it went."
-msgstr "Su %(identifier)s se mantiene y responde con una lápida que dice cómo citarlo y por qué se retiró."
+msgstr ""
+"Su %(identifier)s se mantiene y responde con una lápida que dice cómo "
+"citarlo y por qué se retiró."
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:401
 msgid "The BibTeX could not be loaded."
@@ -843,10 +933,6 @@ msgstr "Descargar (%(size)s)"
 #: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:98
 msgid "Formats"
 msgstr "Formatos"
-
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:108
-msgid "Download"
-msgstr "Descargar"
 
 #: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html:13
 #: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html:15

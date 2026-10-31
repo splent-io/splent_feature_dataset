@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-10-31 01:18+0000\n"
+"POT-Creation-Date: 2026-10-31 11:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,24 +17,30 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Generated-By: Babel 2.18.0\n"
 
-#: src/splent_io/splent_feature_dataset/__init__.py:236
+#: src/splent_io/splent_feature_dataset/__init__.py:243
+#: src/splent_io/splent_feature_dataset/search_sources.py:239
+#: src/splent_io/splent_feature_dataset/search_sources.py:256
+#: src/splent_io/splent_feature_dataset/search_sources.py:267
+#: src/splent_io/splent_feature_dataset/search_sources.py:277
+#: src/splent_io/splent_feature_dataset/search_sources.py:286
+#: src/splent_io/splent_feature_dataset/search_sources.py:298
 msgid "Datasets"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/__init__.py:239
+#: src/splent_io/splent_feature_dataset/__init__.py:246
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:142
 msgid "Upload dataset"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/__init__.py:248
+#: src/splent_io/splent_feature_dataset/__init__.py:255
 msgid "My datasets"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/__init__.py:286
+#: src/splent_io/splent_feature_dataset/__init__.py:293
 msgid "Read datasets and their files"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/__init__.py:288
+#: src/splent_io/splent_feature_dataset/__init__.py:295
 msgid "Upload, publish and version datasets"
 msgstr ""
 
@@ -50,6 +56,42 @@ msgstr ""
 
 #: src/splent_io/splent_feature_dataset/routes.py:147
 msgid "Choose at least one format to download."
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:252
+msgid "Publication type"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:263
+msgid "Tags"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:273
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:28
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:42
+msgid "Published"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:282
+msgid "With a DOI"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:289
+msgid ""
+"Published on Zenodo, with a DOI, rather than with an identifier of this "
+"hub."
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:294
+msgid "Only datasets that name their authors"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:302
+msgid "Newest first"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/search_sources.py:305
+msgid "Oldest first"
 msgstr ""
 
 #: src/splent_io/splent_feature_dataset/stacked.py:62
@@ -96,6 +138,39 @@ msgstr ""
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/_format_menu.html:43
 msgid "Download these formats"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:25
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:181
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
+msgid "Community rating"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:36
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:177
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:41
+msgid "Anonymous"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:95
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:242
+#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:255
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:85
+msgid "View"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:101
+#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:108
+msgid "Download"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:122
+msgid "Copy"
+msgstr ""
+
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:127
+#: src/splent_io/splent_feature_dataset/templates/dataset/_search_card.html:130
+msgid "Show the QR code"
 msgstr ""
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/create_and_edit_dataset.html:61
@@ -254,11 +329,6 @@ msgstr ""
 msgid "In review"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:28
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:42
-msgid "Published"
-msgstr ""
-
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:29
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:41
 #: src/splent_io/splent_feature_dataset/templates/dataset/tombstone.html:28
@@ -389,16 +459,6 @@ msgid_plural "%(num)s files"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:177
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:41
-msgid "Anonymous"
-msgstr ""
-
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:181
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:32
-msgid "Community rating"
-msgstr ""
-
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:182
 msgid "Likes"
 msgstr ""
@@ -454,12 +514,6 @@ msgstr ""
 msgid "Send changes to %(provider)s"
 msgstr ""
 
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:242
-#: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:255
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:85
-msgid "View"
-msgstr ""
-
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:249
 #, python-format
 msgid "More actions for %(title)s"
@@ -470,6 +524,7 @@ msgid "More actions"
 msgstr ""
 
 #: src/splent_io/splent_feature_dataset/templates/dataset/list_datasets.html:260
+#: src/splent_io/splent_feature_dataset/templates/dataset/view_dataset.html:272
 msgid "Edit metadata"
 msgstr ""
 
@@ -843,10 +898,6 @@ msgstr ""
 
 #: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:98
 msgid "Formats"
-msgstr ""
-
-#: src/splent_io/splent_feature_dataset/templates/hooks/home_datasets.html:108
-msgid "Download"
 msgstr ""
 
 #: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html:13
