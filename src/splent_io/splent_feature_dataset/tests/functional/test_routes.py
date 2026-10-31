@@ -55,6 +55,47 @@ def test_doi_page_shows_the_dataset(test_client, make_user, make_dataset):
     assert "view_cookie=" in response.headers["Set-Cookie"]
 
 
+def test_doi_page_is_laid_out_as_a_repository(test_client, make_user, make_dataset):
+    """The header names it and says what it is in one line, with Download
+    and Cite at its right; About holds its authors, tags, license and
+    identifier; the description is the main column's README, after the
+    files (UXA-27)."""
+    _setup(test_client, make_user, make_dataset)
+
+    body = test_client.get("/doi/10.1234/test1/").data.decode()
+    # The shell's own header and sidebar close before the page's.
+    start = body.index('<header class="dataset-header">')
+    header = body[start : body.index("</header>", start)]
+    start = body.index('<aside class="dataset-about"')
+    about = body[start : body.index("</aside>", start)]
+    main = body[body.index('<div class="dataset-main">') :]
+
+    # The page's one heading is the dataset's title, so the shell draws none.
+    assert re.search(r'<h1 class="dataset-title">\s*Test dataset\s*</h1>', header)
+    assert body.count("<h1") == 1
+    assert "Version 1" in header and "Journal Article" in header
+    assert "Published" in header and "<time datetime=" in header
+    assert "10.1234/test1" in header
+    assert "dataset-download" in header
+    for words in ("Ada Lovelace", "uvl", "License", "Identifier"):
+        assert words in about, words
+    assert 'href="https://orcid.org/0000-0002-1825-0097"' in about
+    # The pill of the header copies nothing, so the page has one copy source.
+    assert body.count('id="dataset_doi_url_') == 1
+    # About folds under the header on a narrow screen, with a real button.
+    assert re.search(
+        r'<button type="button" class="btn dataset-about-toggle"[^>]*'
+        r'aria-expanded="false" aria-controls="dataset-about-body"',
+        about,
+    )
+    assert re.search(
+        r'<section class="card dataset-readme"[^>]*>.*?<h2[^>]*>Description</h2>.*?'
+        r"A <b>test</b> dataset",
+        main,
+        re.S,
+    )
+
+
 def test_doi_page_without_file_features_shows_the_empty_workbench(
     test_client, make_user, make_dataset
 ):

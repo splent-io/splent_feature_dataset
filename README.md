@@ -848,10 +848,12 @@ when the feature is missing.
 | `dataset.home.actions` | Under the top datasets of the home section | explore, with its "Explore more datasets" link |
 | `dataset.form.upload` | The upload step of the upload form | hubfile, with its dropzone and the import from GitHub |
 | `dataset.form.scripts` | On the upload and edit form, ahead of this feature's bundle | hubfile, with the bundle of its dropzone |
-| `dataset.view.meta` | The metadata column of the dataset page | hubfile (file tree), rating |
-| `dataset.view.workbench` | The body of the dataset page | hubfile |
+| `dataset.view.meta` | About, the column at the right of the dataset page, after its versions | rating |
+| `dataset.view.workbench` | The top of the main column of the dataset page, over the description | hubfile |
+| `dataset.view.sections` | The main column of the dataset page, under the description | factlabel, with the fact label of the whole dataset |
+| `dataset.view.primary_actions` | The header of the dataset page, beside Download | citation's Cite |
 | `dataset.view.scripts` | The end of the dataset page | hubfile, citation (its Cite dialog) |
-| `dataset.view.actions` | The actions of a published dataset's page | citation's Cite, curation's request to withdraw |
+| `dataset.view.actions` | Manage, in About, for the dataset's owner | curation's request to withdraw, dataset_transfer's offer to another account |
 | `dataset.view.head` | The page's head | citation, with the FAIR metadata (see "FAIR metadata and citations") |
 | `dataset.files.nouns` | What the pages call a dataset's files, `{"noun", "nouns"}` (`dataset_files_nouns()`) | uvl, with model and models on a hub of UVL models |
 

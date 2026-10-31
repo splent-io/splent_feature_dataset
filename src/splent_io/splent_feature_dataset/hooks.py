@@ -53,7 +53,7 @@ def dataset_layout_scripts():
 
 def dataset_stylesheet():
     href = url_for("dataset.assets", subfolder="css", filename="dataset.css")
-    return Markup(f'<link rel="stylesheet" href="{href}">')
+    return Markup('<link rel="stylesheet" href="{}">').format(href)
 
 
 register_template_hook("explore.aside", explore_download_all)

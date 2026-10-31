@@ -1288,9 +1288,11 @@ def test_unsynchronized_view_exposes_the_folder_of_each_file(test_client):
 
     assert response.status_code == 200
     body = response.data.decode()
-    # the file-tree container and its data are on the page
+    # the tree draws each folder of the dataset, and the workbench's data
+    # has the folder of each file
     assert 'id="file-tree"' in body
-    assert "renderFileTree" in body
+    assert 'data-tree-folder="subsystems"' in body
+    assert 'data-tree-folder="subsystems/auth"' in body
     assert '"subsystems/auth"' in body  # directoryPath on the model object
     assert "subsystems/auth/login.uvl" in body  # relativePath
     test_client.get("/logout", follow_redirects=True)

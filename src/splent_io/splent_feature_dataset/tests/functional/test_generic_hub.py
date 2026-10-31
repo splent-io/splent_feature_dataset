@@ -106,7 +106,7 @@ def test_a_draft_says_it_is_a_draft(
     login()
 
     page = test_client.get(f"/datasets/{draft_id}/draft/")
-    text = _content(page.data.decode(), "alert-info", "workbench-meta-col")
+    text = _content(page.data.decode(), "alert-info", 'class="dataset-header"')
 
     assert page.status_code == 200
     assert (
@@ -131,7 +131,8 @@ def test_the_dataset_page_counts_its_files(
 
     body = test_client.get(f"/records/{public_id}/").data.decode()
 
-    assert "<span>2 files</span>" in body
+    # In the header's line of what the dataset is.
+    assert "<li>2 files</li>" in body
 
 
 def test_a_feature_that_knows_the_files_names_them(

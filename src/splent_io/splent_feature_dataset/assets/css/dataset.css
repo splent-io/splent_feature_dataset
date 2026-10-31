@@ -977,32 +977,458 @@
 }
 
 /* ── Dataset page (dataset/view_dataset.html) ─────────────────────────────
-   The headings of the metadata column, the description that folds after
-   three lines, and the BibTeX dialogs. ─────────────────────────────────── */
+   Laid out as a repository's: the header (the title and its state, one
+   line of what it is, Download and Cite at the right), the main column
+   (the files, the description as the README, the sections other features
+   add) and About at the right, which folds under the header on a screen
+   narrower than xl. The headings of About, the README and the BibTeX
+   dialogs. ─────────────────────────────────────────────────────────── */
 
-.dataset-meta-label {
-    margin-bottom: 0.5rem;
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: var(--dataset-muted);
+.dataset-view {
+    --dataset-gap: var(--hub-card-gap, 1.25rem);
+    --dataset-card-bg: var(--hub-surface, var(--bs-body-bg, #ffffff));
+    --dataset-tint: color-mix(in srgb, currentColor 8%, transparent);
 }
 
-.dataset-meta-author {
+.dataset-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1.5rem;
+    margin-bottom: var(--dataset-gap);
+}
+
+.dataset-header-main {
+    flex: 1 1 26rem;
     min-width: 0;
 }
 
-.dataset-description[data-description-collapsed="true"] .dataset-description-body {
-    position: relative;
-    max-height: 4.2em;
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
-    mask-image: linear-gradient(to bottom, #000 60%, transparent 100%);
+.dataset-title-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.75rem;
+    margin-bottom: 0.45rem;
 }
 
-.dataset-description[data-description-collapsed="false"] .dataset-description-body {
-    max-height: none;
+.dataset-title {
+    margin: 0;
+    color: var(--dataset-text);
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.dataset-header-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    color: var(--dataset-muted);
+    list-style: none;
+}
+
+.dataset-header-meta > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3em;
+}
+
+/* A dot between the facts, which a screen reader does not read. */
+.dataset-header-meta > li + li::before {
+    content: "·";
+    content: "·" / "";
+    margin: 0 0.2rem 0 0.55rem;
+}
+
+.dataset-header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+/* A secondary action of the header (citation's Cite) stands out of the
+   page's background as a button. */
+.dataset-header-actions .btn-light {
+    border-color: var(--dataset-border);
+    background: var(--dataset-card-bg);
+}
+
+.dataset-header-actions .btn-light:hover,
+.dataset-header-actions .btn-light:focus-visible {
+    border-color: var(--dataset-primary);
+    color: var(--dataset-primary);
+}
+
+/* The small pill of the header's line. */
+.dataset-doi--compact .doi-pill {
+    height: 24px;
+    font-size: 0.75rem;
+}
+
+.dataset-doi--compact .doi-pill-value {
+    line-height: 24px;
+}
+
+.dataset-layout {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dataset-gap);
+}
+
+.dataset-main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--dataset-gap);
+    min-width: 0;
+}
+
+.dataset-main > .card {
+    margin: 0;
+}
+
+/* About: a button that unfolds it under the header, below xl. */
+.dataset-about-toggle {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.7rem 1rem;
+    border: 1px solid var(--dataset-border);
+    border-radius: var(--hub-radius-lg, 0.5rem);
+    background: var(--dataset-card-bg);
+    color: var(--dataset-text);
+    font-weight: 600;
+    text-align: left;
+}
+
+.dataset-about-toggle:hover,
+.dataset-about-toggle:focus-visible {
+    border-color: var(--dataset-primary);
+    color: var(--dataset-text);
+}
+
+.dataset-about-caret {
+    margin-left: auto;
+    transition: transform 0.15s ease;
+}
+
+.dataset-about-toggle[aria-expanded="true"] .dataset-about-caret {
+    transform: rotate(180deg);
+}
+
+.dataset-about-card {
+    margin-top: 0.5rem;
+}
+
+.dataset-about-card > .card-body {
+    padding: 1.25rem;
+}
+
+.dataset-about-title {
+    margin: 0 0 0.25rem;
+    color: var(--dataset-text);
+    font-size: 1.08rem;
+    font-weight: 700;
+}
+
+.dataset-about-section {
+    padding: 1rem 0;
+    border-top: 1px solid var(--dataset-border);
+}
+
+.dataset-about-title + .dataset-about-section {
+    padding-top: 0.6rem;
+    border-top: 0;
+}
+
+.dataset-about-section:last-child {
+    padding-bottom: 0;
+}
+
+/* The tombstone's headings (dataset/tombstone.html) read as About's. */
+.dataset-about-label,
+.dataset-meta-label {
+    margin: 0 0 0.55rem;
+    color: var(--dataset-muted);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.dataset-about-muted {
+    color: var(--dataset-muted);
+    font-weight: 400;
+}
+
+.dataset-about-aside {
+    display: inline-flex;
+    align-items: center;
+    margin-top: 0.65rem;
+    color: var(--dataset-muted);
+    font-size: 0.92em;
+}
+
+a.dataset-about-aside {
+    text-decoration: none;
+}
+
+a.dataset-about-aside:hover {
+    color: var(--dataset-text);
+    text-decoration: underline;
+}
+
+.dataset-authors,
+.dataset-tags,
+.dataset-versions,
+.dataset-links {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.dataset-authors {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.dataset-author {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.35rem;
+    min-width: 0;
+    line-height: 1.35;
+}
+
+.dataset-author-name {
+    font-weight: 600;
+}
+
+.dataset-author-orcid {
+    display: inline-flex;
+    border-radius: 50%;
+}
+
+.dataset-author-affiliation {
+    flex-basis: 100%;
+    color: var(--dataset-muted);
+    font-size: 0.92em;
+}
+
+.dataset-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.dataset-tag {
+    padding: 0.15rem 0.65rem;
+    border-radius: 2rem;
+    background: var(--dataset-tint);
+    color: var(--dataset-text);
+    font-size: 0.9em;
+    font-weight: 500;
+}
+
+.dataset-about-facts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin: 0;
+}
+
+.dataset-about-facts > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+.dataset-about-facts dt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    color: var(--dataset-muted);
+    font-weight: 400;
+}
+
+.dataset-about-facts dd {
+    margin: 0;
+    font-weight: 600;
+    text-align: right;
+}
+
+.dataset-versions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.dataset-version {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.92em;
+}
+
+.dataset-links {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.dataset-links a,
+.dataset-links .btn-link {
+    display: inline-flex;
+    align-items: center;
+    font-size: inherit;
+    text-decoration: none;
+}
+
+.dataset-links a:hover,
+.dataset-links .btn-link:hover {
+    text-decoration: underline;
+}
+
+/* What the features add to About (rating's community rating) takes the
+   section's spacing, and its heading reads as About's. */
+.dataset-about-extra {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+
+.dataset-about-extra > * {
+    margin-bottom: 0 !important;
+}
+
+.dataset-about-extra label.form-label {
+    margin-bottom: 0.55rem !important;
+    font-size: 0.78rem !important;
+    letter-spacing: 0.04em;
+}
+
+.dataset-owner-buttons {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.5rem;
+}
+
+.dataset-owner-buttons > .btn,
+.dataset-owner-buttons > form > .btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    width: 100%;
+    text-align: left;
+}
+
+.dataset-owner-buttons > .badge {
+    align-self: flex-start;
+}
+
+/* The README: the description the width of the main column. */
+.dataset-readme-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.75rem 1.25rem;
+    border-bottom: 1px solid var(--dataset-border);
+    color: var(--dataset-muted);
+}
+
+.dataset-readme-title {
+    margin: 0;
+    color: var(--dataset-text);
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.dataset-readme-body {
+    padding: 1.25rem 1.5rem;
+    font-size: 1.05rem;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.dataset-readme-body > :last-child {
+    margin-bottom: 0;
+}
+
+/* Code in its text in the text's colour on a tint, as a repository's README
+   shows it, so it reads on either mode. */
+.dataset-readme-body :not(pre) > code {
+    padding: 0.1em 0.35em;
+    border-radius: 0.3rem;
+    background: var(--dataset-tint);
+    color: inherit;
+    font-size: 0.88em;
+}
+
+.dataset-readme-body pre {
+    background: var(--dataset-tint);
+}
+
+/* Below xl, About folds under the header and names itself on its button. */
+@media (max-width: 1199.98px) {
+    .dataset-about-title {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+
+    .dataset-about-title + .dataset-about-section {
+        padding-top: 0;
+    }
+}
+
+/* From xl on, About is the column at the right, always open. */
+@media (min-width: 1200px) {
+    .dataset-layout {
+        display: grid;
+        grid-template-areas: "main about";
+        grid-template-columns: minmax(0, 1fr) 280px;
+        align-items: start;
+    }
+
+    .dataset-main {
+        grid-area: main;
+    }
+
+    .dataset-about {
+        grid-area: about;
+    }
+
+    .dataset-about-toggle {
+        display: none;
+    }
+
+    .dataset-about-collapse {
+        display: block !important;
+        height: auto !important;
+    }
+
+    .dataset-about-card {
+        margin-top: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dataset-about-caret {
+        transition: none;
+    }
 }
 
 /* What a description's Markdown writes (descriptions.py): headings from h4

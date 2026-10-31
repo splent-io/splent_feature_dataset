@@ -5,7 +5,8 @@
     - qr (optional, default True): show the QR shortcut (opens the QR dialog).
     - copy (optional, default True): show the copy-to-clipboard button.
     - full_width (optional, default False): stretch the pill to fill its container.
-    - wrapper_class (optional): extra classes on the outer flex container.
+    - wrapper_class (optional): extra classes on the outer flex container
+      (dataset-doi--compact: the small pill of the dataset page's header).
 
   The pill draws itself (icons by icon(), looks in assets/css/dataset.css),
   so it shows the same in any shell. Its buttons work with what this
@@ -55,5 +56,7 @@
         {{ icon('qr-code') }}
     </a>
     {% endif %}
-    <div id="dataset_doi_url_{{ dataset.id }}" hidden>{{ 'https://doi.org/' ~ _doi if _doi else dataset.landing_url() }}</div>
+    {#- What the copy button copies; a pill without it has none, so the page
+        may draw the pill twice with one copy button. -#}
+    {% if _copy %}<div id="dataset_doi_url_{{ dataset.id }}" hidden>{{ 'https://doi.org/' ~ _doi if _doi else dataset.landing_url() }}</div>{% endif %}
 </div>

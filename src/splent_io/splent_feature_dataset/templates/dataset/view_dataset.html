@@ -1,6 +1,11 @@
 {% extends shell('app') %}
 
 {% set title = dataset.ds_meta_data.title %}
+{#- What the shell puts in the page's description, its canonical link and
+    the card a shared link shows: the dataset's own words, and its DOI
+    landing. -#}
+{% set meta_description = dataset.ds_meta_data.description | summary %}
+{% set canonical_url = landing.canonical if landing else none %}
 {#- What the page says of publishing and of the files, from what the product
     installs: the provider a draft is published through, whether it is
     synchronized with it (zenodo) or just published, and what the dataset's
@@ -8,16 +13,18 @@
 {% set _provider = publication_provider() %}
 {% set _syncs = _provider is not none and _provider.syncs_metadata %}
 {% set _nouns = dataset_files_nouns() %}
+{% set _license = license if license is defined and license else dataset_license() %}
+{% set _owner = current_user.is_authenticated and dataset.user_id == current_user.id %}
 
 {#- head, the block every shell draws (the theme's public shell, the
     scaffold's, a product's): head_extra was drawn by some of them only. -#}
 {% block head %}
     {#- On its landing: its one canonical address, /doi/<doi>/, and what it is
-        cited as, which the landing asks of citation; then the FAIR metadata
+        cited as (the shell links the address, canonical_url above), which
+        the landing asks of citation; then the FAIR metadata
         the features fill dataset.view.head with (citation's JSON-LD, its
         descriptions and the meta tags reference managers read). -#}
     {% if landing %}
-    <link rel="canonical" href="{{ landing.canonical }}">
     {% if landing.cite_as %}<link rel="cite-as" href="{{ landing.cite_as }}">{% endif %}
     {% for hook in get_template_hooks("dataset.view.head") %}{{ hook(dataset) | safe }}{% endfor %}
     {% endif %}
@@ -26,20 +33,44 @@
 
 {% block breadcrumb %}
 <ol class="breadcrumb">
-    <li class="breadcrumb-item"><a href="/">Home</a></li>
-    {# The file open in the workbench, when a route chose one (hubfile). #}
+    <li class="breadcrumb-item"><a href="/">{{ _('Home') }}</a></li>
+    {#- The file open in the workbench, when a route chose one (hubfile),
+        which the workbench renames as another file opens. -#}
     {% if selected_file is defined and selected_file %}
     <li class="breadcrumb-item">{{ dataset.ds_meta_data.title }}</li>
-    <li class="breadcrumb-item active" aria-current="page">{{ selected_file.name }}</li>
+    <li class="breadcrumb-item active" aria-current="page" data-workbench-current-name>{{ selected_file.name }}</li>
     {% else %}
     <li class="breadcrumb-item active" aria-current="page">{{ dataset.ds_meta_data.title }}</li>
     {% endif %}
 </ol>
 {% endblock %}
 
+{#
+  The page of a dataset, laid out as a repository's (UXA-27):
+
+    the header      its title and state, one line of what it is (version,
+                    type, date, files, size, identifier), and what a reader
+                    does with it at the right (Download, Cite)
+    the main column the files, as the features that hold them draw them
+                    (hubfile's workbench, dataset.view.workbench), then the
+                    description as the dataset's README, then the sections
+                    other features add (dataset.view.sections)
+    About           at the right: its authors, tags, license and versions,
+                    its identifier to copy or scan, what other features add
+                    (dataset.view.meta: rating's), its links and what its
+                    owner may do; under the header, folded, on a narrower
+                    screen
+#}
 {% block content %}
 
-    {# ---------- Notices (a draft / out of sync) ---------- #}
+{#- The versions the visitor may read: a version draft is its owner's. -#}
+{% set versions = readable_versions(dataset) %}
+{% set _concept_doi = dataset.get_concept_doi() %}
+{% set _latest = versions | selectattr('is_synchronized') | list | last if versions else none %}
+
+<div class="dataset-view">
+
+    {# ---------- Notices (a draft, out of sync, an older version) ---------- #}
     {% if not dataset.is_synchronized() %}
     <div class="alert alert-info d-flex align-items-center gap-3 mb-4">
         {{ icon('info', size=20) }}
@@ -50,7 +81,7 @@
             {% else %}
             {{ _('It is not published yet, so it is not publicly visible.') }}
             {% endif %}
-            {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
+            {% if _owner %}
                 <a href="{{ url_for('dataset.list_dataset') }}" class="alert-link ms-1">{{ _('Publish it from My datasets.') }}</a>
             {% endif %}
         </div>
@@ -61,263 +92,286 @@
         <div>
             <strong>{{ _('The latest changes are not on %(provider)s yet.', provider=dataset.provider_label()) }}</strong>
             {{ _('They are saved here, and the record on %(provider)s shows the previous ones until they are sent.', provider=dataset.provider_label()) }}
-            {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
+            {% if _owner %}
                 <a href="{{ url_for('dataset.list_dataset', status='published') }}" class="alert-link ms-1">{{ _('Send them from My datasets.') }}</a>
             {% endif %}
         </div>
     </div>
     {% endif %}
-
-<div class="row g-4 workbench-root dataset-view">
-
-    {# ========== LEFT COLUMN: dataset metadata ========== #}
-    <div class="col-lg-3 col-md-12 workbench-meta-col">
-        <div class="card workbench-meta-card">
-            <div class="card-body">
-
-                {#- The header: what the dataset is and who made it, then what a
-                    reader does with it (UXA-27): the title, its authors with
-                    their ORCID iD, its year, version, type and license, and
-                    Download and Cite. -#}
-                <h2 class="h4 fw-bold mb-2 lh-sm">{{ dataset.ds_meta_data.title }}</h2>
-
-                {% set authors = dataset.public_authors() %}
-                {% if authors %}
-                <p class="dataset-byline mb-2">
-                    {%- for author in authors -%}
-                    <span class="dataset-byline-author">{{ author.name }}
-                        {%- if author.orcid %} <a href="https://orcid.org/{{ author.orcid }}" target="_blank" rel="noopener" aria-label="{{ _('ORCID iD of %(name)s', name=author.name) }}" title="ORCID {{ author.orcid }}">{{ icon('orcid', set='brands', size=14, class_='orcid-icon') }}</a>{% endif -%}
-                    </span>{% if not loop.last %}<span aria-hidden="true">; </span>{% endif %}
-                    {%- endfor -%}
-                </p>
-                {% endif %}
-
-                <div class="dataset-facts text-muted small d-flex flex-wrap align-items-center gap-1 mb-2">
-                    <span>{{ dataset.created_at.strftime('%Y') }}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{{ _('Version %(n)s', n=dataset.dataset_version or 1) }}</span>
-                    {% if dataset.get_cleaned_publication_type() %}
-                    <span aria-hidden="true">·</span>
-                    <span>{{ dataset.get_cleaned_publication_type() }}</span>
-                    {% endif %}
-                    {% if license is defined and license %}
-                    <span aria-hidden="true">·</span>
-                    <a href="{{ license.url }}" target="_blank" rel="noopener license" title="{{ license.name }}">{{ license.spdx }}</a>
-                    {% endif %}
-                    <span aria-hidden="true">·</span>
-                    <span>{{ hubfiles|length }} {{ _nouns.noun if hubfiles|length == 1 else _nouns.nouns }}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{{ dataset.get_file_total_size_for_human() }}</span>
-                </div>
-
-                {#- The state, only when it is not the plain published one. -#}
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
-                    {% if dataset.ds_meta_data.dataset_anonymous %}
-                        <span class="badge text-bg-secondary">Anonymous</span>
-                    {% endif %}
-                    {% if dataset.status == 'submitted' %}
-                        <span class="badge text-bg-warning">{{ _('In review') }}</span>
-                    {% elif dataset.status == 'approved' %}
-                        <span class="badge text-bg-success">{{ _('Approved') }}</span>
-                    {% elif not dataset.is_synchronized() %}
-                        <span class="badge text-bg-info">{{ _('Draft') }}</span>
-                    {% elif not dataset.is_metadata_synchronized() %}
-                        <span class="badge text-bg-warning">{{ _('Changes not on %(provider)s yet', provider=dataset.provider_label()) }}</span>
-                    {% endif %}
-                </div>
-
-                {#- What a reader does with it: download it and cite it. -#}
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-4 dataset-primary-actions">
-                    {#- The size is in the facts above; the button says what it does. -#}
-                    {% with size=False, button_class='btn-primary btn-sm' %}
-                        {% include 'dataset/_download_dataset_menu.html' %}
-                    {% endwith %}
-                    {% for hook in get_template_hooks("dataset.view.primary_actions") %}{{ hook(dataset) | safe }}{% endfor %}
-                </div>
-
-                {% if dataset.is_synchronized() %}
-                <div class="mb-4">
-                    <h3 class="dataset-meta-label">Identifier</h3>
-                    {% with full_width=True %}
-                        {% include 'dataset/_doi_pill.html' %}
-                    {% endwith %}
-                </div>
-                {% endif %}
-
-                {% if authors %}
-                <div class="mb-4">
-                    <h3 class="dataset-meta-label">Authors</h3>
-                    <div class="d-flex flex-column gap-2">
-                        {% for author in authors %}
-                        <div class="small dataset-meta-author">
-                            <span class="fw-semibold">{{ author.name }}</span>
-                            {% if author.affiliation %}
-                                <div class="text-muted">{{ author.affiliation }}</div>
-                            {% endif %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {#- Anyone it credits, with an account or not, asks to be taken
-                        off or corrected (D18). -#}
-                    {% if dataset.is_published() and endpoint_exists('dataset.authorship_claim') %}
-                    <a href="{{ url_for('dataset.authorship_claim', dataset_id=dataset.id) }}" class="d-inline-block small text-muted mt-2">
-                        {{ icon('flag', size=12, class_='me-1') }}Report an authorship or privacy issue
-                    </a>
-                    {% endif %}
-                </div>
-                {% endif %}
-
-                {% if dataset.ds_meta_data.description %}
-                <div class="mb-4 dataset-description" data-description-collapsed="true">
-                    <h3 class="dataset-meta-label">Description</h3>
-                    {#- Rendered and cleaned on the server, its Markdown or its inherited
-                        HTML (descriptions.py, D21). -#}
-                    <div class="dataset-description-body small">{{ dataset.ds_meta_data.description_html }}</div>
-                    <button type="button" class="btn btn-link btn-sm p-0 fw-semibold dataset-description-toggle">Show more</button>
-                </div>
-                {% endif %}
-
-                {% if dataset.ds_meta_data.tags %}
-                <div class="mb-4">
-                    <h3 class="dataset-meta-label">Tags</h3>
-                    <div class="d-flex flex-wrap gap-1">
-                        {% for tag in dataset.ds_meta_data.tags.split(',') %}
-                            <span class="badge text-bg-light fw-normal">{{ tag.strip() }}</span>
-                        {% endfor %}
-                    </div>
-                </div>
-                {% endif %}
-
-                {#- File tree (hubfile), community rating (rating)... -#}
-                {% for hook in get_template_hooks("dataset.view.meta") %}{{ hook(dataset) | safe }}{% endfor %}
-
-                {#- The versions the visitor may read: a version draft is its owner's.
-                    Always said for a published dataset: which one this is, its
-                    DOI and the DOI of every version (UXA-31). -#}
-                {% set versions = readable_versions(dataset) %}
-                {% set _concept_doi = dataset.get_concept_doi() %}
-                {% if versions | length > 1 or (_concept_doi and _concept_doi != dataset.ds_meta_data.dataset_doi) %}
-                {% set _latest = versions | selectattr('is_synchronized') | list | last if versions else none %}
-                <div class="mb-4">
-                    <h3 class="dataset-meta-label">
-                        Versions <span class="fw-normal">({{ versions|length if versions else 1 }})</span>
-                    </h3>
-                    {% if _latest and _latest.id != dataset.id and _latest.dataset_version > (dataset.dataset_version or 1) %}
-                    <div class="alert alert-warning small py-2 px-3 mb-2" role="status">
-                        {{ _('You are reading version %(this)s.', this=dataset.dataset_version or 1) }}
-                        <a href="{{ _latest.landing_url() }}" class="alert-link">{{ _('Version %(latest)s is the latest.', latest=_latest.dataset_version) }}</a>
-                    </div>
-                    {% endif %}
-                    {% set _concept = _concept_doi %}
-                    {% if _concept and _concept != dataset.ds_meta_data.dataset_doi %}
-                    <p class="small text-muted mb-2">
-                        {{ _('Cite all versions with') }} <a href="https://doi.org/{{ _concept }}" target="_blank" rel="noopener">{{ _concept }}</a>,
-                        {{ _('this one with') }} {{ dataset.ds_meta_data.dataset_doi }}.
-                    </p>
-                    {% endif %}
-                    {% if versions | length > 1 %}
-                    <div class="d-flex flex-column gap-2">
-                        {% for v in versions|reverse %}
-                        <div class="d-flex align-items-center gap-2 small">
-                            <span class="badge {% if v.id == dataset.id %}text-bg-primary{% else %}text-bg-light{% endif %}">v{{ v.dataset_version }}</span>
-                            {% if v.id == dataset.id %}
-                                <span class="fw-bold">This version</span>
-                            {% elif v.is_synchronized() %}
-                                <a href="{{ v.landing_url() }}">{{ v.ds_meta_data.dataset_doi or v.ds_meta_data.title }}</a>
-                            {% else %}
-                                <span>{{ v.ds_meta_data.title }}</span>
-                            {% endif %}
-                            <span class="text-muted" aria-hidden="true">·</span>
-                            <span class="text-muted">{{ v.created_at | time_tag }}</span>
-                        </div>
-                        {% endfor %}
-                    </div>
-                    {% endif %}
-                </div>
-                {% endif %}
-
-                {#- Elsewhere: the record at its provider and the paper it comes
-                    with, said in words. -#}
-                {% set _publication = dataset.publication_url() %}
-                {% set _bibtex = citation_endpoint('export_bibtex') %}
-                {% set _bibtex_content = citation_endpoint('export_bibtex_content') %}
-                {% set _own_bibtex = dataset.ds_meta_data.dataset_doi and _bibtex and _bibtex_content and not citation_endpoint('cite_dataset') %}
-                {% if dataset.record_url() or _publication or _own_bibtex %}
-                <div class="mb-4">
-                    <h3 class="dataset-meta-label">Links</h3>
-                    <ul class="list-unstyled small mb-0 d-flex flex-column gap-1">
-                        {% if dataset.record_url() %}
-                        <li><a href="{{ dataset.record_url() }}" target="_blank" rel="noopener" data-link="record">{{ icon('external-link', size=14, class_='me-1') }}{{ _('Record on %(provider)s', provider=dataset.provider_label()) }}</a></li>
-                        {% endif %}
-                        {% if _publication %}
-                        <li><a href="{{ _publication }}" target="_blank" rel="noopener" data-link="publication">{{ icon('book-open', size=14, class_='me-1') }}{{ _('The publication it comes with') }}</a></li>
-                        {% endif %}
-                        {#- The BibTeX of 2.12's address, when nothing cites the
-                            dataset better. -#}
-                        {% if _own_bibtex %}
-                        <li><button type="button" id="dataset-export-bibtex" class="btn btn-link btn-sm p-0"
-                               data-bibtex-view-url="{{ url_for(_bibtex_content, dataset_id=dataset.id) }}"
-                               data-bibtex-download-url="{{ url_for(_bibtex, dataset_id=dataset.id) }}">{{ icon('quote', size=14, class_='me-1') }}BibTeX</button></li>
-                        {% endif %}
-                    </ul>
-                </div>
-                {% endif %}
-
-                {#- What the owner (and the administrators) may do, apart from
-                    what every reader does (UXA-35). -#}
-                {% set _owner = current_user.is_authenticated and dataset.user_id == current_user.id %}
-                {% set _owner_actions %}
-                    {% if _owner and endpoint_exists('dataset.edit_metadata') and dataset.status not in ('submitted', 'approved') %}
-                    <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}" class="btn btn-sm btn-outline-secondary" data-link="edit">
-                        {{ icon('pencil', size=16, class_='me-1') }}{{ _('Edit metadata') }}
-                    </a>
-                    {% endif %}
-                    {#- What other features offer here: curation's request for a
-                        withdrawal and the offer to another account. -#}
-                    {% for hook in get_template_hooks("dataset.view.actions") %}{{ hook(dataset) | safe }}{% endfor %}
-                    {#- The administrators' withdrawal (DL-2), on a published dataset. -#}
-                    {% if can_withdraw | default(false) %}
-                    <button type="button" class="btn btn-sm btn-outline-danger"
-                            data-bs-toggle="modal" data-bs-target="#withdrawDatasetModal">
-                        {{ icon('archive', size=16, class_='me-1') }}Withdraw
-                    </button>
-                    {% endif %}
-                {% endset %}
-                {% if _owner_actions | trim %}
-                <div class="dataset-owner-actions border-top pt-3">
-                    <h3 class="dataset-meta-label">{{ _('Manage') }}</h3>
-                    <div class="d-flex flex-wrap align-items-center gap-2">{{ _owner_actions }}</div>
-                </div>
-                {% endif %}
-
-            </div>
+    {#- Always said for a published dataset: a newer version is out (UXA-31). -#}
+    {% if _latest and _latest.id != dataset.id and _latest.dataset_version > (dataset.dataset_version or 1) %}
+    <div class="alert alert-warning d-flex align-items-center gap-3 mb-4" role="status">
+        {{ icon('history', size=20) }}
+        <div>
+            {{ _('You are reading version %(this)s.', this=dataset.dataset_version or 1) }}
+            <a href="{{ _latest.landing_url() }}" class="alert-link">{{ _('Version %(latest)s is the latest.', latest=_latest.dataset_version) }}</a>
         </div>
     </div>
-
-
-    {# ========== RIGHT COLUMN: workbench ========== #}
-    {# The features that own the files (hubfile, uvl, factlabel…) draw the
-       workbench; with none of them it is empty. #}
-    {% set workbench %}{% for hook in get_template_hooks("dataset.view.workbench") %}{{ hook(dataset) | safe }}{% endfor %}{% endset %}
-    {% if not workbench | trim %}
-    <div class="col-lg-9 col-md-12">
-        <div class="card">
-            <div class="card-body text-center text-muted py-5">
-                {{ icon('folder', size=40, class_='mb-3') }}
-                <h5 class="mb-2">{{ _('No %(nouns)s in this dataset yet', nouns=_nouns.nouns) }}</h5>
-                <p class="mb-0">Upload {{ hubfile_files_noun() if hubfile_files_noun is defined else "files" }} to start exploring.</p>
-            </div>
-        </div>
-    </div>
-    {% else %}
-    {{ workbench }}
     {% endif %}
 
-</div>{# /row workbench-root #}
+    {# ---------- Header ---------- #}
+    <header class="dataset-header">
+        <div class="dataset-header-main">
+            <div class="dataset-title-row">
+                <h1 class="dataset-title">{{ dataset.ds_meta_data.title }}</h1>
+                {#- The state, only when it is not the plain published one. -#}
+                {% if dataset.ds_meta_data.dataset_anonymous %}
+                    <span class="badge text-bg-secondary">{{ _('Anonymous') }}</span>
+                {% endif %}
+                {% if dataset.status == 'submitted' %}
+                    <span class="badge text-bg-warning">{{ _('In review') }}</span>
+                {% elif dataset.status == 'approved' %}
+                    <span class="badge text-bg-success">{{ _('Approved') }}</span>
+                {% elif not dataset.is_synchronized() %}
+                    <span class="badge text-bg-info">{{ _('Draft') }}</span>
+                {% elif not dataset.is_metadata_synchronized() %}
+                    <span class="badge text-bg-warning">{{ _('Changes not on %(provider)s yet', provider=dataset.provider_label()) }}</span>
+                {% endif %}
+            </div>
+            {#- What it is, in one line: its version, its type, when it was
+                published, its files and their size, its identifier. -#}
+            <ul class="dataset-header-meta">
+                <li>{{ _('Version %(n)s', n=dataset.dataset_version or 1) }}</li>
+                {% if dataset.get_cleaned_publication_type() %}
+                <li>{{ dataset.get_cleaned_publication_type() }}</li>
+                {% endif %}
+                {% if dataset.is_synchronized() and (dataset.published_at or dataset.created_at) %}
+                <li>{{ _('Published') }} {{ (dataset.published_at or dataset.created_at) | time_tag }}</li>
+                {% elif dataset.created_at %}
+                <li>{{ _('Created') }} {{ dataset.created_at | time_tag }}</li>
+                {% endif %}
+                <li>{{ hubfiles|length }} {{ _nouns.noun if hubfiles|length == 1 else _nouns.nouns }}</li>
+                <li>{{ dataset.get_file_total_size_for_human() }}</li>
+                {% if dataset.is_synchronized() %}
+                <li class="dataset-header-identifier">
+                    {% with copy=False, qr=False, wrapper_class='dataset-doi--compact' %}
+                        {% include 'dataset/_doi_pill.html' %}
+                    {% endwith %}
+                </li>
+                {% endif %}
+            </ul>
+        </div>
 
-    {# Sections other features add under the files, the width of the page:
-       the fact label of the whole dataset (factlabel), say. #}
-    {% for hook in get_template_hooks("dataset.view.sections") %}{{ hook(dataset) | safe }}{% endfor %}
+        {#- What a reader does with it: download it and cite it. -#}
+        <div class="dataset-header-actions dataset-primary-actions">
+            {% with size=False, button_class='btn-primary btn-sm' %}
+                {% include 'dataset/_download_dataset_menu.html' %}
+            {% endwith %}
+            {% for hook in get_template_hooks("dataset.view.primary_actions") %}{{ hook(dataset) | safe }}{% endfor %}
+        </div>
+    </header>
+
+    <div class="dataset-layout">
+
+        {# ========== About ========== #}
+        <aside class="dataset-about" aria-labelledby="dataset-about-title">
+            <button type="button" class="btn dataset-about-toggle"
+                    data-bs-toggle="collapse" data-bs-target="#dataset-about-body"
+                    aria-expanded="false" aria-controls="dataset-about-body">
+                {{ icon('info', size=16) }}
+                <span>{{ _('About this dataset') }}</span>
+                {{ icon('chevron-down', size=16, class_='dataset-about-caret') }}
+            </button>
+            <div class="collapse dataset-about-collapse" id="dataset-about-body">
+                <div class="card dataset-about-card">
+                    <div class="card-body">
+                        <h2 class="dataset-about-title" id="dataset-about-title">{{ _('About') }}</h2>
+
+                        {#- Who made it, with their affiliation and ORCID iD. Anyone it
+                            credits, with an account or not, asks to be taken off or
+                            corrected (D18). -#}
+                        {% set authors = dataset.public_authors() %}
+                        {% if authors %}
+                        <section class="dataset-about-section" aria-labelledby="dataset-about-authors">
+                            <h3 class="dataset-about-label" id="dataset-about-authors">{{ _('Authors') }}</h3>
+                            <ul class="dataset-authors">
+                                {% for author in authors %}
+                                <li class="dataset-author">
+                                    <span class="dataset-author-name">{{ author.name }}</span>
+                                    {%- if author.orcid %}
+                                    <a href="https://orcid.org/{{ author.orcid }}" target="_blank" rel="noopener" class="dataset-author-orcid"
+                                       aria-label="{{ _('ORCID iD of %(name)s', name=author.name) }}" title="ORCID {{ author.orcid }}">{{ icon('orcid', set='brands', size=14, class_='orcid-icon') }}</a>
+                                    {%- endif %}
+                                    {% if author.affiliation %}
+                                    <span class="dataset-author-affiliation">{{ author.affiliation }}</span>
+                                    {% endif %}
+                                </li>
+                                {% endfor %}
+                            </ul>
+                            {% if dataset.is_published() and endpoint_exists('dataset.authorship_claim') %}
+                            <a href="{{ url_for('dataset.authorship_claim', dataset_id=dataset.id) }}" class="dataset-about-aside">
+                                {{ icon('flag', size=12, class_='me-1') }}{{ _('Report an authorship or privacy issue') }}
+                            </a>
+                            {% endif %}
+                        </section>
+                        {% endif %}
+
+                        {% if dataset.ds_meta_data.tags %}
+                        <section class="dataset-about-section" aria-labelledby="dataset-about-tags">
+                            <h3 class="dataset-about-label" id="dataset-about-tags">{{ _('Tags') }}</h3>
+                            <ul class="dataset-tags">
+                                {% for tag in dataset.ds_meta_data.tags.split(',') if tag.strip() %}
+                                <li class="dataset-tag">{{ tag.strip() }}</li>
+                                {% endfor %}
+                            </ul>
+                        </section>
+                        {% endif %}
+
+                        {#- Under what terms, and which version this is. -#}
+                        <section class="dataset-about-section">
+                            <dl class="dataset-about-facts">
+                                {% if _license %}
+                                <div>
+                                    <dt>{{ icon('scale', size=14) }}{{ _('License') }}</dt>
+                                    <dd><a href="{{ _license.url }}" target="_blank" rel="noopener license" title="{{ _license.name }}">{{ _license.spdx }}</a></dd>
+                                </div>
+                                {% endif %}
+                                <div>
+                                    <dt>{{ icon('history', size=14) }}{{ _('Version') }}</dt>
+                                    <dd>{{ dataset.dataset_version or 1 }}{% if versions | length > 1 %} <span class="dataset-about-muted">{{ _('of %(n)s', n=versions|length) }}</span>{% endif %}</dd>
+                                </div>
+                            </dl>
+                        </section>
+
+                        {% if dataset.is_synchronized() %}
+                        <section class="dataset-about-section" aria-labelledby="dataset-about-identifier">
+                            <h3 class="dataset-about-label" id="dataset-about-identifier">{{ _('Identifier') }}</h3>
+                            {% with full_width=True %}
+                                {% include 'dataset/_doi_pill.html' %}
+                            {% endwith %}
+                        </section>
+                        {% endif %}
+
+                        {#- Every version, and how to cite them all (UXA-31). -#}
+                        {% if versions | length > 1 or (_concept_doi and _concept_doi != dataset.ds_meta_data.dataset_doi) %}
+                        <section class="dataset-about-section" aria-labelledby="dataset-about-versions">
+                            <h3 class="dataset-about-label" id="dataset-about-versions">{{ _('Versions') }}</h3>
+                            {% if _concept_doi and _concept_doi != dataset.ds_meta_data.dataset_doi %}
+                            <p class="dataset-about-aside mb-2">
+                                {{ _('Cite all versions with') }} <a href="https://doi.org/{{ _concept_doi }}" target="_blank" rel="noopener">{{ _concept_doi }}</a>,
+                                {{ _('this one with') }} {{ dataset.ds_meta_data.dataset_doi }}.
+                            </p>
+                            {% endif %}
+                            {% if versions | length > 1 %}
+                            <ul class="dataset-versions">
+                                {% for v in versions|reverse %}
+                                <li class="dataset-version">
+                                    <span class="badge {% if v.id == dataset.id %}text-bg-primary{% else %}text-bg-light{% endif %}">v{{ v.dataset_version }}</span>
+                                    {% if v.id == dataset.id %}
+                                        <span class="fw-semibold" aria-current="true">{{ _('This version') }}</span>
+                                    {% elif v.is_synchronized() %}
+                                        <a href="{{ v.landing_url() }}">{{ v.ds_meta_data.dataset_doi or v.ds_meta_data.title }}</a>
+                                    {% else %}
+                                        <span>{{ v.ds_meta_data.title }}</span>
+                                    {% endif %}
+                                    <span class="dataset-about-muted ms-auto">{{ v.created_at | time_tag }}</span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                            {% endif %}
+                        </section>
+                        {% endif %}
+
+                        {#- What other features say of it here: rating's community rating. -#}
+                        {% set _meta %}{% for hook in get_template_hooks("dataset.view.meta") %}{{ hook(dataset) | safe }}{% endfor %}{% endset %}
+                        {% if _meta | trim %}
+                        <div class="dataset-about-section dataset-about-extra">{{ _meta }}</div>
+                        {% endif %}
+
+                        {#- Elsewhere: the record at its provider and the paper it comes
+                            with, said in words. -#}
+                        {% set _publication = dataset.publication_url() %}
+                        {% set _bibtex = citation_endpoint('export_bibtex') %}
+                        {% set _bibtex_content = citation_endpoint('export_bibtex_content') %}
+                        {% set _own_bibtex = dataset.ds_meta_data.dataset_doi and _bibtex and _bibtex_content and not citation_endpoint('cite_dataset') %}
+                        {% if dataset.record_url() or _publication or _own_bibtex %}
+                        <section class="dataset-about-section" aria-labelledby="dataset-about-links">
+                            <h3 class="dataset-about-label" id="dataset-about-links">{{ _('Links') }}</h3>
+                            <ul class="dataset-links">
+                                {% if dataset.record_url() %}
+                                <li><a href="{{ dataset.record_url() }}" target="_blank" rel="noopener" data-link="record">{{ icon('external-link', size=14, class_='me-2') }}{{ _('Record on %(provider)s', provider=dataset.provider_label()) }}</a></li>
+                                {% endif %}
+                                {% if _publication %}
+                                <li><a href="{{ _publication }}" target="_blank" rel="noopener" data-link="publication">{{ icon('book-open', size=14, class_='me-2') }}{{ _('The publication it comes with') }}</a></li>
+                                {% endif %}
+                                {#- The BibTeX of 2.12's address, when nothing cites the
+                                    dataset better. -#}
+                                {% if _own_bibtex %}
+                                <li><button type="button" id="dataset-export-bibtex" class="btn btn-link p-0"
+                                       data-bibtex-view-url="{{ url_for(_bibtex_content, dataset_id=dataset.id) }}"
+                                       data-bibtex-download-url="{{ url_for(_bibtex, dataset_id=dataset.id) }}">{{ icon('quote', size=14, class_='me-2') }}BibTeX</button></li>
+                                {% endif %}
+                            </ul>
+                        </section>
+                        {% endif %}
+
+                        {#- What the owner (and the administrators) may do, apart from
+                            what every reader does (UXA-35). -#}
+                        {% set _owner_actions %}
+                            {% if _owner and endpoint_exists('dataset.edit_metadata') and dataset.status not in ('submitted', 'approved') %}
+                            <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}" class="btn btn-sm btn-outline-secondary" data-link="edit">
+                                {{ icon('pencil', size=16, class_='me-1') }}{{ _('Edit metadata') }}
+                            </a>
+                            {% endif %}
+                            {#- What other features offer here: curation's request for a
+                                withdrawal and the offer to another account. -#}
+                            {% for hook in get_template_hooks("dataset.view.actions") %}{{ hook(dataset) | safe }}{% endfor %}
+                            {#- The administrators' withdrawal (DL-2), on a published dataset. -#}
+                            {% if can_withdraw | default(false) %}
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                    data-bs-toggle="modal" data-bs-target="#withdrawDatasetModal">
+                                {{ icon('archive', size=16, class_='me-1') }}{{ _('Withdraw') }}
+                            </button>
+                            {% endif %}
+                        {% endset %}
+                        {% if _owner_actions | trim %}
+                        <section class="dataset-about-section dataset-owner-actions" aria-labelledby="dataset-about-manage">
+                            <h3 class="dataset-about-label" id="dataset-about-manage">{{ _('Manage') }}</h3>
+                            <div class="dataset-owner-buttons">{{ _owner_actions }}</div>
+                        </section>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+        </aside>
+
+        {# ========== Main: the files, the README, the sections ========== #}
+        <div class="dataset-main">
+            {# The features that own the files (hubfile, uvl, factlabel…) draw
+               the workbench; with none of them, or no file, it is empty. #}
+            {% set workbench %}{% for hook in get_template_hooks("dataset.view.workbench") %}{{ hook(dataset) | safe }}{% endfor %}{% endset %}
+            {% if not workbench | trim %}
+            <div class="card dataset-empty">
+                <div class="card-body text-center text-muted py-5">
+                    {{ icon('folder', size=40, class_='mb-3') }}
+                    <h2 class="h5 mb-2">{{ _('No %(nouns)s in this dataset yet', nouns=_nouns.nouns) }}</h2>
+                    <p class="mb-0">{{ _('Upload %(nouns)s to start exploring.', nouns=_nouns.nouns) }}</p>
+                </div>
+            </div>
+            {% else %}
+            {{ workbench }}
+            {% endif %}
+
+            {#- Its description, as a repository shows its README: rendered and
+                cleaned on the server, its Markdown or its inherited HTML
+                (descriptions.py, D21). -#}
+            {% if dataset.ds_meta_data.description %}
+            <section class="card dataset-readme" aria-labelledby="dataset-readme-title">
+                <div class="dataset-readme-head">
+                    {{ icon('book-open', size=16) }}
+                    <h2 class="dataset-readme-title" id="dataset-readme-title">{{ _('Description') }}</h2>
+                </div>
+                <div class="dataset-readme-body dataset-description-body">{{ dataset.ds_meta_data.description_html }}</div>
+            </section>
+            {% endif %}
+
+            {# Sections other features add under the files: the fact label of
+               the whole dataset (factlabel), say. #}
+            {% for hook in get_template_hooks("dataset.view.sections") %}{{ hook(dataset) | safe }}{% endfor %}
+        </div>
+
+    </div>{# /dataset-layout #}
+</div>{# /dataset-view #}
 
     {% if can_withdraw | default(false) %}
     {# ---------- Withdraw Modal (administrators) ---------- #}
@@ -327,34 +381,34 @@
                 <div class="modal-header">
                     <h5 class="modal-title d-flex align-items-center" id="withdrawDatasetLabel">
                         {{ icon('slash', size=20, class_='me-2 text-danger') }}
-                        Withdraw this dataset
+                        {{ _('Withdraw this dataset') }}
                     </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Close') }}"></button>
                 </div>
                 <form method="POST" action="{{ url_for('dataset.withdraw_dataset', dataset_id=dataset.id) }}">
                     <div class="modal-body">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <p class="small">
                             {{ _('Its %(identifier)s stays and answers with a tombstone that says how to cite it and why it went.', identifier='DOI' if dataset.has_doi() else _('identifier')) }}
-                            Its files are no longer served. This cannot be undone.
+                            {{ _('Its files are no longer served. This cannot be undone.') }}
                         </p>
                         <div class="mb-3">
-                            <label class="form-label" for="withdrawCode">Kind of reason</label>
+                            <label class="form-label" for="withdrawCode">{{ _('Kind of reason') }}</label>
                             <select class="form-select" name="code" id="withdrawCode">
                                 {% for code, label in withdrawal_reasons %}
                                 <option value="{{ code }}">{{ label }}</option>
                                 {% endfor %}
                             </select>
-                            <div class="form-text">A copyright claim or personal data answer 451, unavailable for legal reasons.</div>
+                            <div class="form-text">{{ _('A copyright claim or personal data answer 451, unavailable for legal reasons.') }}</div>
                         </div>
                         <div class="mb-0">
-                            <label class="form-label" for="withdrawReason">Reason, as the tombstone shows it</label>
+                            <label class="form-label" for="withdrawReason">{{ _('Reason, as the tombstone shows it') }}</label>
                             <textarea class="form-control" name="reason" id="withdrawReason" rows="3" maxlength="500" required></textarea>
                         </div>
                     </div>
                     <div class="modal-footer">
-                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-danger">Withdraw</button>
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ _('Cancel') }}</button>
+                        <button type="submit" class="btn btn-danger">{{ _('Withdraw') }}</button>
                     </div>
                 </form>
             </div>
@@ -368,18 +422,18 @@
         <div class="modal-dialog modal-dialog-centered">
             <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0">
-                    <h5 class="fw-bold mb-0" id="bibtexExportModalLabel">Export to BibTeX</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="fw-bold mb-0" id="bibtexExportModalLabel">{{ _('Export to BibTeX') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Close') }}"></button>
                 </div>
                 <div class="modal-body pt-3">
-                    <p class="text-muted mb-4">Choose how you want to export your BibTeX entry:</p>
+                    <p class="text-muted mb-4">{{ _('Choose how to export the BibTeX entry.') }}</p>
                     <div class="d-grid gap-2">
                         <button type="button" class="btn btn-outline-primary text-start p-3 dataset-export-option" id="bibtexExportViewOption">
                             <div class="d-flex align-items-start gap-3">
                                 {{ icon('eye', size=20, class_='text-primary mt-1') }}
                                 <div class="flex-grow-1">
-                                    <h6 class="fw-bold mb-1">View & Copy</h6>
-                                    <p class="text-muted small mb-0">See the .bib entry in your browser and copy it to paste anywhere</p>
+                                    <h6 class="fw-bold mb-1">{{ _('View and copy') }}</h6>
+                                    <p class="text-muted small mb-0">{{ _('See the .bib entry in your browser and copy it to paste anywhere') }}</p>
                                 </div>
                             </div>
                         </button>
@@ -387,15 +441,15 @@
                             <div class="d-flex align-items-start gap-3">
                                 {{ icon('download', size=20, class_='text-primary mt-1') }}
                                 <div class="flex-grow-1">
-                                    <h6 class="fw-bold mb-1">Download .bib</h6>
-                                    <p class="text-muted small mb-0">Download the BibTeX entry as a .bib file</p>
+                                    <h6 class="fw-bold mb-1">{{ _('Download .bib') }}</h6>
+                                    <p class="text-muted small mb-0">{{ _('Download the BibTeX entry as a .bib file') }}</p>
                                 </div>
                             </div>
                         </button>
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ _('Close') }}</button>
                 </div>
             </div>
         </div>
@@ -406,8 +460,8 @@
         <div class="modal-dialog modal-lg modal-dialog-centered">
             <div class="modal-content shadow-lg">
                 <div class="modal-header border-0 pb-0">
-                    <h5 class="fw-bold mb-0" id="bibtexViewModalLabel">BibTeX Entry</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <h5 class="fw-bold mb-0" id="bibtexViewModalLabel">{{ _('BibTeX entry') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('Close') }}"></button>
                 </div>
                 <div class="modal-body pt-3">
                     <div class="position-relative">
@@ -420,7 +474,7 @@
                     </div>
                 </div>
                 <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ _('Close') }}</button>
                 </div>
             </div>
         </div>
@@ -434,6 +488,6 @@
 {% for hook in get_template_hooks("dataset.view.scripts") %}{{ hook(dataset) | safe }}{% endfor %}
 
 {# assets/js/landing.js, built into the bundle by the SPLENT toolchain: the
-   description's toggle and the BibTeX export. #}
+   BibTeX export. #}
 <script src="{{ url_for('dataset.assets', subfolder='dist', filename='landing.bundle.js') }}" nonce="{{ csp_nonce() }}"></script>
 {% endblock %}

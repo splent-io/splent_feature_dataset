@@ -101,7 +101,8 @@ def test_doi_page_opens_the_bibtex_dialog(browser):
 def test_the_download_menu_of_the_dataset_page_opens_under_its_button(browser):
     host = get_host_for_selenium_testing()
     browser.get(f"{host}/doi/10.1234/dataset1/")
-    card = browser.find_element(By.CSS_SELECTOR, ".workbench-meta-card")
+    # Download sits among the header's actions, at the right of the title.
+    card = browser.find_element(By.CSS_SELECTOR, ".dataset-header-actions")
     toggle = card.find_element(By.CSS_SELECTOR, ".dropdown > .dropdown-toggle")
     menu = card.find_element(By.CSS_SELECTOR, "[data-download-menu]")
 
@@ -296,7 +297,11 @@ def test_a_draft_goes_through_every_step_with_its_authors_in_order(browser, tmp_
         link = [a for a in table.find_elements(By.TAG_NAME, "a") if a.text == title][0]
 
         browser.get(link.get_attribute("href"))
-        meta = browser.find_element(By.CSS_SELECTOR, ".workbench-meta-card").text
+        # About, folded under the header on a narrow window: its text all
+        # the same.
+        meta = browser.find_element(By.CSS_SELECTOR, ".dataset-about").get_attribute(
+            "textContent"
+        )
         assert meta.index("Ana First") < meta.index("Zoe Second")
         assert "e2e" in meta
     finally:
