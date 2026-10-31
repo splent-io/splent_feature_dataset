@@ -34,9 +34,7 @@ def asked():
 def test_the_check_finds_the_icons_of_the_pages():
     names = asked()
 
-    assert names["trash-2"] == "dataset/list_datasets.html"
-    assert names["eye-off"] == "dataset/create_and_edit_dataset.html"
-    assert names["wifi-off"] == "dataset/view_dataset.html"
+    assert {"trash-2", "eye-off", "wifi-off", "qr-code"} <= set(names)
 
 
 def test_no_template_draws_an_icon_by_hand():

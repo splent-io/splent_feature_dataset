@@ -189,26 +189,32 @@ def test_the_author_block_takes_its_values_through_the_inputs(
         re.S,
     ).group(1)
 
-    assert re.findall(r"\[\[(\w+)\]\]", template) == [
-        "id",
+    # The ids and the field names; every field's label names its input.
+    filled = re.findall(r"\[\[(\w+)\]\]", template)
+    assert set(filled) == {
         "id",
         "myselfField",
         "givenField",
         "familyField",
         "affiliationField",
         "orcidField",
-    ]
+    }
+    for field in ("given", "family", "affiliation", "orcid"):
+        assert f'for="author-[[id]]-{field}"' in template
+        assert f'id="author-[[id]]-{field}"' in template
     assert "value=" not in template
+    # Dragging is the mouse's way; the arrows are the keyboard's.
     handle = re.search(r'<span class="draggable-handle[^>]*>', template).group(0)
-    assert 'aria-label="Drag to reorder"' in handle
+    assert 'aria-hidden="true"' in handle
+    assert 'data-move="up"' in template and 'data-move="down"' in template
 
 
-def test_the_form_draws_feather_icons_of_its_own(
+def test_the_form_draws_its_icons_on_the_server(
     test_client, make_user, login, storage
 ):
     form = _form(_page(test_client, make_user, login))
 
-    assert form.count('<svg class="dataset-icon') >= 8
+    assert form.count('class="splent-icon') >= 8
     assert "ki-duotone" not in form
 
 

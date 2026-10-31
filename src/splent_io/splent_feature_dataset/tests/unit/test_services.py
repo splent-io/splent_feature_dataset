@@ -122,7 +122,7 @@ def test_the_public_doi_url_outside_a_request_comes_from_the_environment(monkeyp
     with Flask(__name__).app_context():
         url = landing_url(dataset)
 
-    assert url == "https://hub.example.org/doi/10.1/x"
+    assert url == "https://hub.example.org/doi/10.1/x/"
 
 
 def test_a_draft_gets_a_doi_none_url_inside_a_request():

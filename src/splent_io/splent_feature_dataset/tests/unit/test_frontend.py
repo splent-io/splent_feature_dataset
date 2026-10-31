@@ -21,6 +21,7 @@ INLINE_SCRIPT = re.compile(r"<script(?![^>]*\b(?:src|type)=)[^>]*>")
 
 def test_the_libraries_are_dependencies_of_frontend():
     assert FRONTEND["dependencies"] == {
+        "@github/markdown-toolbar-element": "2.2.3",
         "@yaireo/tagify": "4.38.0",
         "mustache": "4.2.0",
         "sortablejs": "1.15.6",

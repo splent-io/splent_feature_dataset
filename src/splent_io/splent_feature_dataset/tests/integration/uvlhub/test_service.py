@@ -74,7 +74,7 @@ def test_get_uvlhub_doi_builds_the_external_url():
         finally:
             app.config["SERVER_NAME"] = previous
 
-    assert result == "http://uvlhub.io/doi/10.1234/test_doi"
+    assert result == "http://uvlhub.io/doi/10.1234/test_doi/"
 
 
 def test_update_metadata_from_request_success():

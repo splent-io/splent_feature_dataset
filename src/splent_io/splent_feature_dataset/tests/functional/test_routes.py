@@ -569,11 +569,13 @@ def test_the_home_section_draws_its_own_icons(test_client, make_user, make_datas
     html = _home_section(test_client)
 
     assert "data-feather" not in html
-    assert '<svg class="dataset-icon"' in html
+    assert '<svg xmlns="http://www.w3.org/2000/svg" class="splent-icon' in html
     assert 'viewBox="0 0 24 24"' in html
     assert 'stroke="currentColor"' in html
+    # Each icon is hidden from a screen reader but the ORCID iD, which says
+    # what it is.
     for tag in re.findall(r"<svg\b[^>]*>", html):
-        assert 'aria-hidden="true"' in tag
+        assert 'aria-hidden="true"' in tag or 'aria-label="ORCID"' in tag
 
 
 def test_the_home_section_says_in_words_what_its_icons_mean(
@@ -922,11 +924,11 @@ def test_my_datasets_icon_buttons_say_what_they_do(
     assert len(buttons) >= 8
     for button in buttons:
         assert "aria-label=" in button.split(">", 1)[0], button
-        assert '<svg class="dataset-icon' in button or "dataset-provider-mark" in button
+        assert 'class="splent-icon' in button or "dataset-provider-mark" in button
     assert "ki-duotone" not in "".join(buttons)
 
 
-def test_the_dataset_page_draws_its_actions_with_feather_icons(
+def test_the_dataset_page_draws_its_actions_with_icons(
     test_client, make_user, make_dataset, login
 ):
     _setup(
@@ -943,7 +945,7 @@ def test_the_dataset_page_draws_its_actions_with_feather_icons(
     labels = [re.search(r'aria-label="([^"]+)"', b).group(1) for b in buttons]
     assert labels == ["View on Zenodo", "Associated publication", "Edit metadata"]
     for button in buttons:
-        assert '<svg class="dataset-icon' in button
+        assert 'class="splent-icon' in button
     # The page's own BibTeX dialogs, without citation's "Cite".
     cited = "citation.cite_dataset" in test_client.application.view_functions
     for dialog in () if cited else ("bibtexExportModal", "bibtexViewModal"):
