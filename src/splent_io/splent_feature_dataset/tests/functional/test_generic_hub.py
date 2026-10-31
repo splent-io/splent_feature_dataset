@@ -3,7 +3,7 @@ identifiers of the hub's own and keeps no copy of the metadata elsewhere,
 as local_publication does, and its files are files. The pages say so in
 words of their own, which come from what the product installs: the
 provider's label and what it does, and what the features that hold the
-files call them. uvlhub's pages, with Zenodo, read as they always did
+files call them. uvlhub's pages name Zenodo and its DOIs
 (test_routes.py, test_publish_dialog.py)."""
 
 import re
@@ -345,19 +345,20 @@ def test_uvlhub_names_zenodo_and_its_dois(test_client, make_user, make_dataset, 
     login()
 
     body = test_client.get("/datasets/list").data.decode()
-    text = _content(body, 'class="card mb-4"', 'id="datasetToasts"')
+    text = _content(body, 'class="card dataset-list"', 'id="dataset-list-config"')
     page = _text(test_client.get(f"/datasets/{draft_id}/draft/").data.decode())
 
     for words in (
-        "Synchronized datasets",
-        "Unsynchronized datasets",
-        "Dataset DOI",
-        "Pending Zenodo sync",
-        "Sync to Zenodo and make public",
-        "Confirm sync to Zenodo and make public",
-        "Retry sync to Zenodo",
-        "Sync now",
-        "keeps its DOI",
+        "Published",
+        "Drafts",
+        "DOI",
+        "Your latest changes are saved here but are not on Zenodo yet.",
+        "Send changes to Zenodo",
+        "Send your changes to Zenodo",
+        "Publish on Zenodo",
+        "Zenodo mints a DOI for it",
+        "its DOI has to keep leading to it",
     ):
         assert words in text, words
-    assert "This dataset is local. It has not been synchronized with Zenodo yet" in page
+    assert not re.search(r"(?i)\bunsynchronized\b|\bsync now\b", text), text
+    assert "This dataset is a draft. Only you see it until you publish it on Zenodo." in page

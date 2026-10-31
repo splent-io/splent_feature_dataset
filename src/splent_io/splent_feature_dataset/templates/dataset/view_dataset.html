@@ -44,11 +44,10 @@
     <div class="alert alert-info d-flex align-items-center gap-3 mb-4">
         {{ icon('info', size=20) }}
         <div>
-            {% if _syncs %}
-            <strong>{{ _('This dataset is local.') }}</strong>
-            {{ _('It has not been synchronized with %(provider)s yet, so it is only stored locally and is not publicly visible.', provider=_provider.label) }}
-            {% else %}
             <strong>{{ _('This dataset is a draft.') }}</strong>
+            {% if _syncs %}
+            {{ _('Only you see it until you publish it on %(provider)s.', provider=_provider.label) }}
+            {% else %}
             {{ _('It is not published yet, so it is not publicly visible.') }}
             {% endif %}
             {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
@@ -57,11 +56,14 @@
         </div>
     </div>
     {% elif not dataset.is_metadata_synchronized() %}
-    <div class="alert alert-danger d-flex align-items-center gap-3 mb-4">
-        {{ icon('wifi-off', size=20) }}
+    <div class="alert alert-warning d-flex align-items-center gap-3 mb-4">
+        {{ icon('triangle-alert', size=20) }}
         <div>
-            <strong>{{ _('There is no connection to %(provider)s.', provider=dataset.provider_label()) }}</strong>
-            {{ _('Metadata changes are saved locally but could not be pushed to %(provider)s, so the public record is out of date until the connection is restored.', provider=dataset.provider_label()) }}
+            <strong>{{ _('The latest changes are not on %(provider)s yet.', provider=dataset.provider_label()) }}</strong>
+            {{ _('They are saved here, and the record on %(provider)s shows the previous ones until they are sent.', provider=dataset.provider_label()) }}
+            {% if current_user.is_authenticated and dataset.user_id == current_user.id %}
+                <a href="{{ url_for('dataset.list_dataset', status='published') }}" class="alert-link ms-1">{{ _('Send them from My datasets.') }}</a>
+            {% endif %}
         </div>
     </div>
     {% endif %}
@@ -114,13 +116,13 @@
                         <span class="badge text-bg-secondary">Anonymous</span>
                     {% endif %}
                     {% if dataset.status == 'submitted' %}
-                        <span class="badge text-bg-warning">Waiting for review</span>
+                        <span class="badge text-bg-warning">{{ _('In review') }}</span>
                     {% elif dataset.status == 'approved' %}
-                        <span class="badge text-bg-success">Approved</span>
+                        <span class="badge text-bg-success">{{ _('Approved') }}</span>
                     {% elif not dataset.is_synchronized() %}
-                        <span class="badge text-bg-info">{{ _('Unsynchronized') if _syncs else _('Draft') }}</span>
+                        <span class="badge text-bg-info">{{ _('Draft') }}</span>
                     {% elif not dataset.is_metadata_synchronized() %}
-                        <span class="badge text-bg-danger">Pending sync</span>
+                        <span class="badge text-bg-warning">{{ _('Changes not on %(provider)s yet', provider=dataset.provider_label()) }}</span>
                     {% endif %}
                 </div>
 
@@ -245,10 +247,10 @@
                     <h3 class="dataset-meta-label">Links</h3>
                     <ul class="list-unstyled small mb-0 d-flex flex-column gap-1">
                         {% if dataset.record_url() %}
-                        <li><a href="{{ dataset.record_url() }}" target="_blank" rel="noopener">{{ icon('external-link', size=14, class_='me-1') }}{{ _('Record on %(provider)s', provider=dataset.provider_label()) }}</a></li>
+                        <li><a href="{{ dataset.record_url() }}" target="_blank" rel="noopener" data-link="record">{{ icon('external-link', size=14, class_='me-1') }}{{ _('Record on %(provider)s', provider=dataset.provider_label()) }}</a></li>
                         {% endif %}
                         {% if _publication %}
-                        <li><a href="{{ _publication }}" target="_blank" rel="noopener">{{ icon('book-open', size=14, class_='me-1') }}{{ _('The publication it comes with') }}</a></li>
+                        <li><a href="{{ _publication }}" target="_blank" rel="noopener" data-link="publication">{{ icon('book-open', size=14, class_='me-1') }}{{ _('The publication it comes with') }}</a></li>
                         {% endif %}
                         {#- The BibTeX of 2.12's address, when nothing cites the
                             dataset better. -#}
@@ -266,8 +268,8 @@
                 {% set _owner = current_user.is_authenticated and dataset.user_id == current_user.id %}
                 {% set _owner_actions %}
                     {% if _owner and endpoint_exists('dataset.edit_metadata') and dataset.status not in ('submitted', 'approved') %}
-                    <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}" class="btn btn-sm btn-outline-secondary">
-                        {{ icon('edit-2', size=16, class_='me-1') }}Edit metadata
+                    <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}" class="btn btn-sm btn-outline-secondary" data-link="edit">
+                        {{ icon('pencil', size=16, class_='me-1') }}{{ _('Edit metadata') }}
                     </a>
                     {% endif %}
                     {#- What other features offer here: curation's request for a

@@ -34,7 +34,7 @@ def asked():
 def test_the_check_finds_the_icons_of_the_pages():
     names = asked()
 
-    assert {"trash-2", "eye-off", "wifi-off", "qr-code"} <= set(names)
+    assert {"trash-2", "eye-off", "triangle-alert", "qr-code"} <= set(names)
 
 
 def test_no_template_draws_an_icon_by_hand():

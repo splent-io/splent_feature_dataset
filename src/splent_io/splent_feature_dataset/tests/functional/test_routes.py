@@ -445,8 +445,7 @@ def test_a_local_dataset_says_so_in_plain_sentences(
     )
 
     assert notice == (
-        "This dataset is local. It has not been synchronized with Fake yet, "
-        "so it is only stored locally and is not publicly visible. "
+        "This dataset is a draft. Only you see it until you publish it on Fake. "
         "Publish it from My datasets."
     )
 
@@ -459,9 +458,8 @@ def test_a_dataset_out_of_sync_says_so_in_plain_sentences(
     notice = _notice(test_client.get(DOI_PAGE).data.decode())
 
     assert notice == (
-        "There is no connection to Zenodo. Metadata changes are saved locally "
-        "but could not be pushed to Zenodo, so the public record is out of "
-        "date until the connection is restored."
+        "The latest changes are not on Zenodo yet. They are saved here, and "
+        "the record on Zenodo shows the previous ones until they are sent."
     )
 
 
@@ -470,7 +468,7 @@ def test_the_notices_speak_spanish(spanish, make_user, make_dataset):
 
     notice = _notice(spanish.get(DOI_PAGE).data.decode())
 
-    assert notice.startswith("No hay conexión con Zenodo.")
+    assert notice.startswith("Los últimos cambios aún no están en Zenodo.")
 
 
 def test_the_old_profile_summary_leads_to_my_datasets(test_client, make_user, login):
@@ -770,8 +768,10 @@ def test_the_orcid_mark_is_the_brand_icon(test_client, make_user, make_dataset):
 
     for body in (_home_section(test_client), test_client.get(DOI_PAGE).data.decode()):
         assert 'class="splent-icon orcid-icon splent-icon-orcid"' in body
-        assert 'aria-label="ORCID"' in body
         assert "/dataset/vendor/orcid" not in body
+    # The dataset page names whose iD it leads to.
+    page = test_client.get(DOI_PAGE).data.decode()
+    assert 'aria-label="ORCID iD of Ada Lovelace"' in page
 
 
 def test_header_offers_download_all(test_client, make_user, make_dataset):
@@ -1026,12 +1026,15 @@ def test_the_dataset_page_draws_its_actions_with_icons(
     login()
 
     body = test_client.get(DOI_PAGE).data.decode()
-    buttons = re.findall(r"<a\b[^>]*dataset-icon-btn[^>]*>.*?</a>", body, re.S)
+    links = dict(re.findall(r'(?s)<a\b[^>]*data-link="(\w+)"[^>]*>(.*?)</a>', body))
 
-    labels = [re.search(r'aria-label="([^"]+)"', b).group(1) for b in buttons]
-    assert labels == ["View on Zenodo", "Associated publication", "Edit metadata"]
-    for button in buttons:
-        assert 'class="splent-icon' in button
+    assert set(links) == {"record", "publication", "edit"}
+    assert "Record on Zenodo" in links["record"]
+    assert "The publication it comes with" in links["publication"]
+    assert "Edit metadata" in links["edit"]
+    for link in links.values():
+        assert 'class="splent-icon' in link
+    assert body.index('data-link="edit"') > body.index("dataset-owner-actions")
     # The page's own BibTeX dialogs, without citation's "Cite".
     cited = "citation.cite_dataset" in test_client.application.view_functions
     for dialog in () if cited else ("bibtexExportModal", "bibtexViewModal"):

@@ -69,7 +69,8 @@ MARKERS = (
     "zzaj",
 )
 
-PUBLICATION_LABEL = "Associated publication"
+#: The data-link of the paper's link on the dataset page.
+PUBLICATION_LINK = "publication"
 
 # Scripts a browser reads as data and never runs.
 DATA_SCRIPT_TYPES = {"application/ld+json", "x-tmpl-mustache", "text/template"}
@@ -138,11 +139,11 @@ def _text(html):
     return "".join(_read(html).text)
 
 
-def _links(html, title):
+def _links(html, kind):
     return [
         attributes
         for tag, attributes in _read(html).elements
-        if tag == "a" and attributes.get("title") == title
+        if tag == "a" and attributes.get("data-link") == kind
     ]
 
 
@@ -268,7 +269,7 @@ def test_a_stored_javascript_publication_doi_links_nowhere(
     html = test_client.get(DOI_PAGE).get_data(as_text=True)
 
     # Neither a DOI nor an http(s) address: no link at all.
-    assert _links(html, PUBLICATION_LABEL) == []
+    assert _links(html, PUBLICATION_LINK) == []
     # Nowhere else on the page is it an address a click would run.
     for _, attributes in _read(html).elements:
         for value in attributes.values():
@@ -287,7 +288,7 @@ def test_an_ordinary_publication_doi_keeps_its_link(
 
     html = test_client.get(DOI_PAGE).get_data(as_text=True)
 
-    (link,) = _links(html, PUBLICATION_LABEL)
+    (link,) = _links(html, PUBLICATION_LINK)
     assert link["href"] == "https://doi.org/10.1000/xyz"
     assert "noopener" in link["rel"]
 
@@ -308,7 +309,7 @@ def test_a_publication_doi_is_linked_at_doi_org(
 
     html = test_client.get(DOI_PAGE).get_data(as_text=True)
 
-    (link,) = _links(html, PUBLICATION_LABEL)
+    (link,) = _links(html, PUBLICATION_LINK)
     assert link["href"] == address
 
 
