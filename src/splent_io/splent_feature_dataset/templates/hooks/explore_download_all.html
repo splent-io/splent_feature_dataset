@@ -6,7 +6,7 @@
   <div class="card-body">
     <h2 class="h6 d-flex align-items-center gap-2 mb-2">{{ icon('archive', size=16) }}{{ _('Every dataset') }}</h2>
     {% if dump %}
-    <p class="small text-body-secondary mb-2">{{ _('The original files of all %(n)s public datasets in one ZIP, updated %(when)s.', n=dump.datasets, when=time_tag(dump.updated_at) if dump.updated_at else '') }}</p>
+    <p class="small text-body-secondary mb-2">{{ _('The original files of all %(n)s public datasets in one ZIP, updated %(when)s.', n=dump.datasets, when=(dump.updated_at | time_tag) if dump.updated_at else '') }}</p>
     <a class="btn btn-sm btn-outline-secondary w-100" href="{{ dump.url }}" download>{{ icon('download', size=16, class_='me-1') }}{{ _('Download (ZIP, %(size)s)', size=dump.size | filesize) }}</a>
     {% else %}
     <p class="small text-body-secondary mb-0">{{ _('The ZIP of every public dataset is being prepared.') }}</p>
