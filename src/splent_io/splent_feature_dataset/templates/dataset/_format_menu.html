@@ -23,19 +23,24 @@
 #}
 {% macro format_menu(base_url) -%}
 <div class="dropdown-menu dropdown-menu-end p-3 dataset-format-menu" data-download-menu>
-    <h6 class="dropdown-header px-0 pt-0">{{ _('Formats') }}</h6>
+    <h6 class="dropdown-header px-0 pt-0">{{ _('Formats in the ZIP') }}</h6>
     {#- The folders of a dataset's archive, as the features that make them
-        name them (downloads.py): UVL, Glencoe, DIMACS and SPLOT with uvl. -#}
+        name them, each with the line they say of it (downloads.py): UVL,
+        Glencoe, DIMACS and SPLOT with uvl. -#}
     {% for fmt, label in download_formats() %}
-    <label class="form-check mb-1">
+    {% set _about = format_description(fmt) if format_description is defined else '' %}
+    <label class="form-check mb-2">
         <input class="form-check-input download-format-checkbox" type="checkbox" value="{{ fmt }}" checked>
-        <span class="form-check-label">{{ label }}</span>
+        <span class="form-check-label">
+            <span class="d-block">{{ label }}</span>
+            {% if _about %}<span class="d-block small text-body-secondary">{{ _about }}</span>{% endif %}
+        </span>
     </label>
     {% endfor %}
     <hr class="dropdown-divider">
     <button type="button" class="btn btn-primary btn-sm w-100"
             data-download-formats-action
-            data-download-base-url="{{ base_url }}">{{ _('Download') }}</button>
+            data-download-base-url="{{ base_url }}">{{ _('Download these formats') }}</button>
     {%- if caller %}
     {{ caller() }}
     {%- endif %}

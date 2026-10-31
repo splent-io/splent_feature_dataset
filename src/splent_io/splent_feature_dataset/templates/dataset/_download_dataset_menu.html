@@ -1,21 +1,30 @@
 {#
-  Partial: Download dataset button + format picker.
+  Partial: the Download button of a dataset (UXA-30). The button itself is a
+  plain link to the ZIP with every format; the toggle beside it opens the
+  format picker, each format with the line its feature says of it.
   Inputs:
     - dataset: the DataSet (uses get_file_total_size_for_human).
     - size (optional): bool, default True; show size in label.
-    - button_class (optional): extra classes for the button.
+    - button_class (optional): extra classes for the buttons.
 #}
 {% from "dataset/_format_menu.html" import format_menu %}
 {% set _size = size if size is defined else True %}
 {% set _button_class = button_class if button_class is defined else 'btn-primary' %}
-<div class="dropdown">
-    <button class="btn {{ _button_class }} dropdown-toggle d-inline-flex align-items-center"
+{% set _url = url_for('dataset.download_dataset', dataset_id=dataset.id) %}
+<div class="btn-group dropdown dataset-download">
+    <a class="btn {{ _button_class }} d-inline-flex align-items-center" href="{{ _url }}" download>
+        {{ icon('download', size=16, class_='me-2') }}
+        {{ _('Download (ZIP)') }}{% if _size %} {{ dataset.get_file_total_size_for_human() }}{% endif %}
+    </a>
+    {% if download_formats() | length > 1 %}
+    <button class="btn {{ _button_class }} dropdown-toggle dropdown-toggle-split"
             type="button"
             data-bs-toggle="dropdown"
             data-bs-auto-close="outside"
-            aria-expanded="false">
-        {{ icon('download', class_='me-2') }}
-        Download dataset{% if _size %} ({{ dataset.get_file_total_size_for_human() }}){% endif %}
+            aria-expanded="false"
+            aria-label="{{ _('Choose the formats') }}"
+            title="{{ _('Choose the formats') }}">
     </button>
-    {{ format_menu(url_for('dataset.download_dataset', dataset_id=dataset.id)) }}
+    {{ format_menu(_url) }}
+    {% endif %}
 </div>

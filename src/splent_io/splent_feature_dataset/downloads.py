@@ -5,6 +5,8 @@ file types the hub takes and what is derived from them (StorageService
 .archive_formats). Their names are the features' that register them, here
 (register_format_label): uvl names "uvl" UVL and its derived formats
 Glencoe, DIMACS and SPLOT. A format nobody names is called by its folder.
+Each may say in a line what it is and what it is for
+(register_format_description), which the menus write under its name.
 
 The archives themselves are hubfile's StorageService's, built from the
 rows of the dataset's files (write_archive): a dataset's ZIP a visitor
@@ -23,6 +25,7 @@ from splent_io.splent_feature_dataset.stacked import storage
 logger = logging.getLogger(__name__)
 
 _labels: dict[str, str] = {}
+_descriptions: dict[str, str] = {}
 
 
 def register_format_label(name: str, label: str) -> None:
@@ -33,6 +36,17 @@ def register_format_label(name: str, label: str) -> None:
 
 def format_label(name: str) -> str:
     return _labels.get(name) or name.replace("_", " ").capitalize()
+
+
+def register_format_description(name: str, text: str) -> None:
+    """Say in a line what the format ``name`` is ("Converted from the UVL,
+    for SPLOT and FeatureIDE"), under its name in the download menus."""
+    _descriptions[name] = text
+
+
+def format_description(name: str) -> str:
+    """What register_format_description says of ``name``, or ""."""
+    return _descriptions.get(name, "")
 
 
 def available_formats() -> List[str]:

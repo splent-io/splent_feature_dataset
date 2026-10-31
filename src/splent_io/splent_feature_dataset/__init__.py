@@ -19,7 +19,10 @@ from splent_io.splent_feature_dataset.access import (
     FILE_ACCESS_OWNER,
     DatasetAccessPolicy,
 )
-from splent_io.splent_feature_dataset.downloads import download_formats
+from splent_io.splent_feature_dataset.downloads import (
+    download_formats,
+    format_description,
+)
 from splent_io.splent_feature_dataset.editing import DatasetCommands
 from splent_io.splent_feature_dataset.lineage import LineageService
 from splent_io.splent_feature_dataset.policy import (
@@ -205,6 +208,7 @@ def init_feature(app):
     # The formats of the download menus, a global: the menus are macros
     # other templates import, which see no context (downloads.py).
     app.add_template_global(download_formats, name="download_formats")
+    app.add_template_global(format_description, name="format_description")
     # The providers the publish dialog offers, when the product has several,
     # and what the pages say of publishing from them: the provider they name,
     # whether its identifiers are DOIs, where its check is (publication.py).
