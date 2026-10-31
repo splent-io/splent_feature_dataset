@@ -27,6 +27,10 @@ def browser():
     close_driver(driver)
 
 
+#: The accept button of the framework's confirmation (splent-ui.js).
+CONFIRM = "[aria-labelledby='splent-confirm-title'] .modal-footer .btn-danger"
+
+
 def test_home_shows_the_sample_datasets(browser):
     host = get_host_for_selenium_testing()
     browser.get(f"{host}/")
@@ -201,23 +205,30 @@ def _authors(browser):
 
 
 def _delete_from_my_datasets(browser, host, title):
+    """Delete the draft titled ``title`` as its owner does: its row's menu,
+    then the framework's confirmation (data-confirm)."""
     browser.get(f"{host}/datasets/list")
     rows = [
-        r for r in browser.find_elements(By.CSS_SELECTOR, "tbody tr") if title in r.text
+        r
+        for r in browser.find_elements(By.CSS_SELECTOR, "#myDatasetsTable tbody tr")
+        if title in r.text
     ]
     for row in rows[:1]:
         _click(
             browser,
-            row.find_element(By.CSS_SELECTOR, "[data-bs-target='#deleteDatasetModal']"),
-        )
-        WebDriverWait(browser, 10).until(
-            EC.visibility_of_element_located((By.ID, "deleteDatasetModal"))
+            row.find_element(By.CSS_SELECTOR, "[aria-label^='More actions for']"),
         )
         _click(
             browser,
-            browser.find_element(By.CSS_SELECTOR, "#deleteDatasetForm [type=submit]"),
+            row.find_element(
+                By.CSS_SELECTOR, "form[action*='/dataset/delete/'] [type=submit]"
+            ),
         )
-        WebDriverWait(browser, 15).until(lambda d: "/datasets/list" in d.current_url)
+        accept = WebDriverWait(browser, 10).until(
+            EC.visibility_of_element_located((By.CSS_SELECTOR, CONFIRM))
+        )
+        _click(browser, accept)
+        WebDriverWait(browser, 15).until(EC.staleness_of(row))
 
 
 def test_a_draft_goes_through_every_step_with_its_authors_in_order(browser, tmp_path):
@@ -281,9 +292,7 @@ def test_a_draft_goes_through_every_step_with_its_authors_in_order(browser, tmp_
             browser.find_element(By.CSS_SELECTOR, "[data-stepper-action=submit]"),
         )
         wait.until(lambda d: "/datasets/list" in d.current_url)
-        table = wait.until(
-            EC.presence_of_element_located((By.ID, "unsynchronizedDatasetsTable"))
-        )
+        table = wait.until(EC.presence_of_element_located((By.ID, "myDatasetsTable")))
         link = [a for a in table.find_elements(By.TAG_NAME, "a") if a.text == title][0]
 
         browser.get(link.get_attribute("href"))
@@ -302,17 +311,12 @@ def test_my_datasets_draws_plain_tables_and_its_dialogs(browser):
     assert not browser.execute_script(
         "return typeof window.jQuery !== 'undefined' && !!jQuery.fn.DataTable"
     )
-    row = browser.find_element(By.CSS_SELECTOR, "#synchronizedDatasetsTable tbody tr")
-    toggle = row.find_element(By.CSS_SELECTOR, ".dropdown-toggle")
+    row = browser.find_element(
+        By.CSS_SELECTOR, "#myDatasetsTable tbody tr[data-status='published']"
+    )
+    toggle = row.find_element(By.CSS_SELECTOR, "[aria-label^='More actions for']")
     _click(browser, toggle)
-    menu = row.find_element(By.CSS_SELECTOR, "[data-download-menu]")
+    menu = row.find_element(By.CSS_SELECTOR, ".dropdown-menu")
     WebDriverWait(browser, 10).until(lambda d: menu.is_displayed())
     _assert_opens_by_its_toggle(browser, toggle, menu)
-    assert [
-        b.get_attribute("value") for b in menu.find_elements(By.TAG_NAME, "input")
-    ] == [
-        "uvl",
-        "glencoe",
-        "dimacs",
-        "splot",
-    ]
+    assert "Download (ZIP)" in menu.text

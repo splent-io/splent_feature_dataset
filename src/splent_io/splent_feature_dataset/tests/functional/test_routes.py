@@ -816,7 +816,7 @@ def test_the_format_menus_are_bootstrap_dropdowns(
     _, dataset_id = _setup(test_client, make_user, make_dataset)
     login()
 
-    for page in (DOI_PAGE, "/datasets/list"):
+    for page in (DOI_PAGE,):
         body = test_client.get(page).data.decode()
         menus = _format_menus(body)
 
@@ -855,19 +855,20 @@ def test_the_list_menus_escape_the_scrolling_table(
     login()
 
     body = test_client.get("/datasets/list").data.decode()
-    menus = [m for m in _format_menus(body) if m["url"] != "/datasets/download/all"]
+    toggles = re.findall(r'<button\b[^>]*aria-label="More actions for[^>]*>', body)
 
-    assert len(menus) == 2
-    for menu in menus:
-        assert """data-bs-popper-config='{"strategy":"fixed"}'""" in menu["toggle"]
+    assert len(toggles) == 2
+    for toggle in toggles:
+        assert """data-bs-popper-config='{"strategy":"fixed"}'""" in toggle
 
 
 def test_my_datasets_needs_no_jquery_datatables_or_toastr(
     test_client, make_user, make_dataset, login
 ):
     # The previous shell loaded jQuery, DataTables and toastr for this page;
-    # AdminKit loads none of them, so the tables are plain Bootstrap tables
-    # and the answers of the sync buttons show as Bootstrap toasts.
+    # AdminKit loads none of them, so the list is a plain Bootstrap table,
+    # and what publishing answers is said in its dialog or, once done, in a
+    # banner over the list (UXA-50), never in a toast.
     with test_client.application.app_context():
         user = make_user()
         make_dataset(user)
@@ -879,10 +880,10 @@ def test_my_datasets_needs_no_jquery_datatables_or_toastr(
     assert '$("' not in body
     assert "DataTable" not in body
     assert "toastr" not in body
-    assert 'id="datasetToasts"' in body
-    # Bootstrap's toasts, from the page's bundle (assets/js/my_datasets.js).
+    assert "datasetToasts" not in body
+    assert 'id="syncError"' in body
     assert "/dataset/dist/my_datasets.bundle.js" in body
-    assert body.count('class="table table-hover align-middle mb-0 dataset-table"') == 2
+    assert body.count('id="myDatasetsTable"') == 1
 
 
 def test_my_datasets_buttons_carry_their_addresses(
@@ -896,10 +897,10 @@ def test_my_datasets_buttons_carry_their_addresses(
 
     body = test_client.get("/datasets/list").data.decode()
 
-    # A published dataset is never deleted (DL-2): its row's button is off.
-    assert f'data-delete-url="/dataset/delete/{published_id}"' not in body
+    # A published dataset is never deleted (DL-2): its row has no delete.
+    assert f'action="/dataset/delete/{published_id}"' not in body
     assert "A published dataset cannot be deleted" in body
-    assert f'data-delete-url="/dataset/delete/{local_id}"' in body
+    assert f'action="/dataset/delete/{local_id}"' in body
     assert f'data-retry-url="/datasets/retry-sync/{published_id}"' in body
     assert f'data-sync-url="/datasets/sync/{local_id}"' in body
     # The check of the dataset's provider, where the provider says it is.
@@ -907,30 +908,115 @@ def test_my_datasets_buttons_carry_their_addresses(
     assert "/zenodo/test" not in body
 
 
-def test_my_datasets_icon_buttons_say_what_they_do(
+def _rows(body):
+    """The rows of My datasets, by the title each links."""
+    rows = re.findall(r'<tr role="row" id="dataset-\d+".*?</tr>', body, re.S)
+    return {
+        re.search(r'class="fw-semibold">([^<]+)<', row).group(1): row for row in rows
+    }
+
+
+def test_my_datasets_says_each_status_in_words(
     test_client, make_user, make_dataset, login
 ):
+    # UXA-49: one list, a status in words, one action in words per row and
+    # a menu for the rest, named for the dataset it acts on.
     with test_client.application.app_context():
         user = make_user()
-        make_dataset(user, metadata_synced=False)
-        make_dataset(user, doi=None, title="Local one")
+        make_dataset(user, title="Out there")
+        make_dataset(user, doi=None, title="Still mine")
+        failed = make_dataset(user, doi=None, title="Went wrong")
+        failed.status = "failed"
+        failed.publication_error = {"message": "It timed out."}
+        db.session.commit()
+    login()
+
+    rows = _rows(test_client.get("/datasets/list").data.decode())
+
+    assert set(rows) == {"Out there", "Still mine", "Went wrong"}
+    assert ">Published<" in rows["Out there"] and ">View<" in rows["Out there"]
+    assert ">Draft<" in rows["Still mine"] and "btn-sync" in rows["Still mine"]
+    assert ">Not published<" in rows["Went wrong"]
+    assert "It timed out." in rows["Went wrong"]
+    assert "Try again" in rows["Went wrong"]
+    for title, row in rows.items():
+        assert f'aria-label="More actions for {title}"' in row
+        assert 'class="splent-icon' in row
+        assert "<time datetime=" in row
+
+
+def test_my_datasets_filters_by_status(test_client, make_user, make_dataset, login):
+    with test_client.application.app_context():
+        user = make_user()
+        make_dataset(user, title="Out there")
+        make_dataset(user, doi=None, title="Still mine")
+    login()
+
+    drafts = test_client.get("/datasets/list?status=draft").data.decode()
+    every = test_client.get("/datasets/list?status=nonsense").data.decode()
+
+    assert set(_rows(drafts)) == {"Still mine"}
+    assert re.search(r'href="/datasets/list\?status=draft" aria-current="page"', drafts)
+    assert set(_rows(every)) == {"Out there", "Still mine"}
+
+
+def test_my_datasets_with_nothing_says_how_to_begin(test_client, make_user, login):
+    with test_client.application.app_context():
+        make_user()
     login()
 
     body = test_client.get("/datasets/list").data.decode()
-    buttons = re.findall(
-        r"<(?:a|button)\b[^>]*dataset-icon-btn[^>]*>.*?</(?:a|button)>", body, re.S
-    )
 
-    assert len(buttons) >= 8
-    for button in buttons:
-        assert "aria-label=" in button.split(">", 1)[0], button
-        assert 'class="splent-icon' in button or "dataset-provider-mark" in button
-    assert "ki-duotone" not in "".join(buttons)
+    assert "You have no datasets yet" in body
+    assert "Upload your first dataset" in body
+    assert 'id="myDatasetsTable"' not in body
+
+
+def test_my_datasets_says_how_the_publication_went(
+    test_client, make_user, make_dataset, login
+):
+    # Where the publish dialog goes once a dataset is published (?done=).
+    with test_client.application.app_context():
+        user = make_user()
+        published_id = make_dataset(user, title="Out there").id
+        other_id = make_dataset(make_user("else@example.com"), title="Theirs").id
+    login()
+
+    body = test_client.get(f"/datasets/list?done={published_id}").data.decode()
+    theirs = test_client.get(f"/datasets/list?done={other_id}").data.decode()
+
+    banner = body[
+        body.index('id="datasetDone"') : body.index('class="card dataset-list"')
+    ]
+    assert "Out there" in banner and "is published." in banner
+    assert "10.1234/test1" in banner
+    assert 'id="datasetDone"' not in theirs
+
+
+def test_the_publish_dialog_sums_up_the_draft(
+    test_client, make_user, make_dataset, login
+):
+    # UXA-51: what is about to be published, before it is.
+    with test_client.application.app_context():
+        draft_id = make_dataset(make_user(), doi=None, title="Still mine").id
+    login()
+
+    body = test_client.get("/datasets/list").data.decode()
+    summary = body[body.index(f'id="publish-summary-{draft_id}"') :].split(
+        "</template>"
+    )[0]
+
+    assert "Still mine" in summary
+    assert "Ada Lovelace" in summary
+    assert "Creative Commons Attribution 4.0" in summary
+    assert f"/datasets/{draft_id}/draft/" in summary
 
 
 def test_the_dataset_page_draws_its_actions_with_icons(
     test_client, make_user, make_dataset, login
 ):
+    # Its links in words, each with its icon (UXA-31), and its owner's
+    # actions apart from them (UXA-35).
     _setup(
         test_client,
         make_user,

@@ -270,8 +270,10 @@ def test_my_datasets_shows_what_the_version_changes_before_it_is_published(
     page = test_client.get("/datasets/list").data.decode()
 
     assert "Publish version 2" in page
-    assert "data-version-changes=" in page
-    assert "sub/b.uvl" in page
+    assert "New version of a published dataset" in page
+    summary = page[page.index('id="publish-summary-') :].split("</template>")[0]
+    assert "Version 2 holds" in summary
+    assert "sub/b.uvl" in summary
 
 
 def test_a_version_draft_is_published_as_a_version_of_its_record(

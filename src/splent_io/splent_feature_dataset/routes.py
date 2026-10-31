@@ -28,6 +28,7 @@ from splent_io.splent_feature_dataset import fair_metadata
 from splent_io.splent_feature_dataset.models import (
     WITHDRAWAL_REASON_LABELS,
     DataSet,
+    DatasetStatus,
 )
 from splent_io.splent_feature_dataset.stacked import optional
 
@@ -47,28 +48,61 @@ ds_view_record_service = service_proxy("DSViewRecordService")
 ds_download_record_service = service_proxy("DSDownloadRecordService")
 
 
+#: The groups My datasets filters by, in the order of its filter (UXA-49).
+LIST_GROUPS = ("draft", "review", "published", "withdrawn")
+
+
+def list_group(dataset: DataSet) -> str:
+    """The group of My datasets ``dataset`` is in: a draft (publishing, or
+    whose publication failed, too), one in review, published (its changes
+    on its provider or not) or withdrawn."""
+    if dataset.is_withdrawn():
+        return "withdrawn"
+    if dataset.is_published() or dataset.is_synchronized():
+        return "published"
+    if dataset.get_status() in (DatasetStatus.SUBMITTED, DatasetStatus.APPROVED):
+        return "review"
+    return "draft"
+
+
 @dataset_bp.route("/datasets/list", methods=["GET"])
 @login_required
 def list_dataset():
-    """My datasets: the published, and the drafts. The publish dialog of a
-    version draft says what it changes in the files of the version it
-    comes from (DL-4), and that of a draft whose credit names co-authors
-    without their declaration asks for it (D18)."""
-    local_datasets = dataset_service.get_unsynchronized_datasets_by_user(
+    """My datasets: one list, the latest change first, filtered by group
+    (?status=draft). The publish dialog of a version draft says what it
+    changes in the files of the version it comes from (DL-4), and that of a
+    draft whose credit names co-authors without their declaration asks for
+    it (D18). ?done=<id>, where the page goes once a dataset is sent to
+    publish, says how that went, from the dataset's own state."""
+    drafts = dataset_service.get_unsynchronized_datasets_by_user(current_user.id)
+    datasets = drafts + dataset_service.get_synchronized_datasets_by_user(
         current_user.id
     )
+    datasets.sort(key=lambda d: d.updated_at or d.created_at, reverse=True)
+    rows = [(dataset, list_group(dataset)) for dataset in datasets]
+    counts = {group: 0 for group in LIST_GROUPS}
+    for _dataset, group in rows:
+        counts[group] += 1
+    status = request.args.get("status")
+    if status not in LIST_GROUPS:
+        status = None
+    done_id = request.args.get("done", type=int)
     return render_template(
         "dataset/list_datasets.html",
-        datasets=dataset_service.get_synchronized_datasets_by_user(current_user.id),
-        local_datasets=local_datasets,
+        rows=[row for row in rows if status is None or row[1] == status],
+        counts=counts,
+        total=len(rows),
+        status=status,
+        done=next((d for d in datasets if d.id == done_id), None),
+        license=fair_metadata.dataset_license(),
         version_changes={
             dataset.id: lineage.changes(dataset)
-            for dataset in local_datasets
+            for dataset in drafts
             if dataset.dataset_origin_id is not None
         },
         undeclared={
             dataset.id
-            for dataset in local_datasets
+            for dataset in drafts
             if credits.needs_declaration(dataset) and not credits.is_declared(dataset)
         },
         declaration_text=credits.DECLARATION_TEXT,

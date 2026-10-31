@@ -688,20 +688,10 @@
     display: none;
 }
 
-/* The initial of a dataset's provider (the Z of Zenodo) on the retry
-   buttons and their dialog. */
-.dataset-provider-mark {
-    font-family: sans-serif;
-    font-size: 1rem;
-    font-weight: 700;
-    line-height: 1;
-}
-
-.dataset-provider-mark-lg {
-    font-size: 1.6rem;
-}
-
-/* ── My datasets (dataset/list_datasets.html) ─────────────────────────── */
+/* ── My datasets (dataset/list_datasets.html) ─────────────────────────────
+   One list: a table on a wide screen, a card per row on a narrow one,
+   with the status in words in the colour of its tone, a filter by status
+   and, in each row, one action in words and a menu for the rest. ──────── */
 
 .dataset-table thead th {
     font-size: 0.75rem;
@@ -712,8 +702,258 @@
     white-space: nowrap;
 }
 
+.dataset-filter {
+    gap: 0.25rem;
+}
+
+.dataset-filter .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.35rem 0.75rem;
+}
+
+.dataset-filter-count {
+    min-width: 1.5rem;
+    padding: 0 0.4rem;
+    border-radius: 999px;
+    background: var(--bs-secondary-bg, #e9ecef);
+    color: var(--bs-body-color, #1f2933);
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.dataset-filter .nav-link.active .dataset-filter-count {
+    background: rgba(255, 255, 255, 0.25);
+    color: inherit;
+}
+
+.dataset-list-table td {
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+}
+
+.dataset-list-title {
+    min-width: 16rem;
+    max-width: 32rem;
+}
+
+.dataset-list-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    margin-top: 0.15rem;
+    font-size: 0.8125rem;
+    color: var(--dataset-muted);
+}
+
+.dataset-list-note {
+    display: flex;
+    gap: 0.35rem;
+    align-items: flex-start;
+    margin: 0.4rem 0 0;
+    font-size: 0.8125rem;
+    color: var(--dataset-muted);
+}
+
+.dataset-list-note .splent-icon {
+    flex: none;
+    margin-top: 0.15rem;
+}
+
+.dataset-list-note-danger {
+    color: var(--bs-danger-text-emphasis, #842029);
+}
+
+.dataset-list-note-warning {
+    color: var(--bs-warning-text-emphasis, #664d03);
+}
+
+.dataset-list-pid {
+    max-width: 14rem;
+    font-size: 0.875rem;
+}
+
 .dataset-row-actions {
-    min-width: 11rem;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+}
+
+.dataset-row-actions .btn {
+    white-space: nowrap;
+}
+
+/* The menu's button as tall as the action beside it. */
+.dataset-row-actions .dropdown {
+    display: flex;
+}
+
+.dataset-row-actions .dataset-icon-btn {
+    width: 2.25rem;
+    height: auto;
+}
+
+.dataset-row-actions form {
+    margin: 0;
+}
+
+.dataset-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.15rem 0.6rem;
+    border: 1px solid;
+    border-radius: 999px;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.dataset-status::before {
+    content: "";
+    width: 0.45rem;
+    height: 0.45rem;
+    border-radius: 50%;
+    background: currentColor;
+}
+
+.dataset-status-neutral {
+    color: var(--bs-secondary-text-emphasis, #2b2f32);
+    background: var(--bs-secondary-bg-subtle, #e2e3e5);
+    border-color: var(--bs-secondary-border-subtle, #c4c8cb);
+}
+
+.dataset-status-success {
+    color: var(--bs-success-text-emphasis, #0a3622);
+    background: var(--bs-success-bg-subtle, #d1e7dd);
+    border-color: var(--bs-success-border-subtle, #a3cfbb);
+}
+
+.dataset-status-info {
+    color: var(--bs-info-text-emphasis, #055160);
+    background: var(--bs-info-bg-subtle, #cff4fc);
+    border-color: var(--bs-info-border-subtle, #9eeaf9);
+}
+
+.dataset-status-warning {
+    color: var(--bs-warning-text-emphasis, #664d03);
+    background: var(--bs-warning-bg-subtle, #fff3cd);
+    border-color: var(--bs-warning-border-subtle, #ffe69c);
+}
+
+.dataset-status-danger {
+    color: var(--bs-danger-text-emphasis, #58151c);
+    background: var(--bs-danger-bg-subtle, #f8d7da);
+    border-color: var(--bs-danger-border-subtle, #f1aeb5);
+}
+
+.dataset-list-empty p {
+    max-width: 32rem;
+}
+
+/* The publish dialog's summary of the draft. */
+.dataset-publish-summary {
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--bs-border-color, #dbdfe9);
+    border-radius: 6px;
+}
+
+.dataset-publish-summary > div {
+    display: grid;
+    grid-template-columns: 6rem 1fr;
+    gap: 0.75rem;
+}
+
+.dataset-publish-summary dt {
+    font-weight: 600;
+    color: var(--bs-secondary-color, #64748b);
+}
+
+.dataset-publish-summary dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dataset-publish-declaration {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    margin-top: 1rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--bs-border-color, #dbdfe9);
+    border-radius: 6px;
+}
+
+.dataset-publish-declaration .form-check-input {
+    flex: none;
+    margin: 0.1rem 0 0;
+}
+
+.dataset-publish-changes {
+    margin-top: 0.75rem;
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+
+/* A card per row on a narrow screen: each cell under its column's name. */
+@media (max-width: 767.98px) {
+    .dataset-list-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+    }
+
+    .dataset-list-table,
+    .dataset-list-table tbody,
+    .dataset-list-table tr,
+    .dataset-list-table td {
+        display: block;
+        width: 100%;
+        max-width: none;
+    }
+
+    .dataset-list-table tr {
+        padding: 0.85rem 1rem;
+        border-bottom: 1px solid var(--bs-border-color, #dbdfe9);
+    }
+
+    .dataset-list-table td {
+        padding: 0.2rem 0;
+        border: 0;
+    }
+
+    .dataset-list-table td[data-label] {
+        display: flex;
+        gap: 0.75rem;
+        align-items: baseline;
+    }
+
+    .dataset-list-table td[data-label]::before {
+        content: attr(data-label);
+        flex: none;
+        width: 7rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--dataset-muted);
+    }
+
+    .dataset-list-title {
+        min-width: 0;
+        padding-bottom: 0.5rem !important;
+    }
+
+    .dataset-row-actions {
+        justify-content: flex-start;
+        padding-top: 0.5rem;
+    }
 }
 
 /* ── Dataset page (dataset/view_dataset.html) ─────────────────────────────

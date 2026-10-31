@@ -1,292 +1,364 @@
 {% extends shell('app') %}
-{% from "dataset/_format_menu.html" import format_menu %}
 {% set title = "My datasets" %}
-{#- What the route says of the drafts: the changes of each version draft, and
+{#- What the route gives (routes.list_dataset): the rows, each dataset with
+    its group (draft, review, published, withdrawn), the count of each group,
+    the group the page is filtered by, the dataset ?done= names, the license
+    every dataset is published under, the changes of each version draft and
     the drafts whose credit still lacks the declaration of its co-authors. -#}
+{% set rows = rows if rows is defined else [] %}
+{% set counts = counts if counts is defined else {} %}
+{% set total = total if total is defined else rows | length %}
+{% set status = status if status is defined else none %}
+{% set done = done if done is defined else none %}
 {% set version_changes = version_changes if version_changes is defined else {} %}
 {% set undeclared = undeclared if undeclared is defined else [] %}
 {% set declaration_text = declaration_text if declaration_text is defined else "" %}
 {#- What the page says of publishing, from the providers the product installs
-    (publication.py): the one it names (Zenodo, this hub), whether a draft is
-    synchronized with it, as with Zenodo, whose record keeps the metadata, or
-    just published (local_publication), and whether its identifiers are DOIs. -#}
+    (publication.py): the one it names (Zenodo, this hub), whether it keeps a
+    copy of the metadata to send changes to, as Zenodo does, and whether its
+    identifiers are DOIs. -#}
 {% set _provider = publication_provider() %}
 {% set _publisher = (_provider.label or _provider.name) if _provider else '' %}
 {% set _syncs = _provider is not none and _provider.syncs_metadata %}
 {% set _identifier = 'DOI' if publication_mints_dois() else _('identifier') %}
-{% set _publish_label = _('Sync to %(provider)s and make public', provider=_publisher) if _syncs else _('Publish') %}
-{#- Whether a published dataset of the page has changes its provider did not
-    take: only then does the page hold the retry dialog, which the page's
-    script drives when it finds it. -#}
-{% set _retry = namespace(any=false) %}
-{% for dataset in datasets or [] %}{% if dataset.syncs_metadata() and not dataset.is_metadata_synchronized() and not dataset.is_withdrawn() %}{% set _retry.any = true %}{% endif %}{% endfor %}
+{% set _can_publish = endpoint_exists('dataset.sync_dataset') %}
+{% set _groups = [
+    ('draft', _('Drafts')),
+    ('review', _('In review')),
+    ('published', _('Published')),
+    ('withdrawn', _('Withdrawn')),
+] %}
+{#- Whether a row has changes its provider did not take: only then does the
+    page hold the dialog that sends them again. -#}
+{% set _retry = namespace(any=false, published=false) %}
+{% for dataset, group in rows %}
+{% if group == 'published' %}{% set _retry.published = true %}{% endif %}
+{% if group == 'published' and dataset.syncs_metadata() and not dataset.is_metadata_synchronized() %}{% set _retry.any = true %}{% endif %}
+{% endfor %}
 
-{#- The buttons of a row: square, icon-only, named by their aria-label. -#}
-{% macro delete_button(dataset) -%}
-{% if dataset.is_deletable() %}
-<button type="button"
-        class="btn btn-sm btn-outline-danger dataset-icon-btn"
-        title="Delete dataset"
-        aria-label="Delete dataset"
-        data-bs-toggle="modal"
-        data-bs-target="#deleteDatasetModal"
-        data-dataset-title="{{ dataset.ds_meta_data.title }}"
-        data-delete-url="{{ url_for('dataset.delete_dataset', dataset_id=dataset.id) }}">
-    {{ icon('trash-2', size=16) }}
-</button>
-{% else %}
-{#- A disabled button sends no events, so the tooltip goes on a wrapper. -#}
-<span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip"
-      title="{{ _('A published dataset cannot be deleted: its %(identifier)s has to keep leading to it. An administrator can withdraw it', identifier='DOI' if dataset.has_doi() else _('identifier')) }}">
-    <button type="button" class="btn btn-sm btn-outline-danger dataset-icon-btn" disabled aria-label="Delete dataset">
-        {{ icon('trash-2', size=16) }}
-    </button>
-</span>
+{#- The status of a row, in words, in the colour of its tone. -#}
+{% macro status_badge(dataset, group) -%}
+{% if group == 'withdrawn' %}{% set label, tone = _('Withdrawn'), 'neutral' %}
+{% elif group == 'published' %}{% set label, tone = _('Published'), 'success' %}
+{% elif dataset.status == 'submitted' %}{% set label, tone = _('In review'), 'warning' %}
+{% elif dataset.status == 'approved' %}{% set label, tone = _('Approved'), 'info' %}
+{% elif dataset.status == 'publishing' %}{% set label, tone = _('Publishing'), 'info' %}
+{% elif dataset.status == 'failed' %}{% set label, tone = _('Not published'), 'danger' %}
+{% else %}{% set label, tone = _('Draft'), 'neutral' %}
 {% endif %}
+<span class="dataset-status dataset-status-{{ tone }}">{{ label }}</span>
 {%- endmacro %}
 
-{% macro download_dropdown(dataset) -%}
-<div class="dropdown d-inline-block">
-    <button class="btn btn-sm btn-outline-success dataset-icon-btn dropdown-toggle"
-            type="button"
-            title="Download"
-            aria-label="Download"
-            data-bs-toggle="dropdown"
-            data-bs-auto-close="outside"
-            data-bs-popper-config='{"strategy":"fixed"}'
-            aria-expanded="false">
-        {{ icon('download', size=16) }}
-    </button>
-    {% if caller %}
-    {#- Rendered here: inside the call block below, caller is that block's. -#}
-    {% set below = caller() %}
-    {% call format_menu(url_for('dataset.download_dataset', dataset_id=dataset.id)) %}{{ below }}{% endcall %}
-    {% else %}
-    {{ format_menu(url_for('dataset.download_dataset', dataset_id=dataset.id)) }}
-    {% endif %}
-</div>
+{#- Where a row leads: the public page of what has an identifier, the draft
+    page of the rest. -#}
+{% macro view_url(dataset, group) -%}
+{{ dataset.landing_url() if group in ('published', 'withdrawn') else url_for('dataset.view_draft', dataset_id=dataset.id) }}
+{%- endmacro %}
+
+{#- A few names of a list of paths, and how many more. -#}
+{% macro some_paths(paths) -%}
+{{ paths[:5] | join(', ') }}{% if paths | length > 5 %} {{ _('and %(n)s more', n=paths | length - 5) }}{% endif %}
 {%- endmacro %}
 
 {% block breadcrumb %}
-
 <ol class="breadcrumb">
     <li class="breadcrumb-item"><a href="/">Home</a></li>
     <li class="breadcrumb-item active" aria-current="page">My datasets</li>
 </ol>
-
 {% endblock %}
 
 {% block content %}
 
-{% if datasets %}
-<div class="card mb-4">
-    <div class="card-header">
-        <h2 class="card-title h5 mb-0">{{ _('Synchronized datasets') if _syncs else _('Published datasets') }}</h2>
+{#- How the last publication went, said by the dataset's own state, once
+    the page comes back from it (?done=<id>, &what=changes for changes sent
+    again to the provider). -#}
+{% if done %}
+{% set _done_group = 'published' if done.is_published() or done.is_synchronized() else done.status %}
+{% set _done_tone = 'success' if _done_group == 'published' else ('danger' if _done_group == 'failed' else 'info') %}
+<div class="alert alert-{{ _done_tone }} alert-dismissible d-flex gap-2 align-items-start" role="status" id="datasetDone" tabindex="-1">
+    {{ icon('circle-check' if _done_tone == 'success' else ('circle-alert' if _done_tone == 'danger' else 'info'), size=20, class_='flex-shrink-0 mt-1') }}
+    <div>
+        <strong>{{ done.ds_meta_data.title }}</strong>
+        {% if _done_group == 'published' and request.args.get('what') == 'changes' %}
+            {{ _('Its changes are on %(provider)s now.', provider=done.provider_label()) }}
+        {% elif _done_group == 'published' %}
+            {{ _('is published.') }}
+            {% if done.get_pid() %}{{ _('Its %(identifier)s is', identifier=done.identifier_label()) }}
+            <a href="{{ done.landing_url() }}" class="alert-link text-break">{{ done.get_pid() }}</a>.{% endif %}
+        {% elif _done_group == 'submitted' %}
+            {{ _('is waiting for review. A curator looks at it before it is published.') }}
+        {% elif _done_group == 'publishing' %}
+            {{ _('is being published. Reload this page in a minute to see its %(identifier)s.', identifier=_identifier) }}
+        {% elif _done_group == 'failed' %}
+            {{ _('was not published.') }} {{ (done.publication_error or {}).get('message') or '' }}
+        {% endif %}
     </div>
-    <div class="card-body">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 dataset-table" id="synchronizedDatasetsTable">
-                <thead>
-                    <tr>
-                        <th scope="col">Title</th>
-                        <th scope="col">Publication type</th>
-                        <th scope="col">{{ _('Dataset DOI') if _identifier == 'DOI' else _('Identifier') }}</th>
-                        <th scope="col">Created at</th>
-                        <th scope="col">Options</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for dataset in datasets %}
-                    <tr>
-                        <td>
-                            <a href="{{ dataset.landing_url() }}">{{ dataset.ds_meta_data.title }}</a>
-                            {% if dataset.dataset_version > 1 %}
-                                <span class="badge text-bg-primary ms-2"
-                                      title="Latest of {{ dataset.dataset_version }} versions">v{{ dataset.dataset_version }}</span>
-                            {% endif %}
-                            {% if dataset.is_anonymous() %}
-                                <span class="badge text-bg-warning ms-2">Anonymous</span>
-                            {% endif %}
-                            {% if dataset.is_withdrawn() %}
-                                <span class="badge text-bg-secondary ms-2" title="{{ dataset.withdrawal_label() }}">Withdrawn</span>
-                            {% elif not dataset.is_metadata_synchronized() %}
-                                <span class="badge text-bg-danger ms-2">{{ _('Pending %(provider)s sync', provider=dataset.provider_label()) }}</span>
-                            {% endif %}
-                            {# The counts come from the rating feature, when installed. #}
-                            {% if dataset.ds_meta_data.dataset_doi and dataset_rating_counts is defined %}
-                                {% set _rating = dataset_rating_counts(dataset) %}
-                                <span class="text-muted small ms-2 text-nowrap" title="Community rating">
-                                    {{ icon('thumbs-up', size=12) }}<span class="visually-hidden">Likes:</span> {{ _rating.likes }}
-                                    {{ icon('thumbs-down', size=12, class_='ms-1') }}<span class="visually-hidden">Dislikes:</span> {{ _rating.dislikes }}
-                                </span>
-                            {% endif %}
-                        </td>
-                        <td>{{ dataset.get_publication() }}</td>
-                        <td>
-                            <a href="{{ dataset.landing_url() }}" target="_blank" rel="noopener">{{ dataset.landing_url() }}</a>
-                        </td>
-                        <td class="text-nowrap">{{ dataset.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
-                        <td>
-                            <div class="d-flex flex-wrap gap-1 dataset-row-actions">
-                                <a href="{{ dataset.landing_url() }}" class="btn btn-sm btn-outline-info dataset-icon-btn" title="View" aria-label="View">
-                                    {{ icon('eye', size=16) }}
-                                </a>
-                                {#- A withdrawn dataset is its tombstone: nothing to edit or download. -#}
-                                {% if endpoint_exists('dataset.edit_metadata') and not dataset.is_withdrawn() %}
-                                <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
-                                   class="btn btn-sm btn-outline-primary dataset-icon-btn"
-                                   title="Edit metadata" aria-label="Edit metadata">
-                                    {{ icon('edit-2', size=16) }}
-                                </a>
-                                {% endif %}
-                                {% if endpoint_exists('dataset.delete_dataset') %}
-                                    {{ delete_button(dataset) }}
-                                {% endif %}
-                                {#- A change only a provider that keeps a copy of the
-                                    metadata (zenodo) did not take, to send again, once
-                                    the provider's check says it answers. -#}
-                                {% if endpoint_exists('dataset.retry_sync_dataset') and dataset.syncs_metadata() and not dataset.is_metadata_synchronized() and not dataset.is_withdrawn() %}
-                                {% set _label = dataset.provider_label() %}
-                                <button type="button"
-                                        class="btn btn-sm btn-outline-warning dataset-icon-btn btn-retry-sync"
-                                        data-retry-url="{{ url_for('dataset.retry_sync_dataset', dataset_id=dataset.id) }}"
-                                        data-health-url="{{ publication_health_url(dataset) or '' }}"
-                                        data-provider="{{ _label }}"
-                                        title="{{ _('Retry sync to %(provider)s', provider=_label) }}"
-                                        aria-label="{{ _('Retry sync to %(provider)s', provider=_label) }}"
-                                        data-bs-toggle="tooltip"
-                                        data-bs-placement="top">
-                                    <span class="dataset-provider-mark" aria-hidden="true">{{ _label[:1] | upper }}</span>
-                                </button>
-                                {% endif %}
-                                {% if not dataset.is_withdrawn() %}
-                                {% call download_dropdown(dataset) %}
-                                    {#- uvlhub 2.12's BibTeX address, citation's or this feature's. -#}
-                                    {% set _bibtex = citation_endpoint('export_bibtex') %}
-                                    {% if dataset.ds_meta_data.dataset_doi and _bibtex %}
-                                    <a href="{{ url_for(_bibtex, dataset_id=dataset.id) }}"
-                                       class="btn btn-outline-secondary btn-sm w-100 mt-2"
-                                       title="Export as BibTeX">BibTeX</a>
-                                    {% endif %}
-                                {% endcall %}
-                                {% endif %}
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+{% endif %}
+
+{% if total == 0 %}
+{#- Nothing yet: what the page is for, and how to begin. -#}
+<div class="card dataset-list-empty">
+    <div class="card-body text-center py-5">
+        {{ icon('database', size=40, class_='text-body-secondary mb-3') }}
+        <h2 class="h5">{{ _('You have no datasets yet') }}</h2>
+        <p class="text-body-secondary mx-auto mb-4">
+            {% if publication_mints_dois() %}
+            {{ _('Upload your models, describe them and publish them with a DOI, so others can find, download and cite them.') }}
+            {% else %}
+            {{ _('Upload your files, describe them and publish them, so others can find, download and cite them.') }}
+            {% endif %}
+        </p>
+        {% if endpoint_exists('dataset.create_dataset') %}
+        <a href="{{ url_for('dataset.create_dataset') }}" class="btn btn-primary">
+            {{ icon('upload', size=16, class_='me-1') }} {{ _('Upload your first dataset') }}
+        </a>
+        {% endif %}
     </div>
 </div>
 {% else %}
-<div class="alert alert-warning d-flex align-items-center gap-2">
-    {{ icon('database', size=18) }}
-    <span>
-        {{ _('No synchronized datasets found.') if _syncs else _('No published datasets found.') }}
-        {% if endpoint_exists('dataset.create_dataset') %}<a href="{{ url_for('dataset.create_dataset') }}" class="alert-link ms-1">Upload one</a>.{% endif %}
-    </span>
-</div>
-{% endif %}
 
-
-{% if local_datasets %}
-<div class="card">
-    <div class="card-header">
-        <h2 class="card-title h5 mb-0">{{ _('Unsynchronized datasets') if _syncs else _('Drafts') }}</h2>
+<div class="card dataset-list">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <nav aria-label="{{ _('Filter by status') }}">
+            <ul class="nav nav-pills dataset-filter">
+                <li class="nav-item">
+                    <a class="nav-link{{ ' active' if not status }}" href="{{ url_for('dataset.list_dataset') }}"{% if not status %} aria-current="page"{% endif %}>
+                        {{ _('All') }} <span class="dataset-filter-count">{{ total }}</span>
+                    </a>
+                </li>
+                {% for key, label in _groups if counts.get(key) or status == key %}
+                <li class="nav-item">
+                    <a class="nav-link{{ ' active' if status == key }}" href="{{ url_for('dataset.list_dataset', status=key) }}"{% if status == key %} aria-current="page"{% endif %}>
+                        {{ label }} <span class="dataset-filter-count">{{ counts.get(key, 0) }}</span>
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+        </nav>
+        {% if endpoint_exists('dataset.create_dataset') %}
+        <a href="{{ url_for('dataset.create_dataset') }}" class="btn btn-primary btn-sm">
+            {{ icon('upload', size=16, class_='me-1') }} {{ _('Upload dataset') }}
+        </a>
+        {% endif %}
     </div>
-    <div class="card-body">
-        <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0 dataset-table" id="unsynchronizedDatasetsTable">
-                <thead>
-                    <tr>
-                        <th scope="col">Title</th>
-                        <th scope="col">Publication type</th>
-                        <th scope="col">Created at</th>
-                        <th scope="col">Options</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for dataset in local_datasets %}
-                    <tr>
-                        <td>
-                            <a href="{{ url_for('dataset.view_draft', dataset_id=dataset.id) }}">{{ dataset.ds_meta_data.title }}</a>
-                            {% if dataset.status == 'publishing' %}
-                                <span class="badge text-bg-primary ms-2">Publishing</span>
-                            {% elif dataset.status == 'submitted' %}
-                                <span class="badge text-bg-warning ms-2" title="A curator looks at it before it is published">Waiting for review</span>
-                            {% elif dataset.status == 'approved' %}
-                                <span class="badge text-bg-success ms-2" title="A curator approved it: it is published shortly">Approved</span>
-                            {% elif dataset.status == 'failed' %}
-                                <span class="badge text-bg-danger ms-2" title="The publication did not finish: it can be tried again">Publication failed</span>
-                            {% else %}
-                                <span class="badge text-bg-info ms-2">{{ _('Unsynchronized') if _syncs else _('Draft') }}</span>
-                            {% endif %}
-                            {% if dataset.is_anonymous() %}
-                                <span class="badge text-bg-warning ms-2">Anonymous</span>
-                            {% endif %}
-                            {% if dataset.id in version_changes %}
-                                <span class="badge text-bg-primary ms-2" title="A new version of a published dataset, a draft until it is published">Version {{ dataset.dataset_version }}</span>
-                            {% endif %}
-                        </td>
-                        <td>{{ dataset.get_publication() }}</td>
-                        <td class="text-nowrap">{{ dataset.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
-                        <td>
-                            <div class="d-flex flex-wrap gap-1 dataset-row-actions">
-                                <a href="{{ url_for('dataset.view_draft', dataset_id=dataset.id) }}"
-                                   class="btn btn-sm btn-outline-info dataset-icon-btn" title="View" aria-label="View">
-                                    {{ icon('eye', size=16) }}
-                                </a>
-                                {{ download_dropdown(dataset) }}
-                                {#- Under review it stays as it was sent (PB-8): taken back, it is a draft to change. -#}
-                                {% set under_review = dataset.status in ('submitted', 'approved') %}
-                                {% if endpoint_exists('dataset.edit_metadata') and not under_review %}
-                                <a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}"
-                                   class="btn btn-sm btn-outline-primary dataset-icon-btn"
-                                   title="Edit metadata" aria-label="Edit metadata">
-                                    {{ icon('edit-2', size=16) }}
-                                </a>
+
+    {% if rows %}
+    <div class="table-responsive-md">
+        {#- A table on a wide screen, a card per row on a narrow one
+            (dataset.css): the roles keep it a table to a screen reader. -#}
+        <table class="table align-middle mb-0 dataset-table dataset-list-table" id="myDatasetsTable" role="table">
+            <caption class="visually-hidden">{{ _('Your datasets, the latest change first') }}</caption>
+            <thead role="rowgroup">
+                <tr role="row">
+                    <th scope="col" role="columnheader">{{ _('Dataset') }}</th>
+                    <th scope="col" role="columnheader">{{ _('Status') }}</th>
+                    <th scope="col" role="columnheader">{{ _('Version') }}</th>
+                    <th scope="col" role="columnheader">{{ 'DOI' if _identifier == 'DOI' else _('Identifier') }}</th>
+                    <th scope="col" role="columnheader">{{ _('Last change') }}</th>
+                    <th scope="col" role="columnheader"><span class="visually-hidden">{{ _('Actions') }}</span></th>
+                </tr>
+            </thead>
+            <tbody role="rowgroup">
+            {% for dataset, group in rows %}
+            {% set _title = dataset.ds_meta_data.title %}
+            {% set _pending = group == 'published' and dataset.syncs_metadata() and not dataset.is_metadata_synchronized() %}
+            {% set _version_draft = dataset.id in version_changes %}
+            {% set _publishable = _can_publish and group == 'draft' and dataset.status != 'publishing' %}
+            {% set _retryable = _pending and endpoint_exists('dataset.retry_sync_dataset') %}
+            <tr role="row" id="dataset-{{ dataset.id }}" data-status="{{ group }}">
+                <td role="cell" class="dataset-list-title">
+                    <a href="{{ view_url(dataset, group) }}" class="fw-semibold">{{ _title }}</a>
+                    <div class="dataset-list-meta">
+                        {% if _version_draft %}<span>{{ _('New version of a published dataset') }}</span>{% endif %}
+                        {% if dataset.get_publication() %}<span>{{ dataset.get_publication() }}</span>{% endif %}
+                        <span>{{ ngettext('%(num)s file', '%(num)s files', dataset.get_files_count()) }}</span>
+                        {% if dataset.is_anonymous() %}<span>{{ _('Anonymous') }}</span>{% endif %}
+                        {#- The counts come from the rating feature, when installed. -#}
+                        {% if group == 'published' and dataset_rating_counts is defined %}
+                        {% set _rating = dataset_rating_counts(dataset) %}
+                        <span title="{{ _('Community rating') }}">
+                            {{ icon('thumbs-up', size=12) }}<span class="visually-hidden">{{ _('Likes') }}</span> {{ _rating.likes }}
+                            {{ icon('thumbs-down', size=12, class_='ms-1') }}<span class="visually-hidden">{{ _('Dislikes') }}</span> {{ _rating.dislikes }}
+                        </span>
+                        {% endif %}
+                    </div>
+                    {#- What the row needs from its owner, said where it is. -#}
+                    {% if dataset.status == 'failed' %}
+                    <p class="dataset-list-note dataset-list-note-danger">
+                        {{ icon('circle-alert', size=14) }}
+                        <span>{{ _('The publication did not finish.') }} {{ (dataset.publication_error or {}).get('message') or _('Try again, nothing was published.') }}</span>
+                    </p>
+                    {% elif _pending %}
+                    <p class="dataset-list-note dataset-list-note-warning">
+                        {{ icon('triangle-alert', size=14) }}
+                        <span>{{ _('Your latest changes are saved here but are not on %(provider)s yet.', provider=dataset.provider_label()) }}</span>
+                    </p>
+                    {% elif dataset.status == 'submitted' %}
+                    <p class="dataset-list-note">{{ _('A curator looks at it before it is published.') }}</p>
+                    {% elif dataset.status == 'approved' %}
+                    <p class="dataset-list-note">{{ _('A curator approved it. It is published shortly.') }}</p>
+                    {% elif dataset.status == 'publishing' %}
+                    <p class="dataset-list-note">{{ _('Being published. Reload the page in a minute.') }}</p>
+                    {% elif group == 'withdrawn' %}
+                    <p class="dataset-list-note">{{ dataset.withdrawal_label() }}</p>
+                    {% endif %}
+                </td>
+                <td role="cell" data-label="{{ _('Status') }}">{{ status_badge(dataset, group) }}</td>
+                <td role="cell" data-label="{{ _('Version') }}">{{ dataset.dataset_version }}</td>
+                <td role="cell" data-label="{{ 'DOI' if _identifier == 'DOI' else _('Identifier') }}" class="dataset-list-pid">
+                    {% if dataset.get_pid() %}
+                    <a href="{{ 'https://doi.org/' ~ dataset.get_pid() if dataset.has_doi() else dataset.landing_url() }}" class="text-break">{{ dataset.get_pid() }}</a>
+                    {% else %}
+                    <span class="text-body-secondary">{{ _('Not yet') }}</span>
+                    {% endif %}
+                </td>
+                <td role="cell" data-label="{{ _('Last change') }}" class="text-nowrap">{{ (dataset.updated_at or dataset.created_at) | time_tag }}</td>
+                <td role="cell" class="dataset-list-actions">
+                    <div class="dataset-row-actions">
+                        {#- One action in words, the one the row is waiting for;
+                            the rest in the menu. -#}
+                        {% if _publishable %}
+                        {% set _label = _('Try again') if dataset.status == 'failed' else (_('Publish version %(n)s', n=dataset.dataset_version) if _version_draft else _('Publish')) %}
+                        <button type="button" class="btn btn-sm btn-primary btn-sync"
+                                data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"
+                                data-dataset-id="{{ dataset.id }}"
+                                data-dataset-title="{{ _title }}"
+                                {% if _version_draft %}data-version="{{ dataset.dataset_version }}"{% endif %}
+                                {% if dataset.id in undeclared %}data-needs-declaration="1"{% endif %}>
+                            {{ icon('cloud-upload', size=16, class_='me-1') }}{{ _label }}
+                        </button>
+                        {% elif _retryable %}
+                        {% set _label = dataset.provider_label() %}
+                        <button type="button" class="btn btn-sm btn-warning btn-retry-sync"
+                                data-retry-url="{{ url_for('dataset.retry_sync_dataset', dataset_id=dataset.id) }}"
+                                data-health-url="{{ publication_health_url(dataset) or '' }}"
+                                data-dataset-id="{{ dataset.id }}"
+                                data-provider="{{ _label }}">
+                            {{ icon('refresh-cw', size=16, class_='me-1') }}{{ _('Send changes to %(provider)s', provider=_label) }}
+                        </button>
+                        {% else %}
+                        <a href="{{ view_url(dataset, group) }}" class="btn btn-sm btn-outline-primary">{{ _('View') }}</a>
+                        {% endif %}
+
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-outline-secondary dataset-icon-btn" type="button"
+                                    data-bs-toggle="dropdown" aria-expanded="false"
+                                    data-bs-popper-config='{"strategy":"fixed"}'
+                                    aria-label="{{ _('More actions for %(title)s', title=_title) }}"
+                                    title="{{ _('More actions') }}">
+                                {{ icon('ellipsis', size=16) }}
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end">
+                                {% if _publishable or _retryable %}
+                                <li><a class="dropdown-item" href="{{ view_url(dataset, group) }}">{{ icon('eye', size=16, class_='me-2') }}{{ _('View') }}</a></li>
                                 {% endif %}
-                                {% if endpoint_exists('dataset.delete_dataset') %}
-                                    {{ delete_button(dataset) }}
+                                {#- Under review it stays as it was sent (PB-8); a withdrawn
+                                    dataset is its tombstone. -#}
+                                {% if endpoint_exists('dataset.edit_metadata') and group in ('draft', 'published') and dataset.status != 'publishing' %}
+                                <li><a class="dropdown-item" href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}">{{ icon('pencil', size=16, class_='me-2') }}{{ _('Edit metadata') }}</a></li>
+                                {% endif %}
+                                {% if group == 'published' and endpoint_exists('dataset.new_dataset_version') %}
+                                <li>
+                                    <form method="POST" action="{{ url_for('dataset.new_dataset_version', dataset_id=dataset.id) }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="dropdown-item">{{ icon('git-branch', size=16, class_='me-2') }}{{ _('Upload a new version') }}</button>
+                                    </form>
+                                </li>
+                                {% endif %}
+                                {% if group != 'withdrawn' %}
+                                <li><a class="dropdown-item" href="{{ url_for('dataset.download_dataset', dataset_id=dataset.id) }}">{{ icon('download', size=16, class_='me-2') }}{{ _('Download (ZIP)') }}</a></li>
+                                {#- uvlhub 2.12's BibTeX address, citation's or this feature's. -#}
+                                {% set _bibtex = citation_endpoint('export_bibtex') %}
+                                {% if group == 'published' and dataset.ds_meta_data.dataset_doi and _bibtex %}
+                                <li><a class="dropdown-item" href="{{ url_for(_bibtex, dataset_id=dataset.id) }}">{{ icon('quote', size=16, class_='me-2') }}{{ _('BibTeX') }}</a></li>
+                                {% endif %}
                                 {% endif %}
                                 {% if dataset.status == 'submitted' and endpoint_exists('dataset.cancel_submission') %}
-                                <form method="POST" action="{{ url_for('dataset.cancel_submission', dataset_id=dataset.id) }}" class="d-inline">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit" class="btn btn-sm btn-outline-secondary"
-                                            title="Take it back from review, to change it">
-                                        Take back from review
-                                    </button>
-                                </form>
+                                <li>
+                                    <form method="POST" action="{{ url_for('dataset.cancel_submission', dataset_id=dataset.id) }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="dropdown-item">{{ icon('undo-2', size=16, class_='me-2') }}{{ _('Take back from review') }}</button>
+                                    </form>
+                                </li>
                                 {% endif %}
-                                {% if endpoint_exists('dataset.sync_dataset') and dataset.status != 'publishing' and not under_review %}
-                                {#- What the dialog shows before it asks to confirm: what a
-                                    version draft changes in the files of the version it
-                                    comes from (DL-4), and the declaration a credit that
-                                    names co-authors still lacks (D18). It posts to
-                                    uvlhub's /datasets/sync/<id>, which nginx's long
-                                    timeout knows (publish_dataset answers the same). -#}
-                                <button type="button"
-                                        class="btn btn-sm btn-outline-primary btn-sync d-inline-flex align-items-center gap-1"
-                                        data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"
-                                        data-files-count="{{ dataset.get_files_count() }}"
-                                        {% if dataset.id in version_changes %}data-version="{{ dataset.dataset_version }}" data-version-changes="{{ version_changes[dataset.id] | tojson | forceescape }}"{% endif %}
-                                        {% if dataset.id in undeclared %}data-needs-declaration="1"{% endif %}
-                                        title="{{ _publish_label }}">
-                                    {{ icon('upload-cloud', size=16) }}
-                                    {% if dataset.id in version_changes %}Publish version {{ dataset.dataset_version }}{% else %}{{ _publish_label }}{% endif %}
-                                </button>
+                                {% if endpoint_exists('dataset.delete_dataset') and dataset.is_deletable() %}
+                                <li><hr class="dropdown-divider"></li>
+                                <li>
+                                    <form method="POST" action="{{ url_for('dataset.delete_dataset', dataset_id=dataset.id) }}"
+                                          data-confirm="{{ _('Delete %(title)s? Its files and metadata are deleted for good.', title=_title) }}"
+                                          data-confirm-title="{{ _('Delete this draft?') }}"
+                                          data-confirm-button="{{ _('Delete draft') }}"
+                                          data-confirm-tone="danger">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <button type="submit" class="dropdown-item text-danger">{{ icon('trash-2', size=16, class_='me-2') }}{{ _('Delete draft') }}</button>
+                                    </form>
+                                </li>
                                 {% endif %}
-                            </div>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+                            </ul>
+                        </div>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
     </div>
+    {% else %}
+    <div class="card-body text-center py-5">
+        <p class="text-body-secondary mb-2">{{ _('No datasets with this status.') }}</p>
+        <a href="{{ url_for('dataset.list_dataset') }}">{{ _('Show all your datasets') }}</a>
+    </div>
+    {% endif %}
 </div>
+
+{% if _retry.published %}
+<p class="small text-body-secondary mt-3">
+    {{ _('A published dataset cannot be deleted, as its %(identifier)s has to keep leading to it. An administrator can withdraw it.', identifier=_identifier) }}
+</p>
 {% endif %}
+{% endif %}
+
+{#- What the publish dialog shows of each draft it may publish: written
+    here, where every value is escaped, and copied into the dialog by the
+    page's script. -#}
+{% for dataset, group in rows if _can_publish and group == 'draft' and dataset.status != 'publishing' %}
+<template id="publish-summary-{{ dataset.id }}">
+    <dl class="dataset-publish-summary">
+        <div><dt>{{ _('Title') }}</dt><dd>{{ dataset.ds_meta_data.title }}</dd></div>
+        <div>
+            <dt>{{ _('Authors') }}</dt>
+            <dd>
+                {% if dataset.is_anonymous() %}{{ _('Nobody, it is published anonymously') }}
+                {% else %}{{ dataset.ds_meta_data.authors | map(attribute='name') | join(', ') or _('No authors') }}{% endif %}
+            </dd>
+        </div>
+        <div>
+            <dt>{{ _('Files') }}</dt>
+            <dd>{{ ngettext('%(num)s file', '%(num)s files', dataset.get_files_count()) }}, {{ dataset.get_file_total_size_for_human() }}</dd>
+        </div>
+        {% if license is defined and license %}
+        <div><dt>{{ _('License') }}</dt><dd><a href="{{ license.url }}" target="_blank" rel="noopener">{{ license.name }}</a></dd></div>
+        {% endif %}
+    </dl>
+    {% if dataset.id in version_changes %}
+    {% set _changes = version_changes[dataset.id] %}
+    <div class="dataset-publish-changes">
+        <strong>{{ ngettext('Version %(v)s holds %(num)s file.', 'Version %(v)s holds %(num)s files.', dataset.get_files_count(), v=dataset.dataset_version) }}</strong>
+        <ul class="mb-0 mt-1">
+            {% for key, label in [('kept', _('Kept')), ('replaced', _('Replaced')), ('added', _('Added')), ('removed', _('Removed'))] if _changes.get(key) %}
+            <li>{{ label }} {{ _changes[key] | length }}, {{ some_paths(_changes[key]) }}</li>
+            {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+    <p class="small mb-0 mt-3 d-flex flex-wrap gap-3">
+        <a href="{{ url_for('dataset.view_draft', dataset_id=dataset.id) }}" target="_blank" rel="noopener">{{ _('Preview the draft') }}</a>
+        {% if endpoint_exists('dataset.edit_metadata') %}<a href="{{ url_for('dataset.edit_metadata', dataset_id=dataset.id) }}">{{ _('Change the metadata') }}</a>{% endif %}
+    </p>
+</template>
+{% endfor %}
 
 {% if _retry.any %}
 <div class="modal fade" tabindex="-1" id="retrySyncConfirmModal" aria-labelledby="retrySyncConfirmLabel" aria-hidden="true">
@@ -295,32 +367,25 @@
       <div class="modal-header">
         {#- In the words of the provider of the dataset whose button opened
             it, which the script puts in. -#}
-        <h5 class="modal-title d-flex align-items-center" id="retrySyncConfirmLabel">
-          <span class="dataset-provider-mark me-2" aria-hidden="true" data-provider-mark>{{ _publisher[:1] | upper }}</span>
-          <span id="retrySyncTitle">{{ _('Retry sync to %(provider)s', provider=_publisher) }}</span>
-        </h5>
+        <h2 class="modal-title h5" id="retrySyncConfirmLabel">{{ _('Send your changes to %(provider)s', provider=_publisher) }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body">
-        <div id="retrySyncStatusAlert" class="alert alert-secondary d-flex align-items-center mb-4" role="status">
-          <span class="dataset-provider-mark dataset-provider-mark-lg me-3" id="retrySyncAlertIcon" aria-hidden="true" data-provider-mark>{{ _publisher[:1] | upper }}</span>
+        <div id="retrySyncStatusAlert" class="alert alert-secondary d-flex align-items-center gap-2 mb-3" role="status">
+          <span id="retrySyncAlertIcon" aria-hidden="true">{{ icon('loader', size=18) }}</span>
           <div>
-            <strong id="retrySyncAlertTitle"></strong><br>
-            <span class="small" id="retrySyncAlertBody"></span>
+            <strong id="retrySyncAlertTitle"></strong>
+            <div class="small" id="retrySyncAlertBody"></div>
           </div>
         </div>
-        <p class="fw-semibold" id="retrySyncBody">
-          {{ _('This will attempt to push the pending metadata changes to %(provider)s.', provider=_publisher) }}
-        </p>
-        <p class="text-muted small mb-0">
-          Make sure you have an active internet connection before retrying.
-        </p>
+        <p id="retrySyncBody">{{ _('The dataset is published. The changes you made to its metadata since then are saved here, and this sends them to %(provider)s.', provider=_publisher) }}</p>
+        <div id="retrySyncError" class="alert alert-danger mb-0 d-none" role="alert"></div>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ _('Cancel') }}</button>
         <button type="button" class="btn btn-warning" id="confirmRetrySyncBtn">
-          <span class="dataset-provider-mark me-2" aria-hidden="true" data-provider-mark>{{ _publisher[:1] | upper }}</span>
-          <span class="btn-text">Retry now</span>
+          {{ icon('refresh-cw', size=16, class_='me-1') }}
+          <span class="btn-text">{{ _('Send changes') }}</span>
         </button>
       </div>
     </div>
@@ -332,30 +397,20 @@
     the default first: the dialog names it, and offers a choice when there
     are several. -#}
 {% set _providers = publication_providers() %}
+{% if _can_publish %}
 <div class="modal fade" tabindex="-1" id="syncConfirmModal" aria-labelledby="syncConfirmLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
-
       <div class="modal-header">
-        <h5 class="modal-title d-flex align-items-center" id="syncConfirmLabel">
-          {{ icon('upload-cloud', size=20, class_='me-2') }}
-          {{ _('Confirm sync to %(provider)s and make public', provider=_publisher) if _syncs else _('Publish on %(provider)s', provider=_publisher) }}
-        </h5>
+        <h2 class="modal-title h5" id="syncConfirmLabel">{{ _('Publish on %(provider)s', provider=_publisher) }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
-
       <div class="modal-body">
-        <p class="fw-semibold">
-          {% if _syncs %}
-          {{ _('Once synchronized, the dataset will be published permanently on %(provider)s.', provider=_publisher) }}
-          {% else %}
-          {{ _('Once published, the dataset is public on %(provider)s for good, under an identifier of its own.', provider=_publisher) }}
-          {% endif %}
-          <b>{{ _('This action cannot be undone.') }}</b>
-        </p>
+        {#- The draft's summary, copied from its template when the dialog opens. -#}
+        <div id="syncSummary" class="mb-3"></div>
         {% if _providers|length > 1 %}
         <div class="mb-3">
-          <label class="form-label small fw-semibold" for="syncProvider">Publish on</label>
+          <label class="form-label small fw-semibold" for="syncProvider">{{ _('Publish on') }}</label>
           <select class="form-select form-select-sm" id="syncProvider">
             {% for name, label, default in _providers %}
             <option value="{{ name }}"{% if default %} selected{% endif %}>{{ label }}</option>
@@ -363,70 +418,31 @@
           </select>
         </div>
         {% endif %}
-        <p class="text-muted small mb-0">
-          {{ _('Synchronization with %(provider)s is required for your dataset to become public.', provider=_publisher) if _syncs else _('Publishing is what makes your dataset public.') }}
-          {{ _('An anonymous draft is published anonymously: the record names nobody.') }}
+        <p class="small text-body-secondary mb-0">
+          {% if publication_mints_dois() %}
+          {{ _('%(provider)s mints a DOI for it, and the dataset becomes public for good. It cannot be deleted afterwards, only withdrawn by an administrator, and its DOI keeps leading to it.', provider=_publisher) }}
+          {% else %}
+          {{ _('The dataset becomes public for good on %(provider)s, under an identifier of its own. It cannot be deleted afterwards, only withdrawn by an administrator.', provider=_publisher) }}
+          {% endif %}
+          {{ _('An anonymous draft is published anonymously, and the record names nobody.') }}
         </p>
-        {#- Filled in when the dialog opens, from the button that opened it. -#}
-        <div class="border rounded p-3 mt-3 small d-none" id="syncVersionSummary" aria-live="polite"></div>
-        <div class="form-check border rounded p-3 ps-5 mt-3 d-none" id="syncDeclaration">
-          <input class="form-check-input" type="checkbox" value="1" id="syncAuthorsDeclared">
+        <div class="dataset-publish-declaration d-none" id="syncDeclaration">
+          <input class="form-check-input" type="checkbox" value="1" id="syncAuthorsDeclared" aria-describedby="syncError">
           <label class="form-check-label small" for="syncAuthorsDeclared">{{ declaration_text }}</label>
         </div>
+        <div id="syncError" class="alert alert-danger mt-3 mb-0 d-none" role="alert"></div>
       </div>
-
       <div class="modal-footer">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">{{ _('Cancel') }}</button>
         <button type="button" class="btn btn-primary" id="confirmSyncBtn">
-          {{ icon('upload-cloud', size=16, class_='me-2') }}
-          <span class="btn-text">{{ _('Sync now') if _syncs else _('Publish now') }}</span>
+          {{ icon('cloud-upload', size=16, class_='me-1') }}
+          <span class="btn-text">{{ _('Publish on %(provider)s', provider=_publisher) }}</span>
         </button>
       </div>
-
     </div>
   </div>
 </div>
-
-<!-- Delete Dataset Modal -->
-<div class="modal fade" tabindex="-1" id="deleteDatasetModal" aria-labelledby="deleteDatasetLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header border-0">
-        <h5 class="modal-title d-flex align-items-center" id="deleteDatasetLabel">
-          {{ icon('trash-2', size=22, class_='me-2 text-danger') }}
-          Delete Dataset
-        </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-      </div>
-
-      <div class="modal-body">
-        <p class="fw-semibold">
-          Are you sure you want to delete <span id="deleteDatasetTitle"></span>?
-        </p>
-        <p class="text-danger small mb-2">
-          <strong>Warning:</strong> This action cannot be undone. All files and metadata will be permanently deleted.
-        </p>
-        <p class="text-muted small mb-0">
-          {{ _('Only a draft is deleted. A published dataset keeps its %(identifier)s, and an administrator can withdraw it.', identifier=_identifier) }}
-        </p>
-      </div>
-
-      <div class="modal-footer border-0">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-        <form id="deleteDatasetForm" method="POST" class="d-inline">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" class="btn btn-danger d-inline-flex align-items-center">
-            {{ icon('trash-2', size=16, class_='me-2') }}
-            Delete Dataset
-          </button>
-        </form>
-      </div>
-    </div>
-  </div>
-</div>
-
-{#- Where the answers of the sync buttons show, as Bootstrap toasts. -#}
-<div class="toast-container position-fixed top-0 end-0 p-3 dataset-toasts" id="datasetToasts" aria-live="polite" aria-atomic="true"></div>
+{% endif %}
 
 {% endblock %}
 
@@ -434,26 +450,29 @@
 {% block scripts %}
 
 {#- What the page's script says, in the page's language, and the CSRF token
-    its posts carry (assets/js/my_datasets.js): the publish step's words,
-    which synchronize with a provider that keeps the metadata (zenodo) and
-    publish with any other, and the retry dialog's, with the name of the
+    its posts carry (assets/js/my_datasets.js), with the name of the
     dataset's provider put in where the translation keeps %(provider)s. -#}
 <script type="application/json" id="dataset-list-config">{{ {
     "csrfToken": csrf_token(),
+    "listUrl": url_for('dataset.list_dataset'),
     "words": {
-        "busy": _("Synchronizing...") if _syncs else _("Publishing..."),
-        "idle": _("Sync now") if _syncs else _("Publish now"),
-        "done": _("Dataset synchronized!") if _syncs else _("Dataset published!"),
-        "failed": _("Failed to sync dataset.") if _syncs else _("Failed to publish dataset."),
+        "busy": _("Publishing..."),
+        "heading": _("Publish %(title)s on %(provider)s", title="%(title)s", provider=_publisher),
+        "button": _("Publish on %(provider)s", provider=_publisher),
+        "versionButton": _("Publish version %(n)s on %(provider)s", n="%(n)s", provider=_publisher),
+        "declare": _("Confirm that you may credit your co-authors."),
+        "failed": _("The dataset was not published."),
+        "offline": _("The hub could not be reached. Check your connection and try again."),
     },
     "retryWords": {
-        "checking": _("Checking %(provider)s connection…", provider="%(provider)s"),
-        "available": _("%(provider)s is now available.", provider="%(provider)s"),
-        "availableBody": _("The connection has been restored. Your pending changes can now be pushed."),
-        "unavailable": _("%(provider)s is currently unavailable.", provider="%(provider)s"),
-        "unavailableBody": _("Metadata changes are saved locally but could not be pushed to %(provider)s.", provider="%(provider)s"),
-        "retryTitle": _("Retry sync to %(provider)s", provider="%(provider)s"),
-        "retryBody": _("This will attempt to push the pending metadata changes to %(provider)s.", provider="%(provider)s"),
+        "checking": _("Checking %(provider)s…", provider="%(provider)s"),
+        "available": _("%(provider)s answers.", provider="%(provider)s"),
+        "availableBody": _("Your changes can be sent now."),
+        "unavailable": _("%(provider)s does not answer right now.", provider="%(provider)s"),
+        "unavailableBody": _("Your changes stay saved here. Try again later."),
+        "retryTitle": _("Send your changes to %(provider)s", provider="%(provider)s"),
+        "busy": _("Sending..."),
+        "failed": _("The changes were not sent."),
     },
 } | tojson }}</script>
 {# assets/js/my_datasets.js, built into the bundle by the SPLENT toolchain. #}

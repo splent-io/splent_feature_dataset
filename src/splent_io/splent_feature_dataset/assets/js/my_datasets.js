@@ -1,45 +1,20 @@
-// My datasets (dataset/list_datasets.html): the dialogs that delete a
-// dataset, retry the sync of a published one and publish a draft, which
-// answer in Bootstrap toasts. What they say, in the page's language, and the
-// CSRF token their posts carry come from the page, as JSON in
-// #dataset-list-config. Bootstrap is the shell's (a peerDependency,
-// window.bootstrap).
-import { Modal, Toast } from 'bootstrap';
+// My datasets (dataset/list_datasets.html): the dialog that publishes a
+// draft and the one that sends the changes of a published dataset to its
+// provider again. A failure is said inside the dialog, where it stays until
+// it is closed (UXA-50); a success comes back to the list with ?done=<id>,
+// whose banner says how it went from the dataset's own state. What they say,
+// in the page's language, and the CSRF token their posts carry come from the
+// page, as JSON in #dataset-list-config. Deleting a draft is a form with
+// data-confirm (the framework's splent-ui.js). Bootstrap is the shell's (a
+// peerDependency, window.bootstrap).
+import { Modal } from 'bootstrap';
 
-document.addEventListener("DOMContentLoaded", function () {
-    const config = JSON.parse(document.getElementById("dataset-list-config").textContent);
-    const csrfToken = config.csrfToken;
-    // What the publish step says: synchronizing with a provider that keeps
-    // the metadata (zenodo), publishing with any other.
-    const words = config.words;
+document.addEventListener('DOMContentLoaded', () => {
+    const config = JSON.parse(document.getElementById('dataset-list-config').textContent);
+    const { csrfToken, words, retryWords } = config;
 
-    // A Bootstrap toast in the corner. The message goes in as text: it can
-    // carry a server's answer.
-    function showToast(message, tone) {
-        const container = document.getElementById("datasetToasts");
-        if (!container) {
-            window.alert(message);
-            return;
-        }
-        const toast = document.createElement("div");
-        toast.className = `toast align-items-center text-bg-${tone} border-0`;
-        toast.setAttribute("role", tone === "danger" ? "alert" : "status");
-        const row = document.createElement("div");
-        row.className = "d-flex";
-        const body = document.createElement("div");
-        body.className = "toast-body";
-        body.textContent = message;
-        const close = document.createElement("button");
-        close.type = "button";
-        close.className = "btn-close btn-close-white me-2 m-auto";
-        close.setAttribute("data-bs-dismiss", "toast");
-        close.setAttribute("aria-label", "Close");
-        row.append(body, close);
-        toast.append(row);
-        container.append(toast);
-        toast.addEventListener("hidden.bs.toast", () => toast.remove());
-        Toast.getOrCreateInstance(toast, { delay: 6000 }).show();
-    }
+    // The banner of the last publication, read first.
+    document.getElementById('datasetDone')?.focus();
 
     // An account that has to confirm its address before it publishes is
     // sent where it does (auth's answer carries the place).
@@ -49,209 +24,182 @@ document.addEventListener("DOMContentLoaded", function () {
         return true;
     }
 
-    // The page lists what changed once the toast has been seen.
-    function reloadSoon() {
-        setTimeout(() => window.location.reload(), 1500);
+    // Back to the list, which says how it went.
+    function backToList(datasetId, what) {
+        const url = new URL(config.listUrl, window.location.href);
+        url.searchParams.set('done', datasetId);
+        if (what) url.searchParams.set('what', what);
+        window.location.assign(url.toString());
     }
 
     // fields, when given, go as a form: the publish step's confirmation.
-    async function postJson(url, fields) {
-        const init = { method: "POST", headers: { "X-CSRFToken": csrfToken, "Accept": "application/json" } };
+    async function post(url, fields) {
+        const init = { method: 'POST', headers: { 'X-CSRFToken': csrfToken, Accept: 'application/json' } };
         if (fields) {
             init.body = new FormData();
             Object.entries(fields).forEach(([name, value]) => init.body.append(name, value));
         }
         const response = await fetch(url, init);
-        let data = {};
         try {
-            data = await response.json();
+            return await response.json();
         } catch (error) {
-            data = {};
+            return {};
         }
-        return data;
+    }
+
+    // A failure in the dialog, as text: it can carry a server's answer.
+    function sayError(box, message) {
+        box.textContent = message;
+        box.classList.remove('d-none');
+        box.focus?.();
+    }
+
+    function clearError(box) {
+        box.textContent = '';
+        box.classList.add('d-none');
     }
 
     function setBusy(button, label) {
         button.disabled = true;
-        button.querySelector(".btn-text").textContent = label;
-        const spinner = document.createElement("span");
-        spinner.className = "spinner-border spinner-border-sm ms-2";
-        spinner.setAttribute("aria-hidden", "true");
+        const text = button.querySelector('.btn-text');
+        button.dataset.idle = text.textContent;
+        text.textContent = label;
+        const spinner = document.createElement('span');
+        spinner.className = 'spinner-border spinner-border-sm ms-2';
+        spinner.setAttribute('aria-hidden', 'true');
         button.append(spinner);
     }
 
-    function setIdle(button, label) {
+    function setIdle(button) {
         button.disabled = false;
-        button.querySelector(".btn-text").textContent = label;
-        button.querySelector(".spinner-border")?.remove();
+        button.querySelector('.btn-text').textContent = button.dataset.idle || '';
+        button.querySelector('.spinner-border')?.remove();
     }
 
-    // ── Delete ──
-    const deleteDatasetModal = document.getElementById("deleteDatasetModal");
-    deleteDatasetModal.addEventListener("show.bs.modal", function (event) {
-        const button = event.relatedTarget;
-        document.getElementById("deleteDatasetTitle").textContent = `"${button.dataset.datasetTitle}"`;
-        document.getElementById("deleteDatasetForm").action = button.dataset.deleteUrl;
-    });
+    const fill = (text, values) => Object.entries(values)
+        .reduce((out, [key, value]) => out.replace(`%(${key})s`, value), text);
 
-    // ── Retry the sync of a published dataset ──
-    // Only a page with a dataset whose provider did not take its changes
-    // holds the dialog.
-    const retrySyncBtn = document.getElementById("confirmRetrySyncBtn");
-    if (retrySyncBtn) {
-        // What the dialog says, with the name of the dataset's provider put
-        // in where the translation keeps %(provider)s.
-        const retryWords = config.retryWords;
-        const say = (key, provider) => retryWords[key].replace("%(provider)s", provider || "");
-        let retryUrl = null;
-        const alertEl = document.getElementById("retrySyncStatusAlert");
-        const alertIcon = document.getElementById("retrySyncAlertIcon");
-        const alertTitle = document.getElementById("retrySyncAlertTitle");
-        const alertBody = document.getElementById("retrySyncAlertBody");
+    // ── Publish a draft ──
+    const syncModal = document.getElementById('syncConfirmModal');
+    if (syncModal) {
+        const syncBtn = document.getElementById('confirmSyncBtn');
+        const heading = document.getElementById('syncConfirmLabel');
+        const summary = document.getElementById('syncSummary');
+        const declaration = document.getElementById('syncDeclaration');
+        const declared = document.getElementById('syncAuthorsDeclared');
+        const error = document.getElementById('syncError');
+        let current = null;
 
-        function setRetrySyncAlert(state, provider) {
-            const states = {
-                checking: ["secondary", say("checking", provider), ""],
-                available: ["success", say("available", provider), say("availableBody", provider)],
-                unavailable: ["warning", say("unavailable", provider), say("unavailableBody", provider)],
-            };
-            const [tone, title, body] = states[state];
-            alertEl.className = `alert alert-${tone} d-flex align-items-center mb-4`;
-            alertIcon.className = `dataset-provider-mark dataset-provider-mark-lg me-3 text-${tone === "secondary" ? "muted" : tone}`;
-            alertTitle.textContent = title;
-            alertBody.textContent = body;
+        document.addEventListener('click', (event) => {
+            const button = event.target.closest('.btn-sync');
+            if (!button) return;
+            event.preventDefault();
+            current = button;
+            heading.textContent = fill(words.heading, { title: `«${button.dataset.datasetTitle}»` });
+            // The draft's summary, which the page wrote in a <template>.
+            const template = document.getElementById(`publish-summary-${button.dataset.datasetId}`);
+            summary.replaceChildren(template ? template.content.cloneNode(true) : '');
+            syncBtn.querySelector('.btn-text').textContent = button.dataset.version
+                ? fill(words.versionButton, { n: button.dataset.version })
+                : words.button;
+            declared.checked = false;
+            declaration.classList.toggle('d-none', button.dataset.needsDeclaration !== '1');
+            clearError(error);
+            Modal.getOrCreateInstance(syncModal).show();
+        });
+
+        syncBtn.addEventListener('click', async () => {
+            if (!current) return;
+            const needsDeclaration = current.dataset.needsDeclaration === '1';
+            if (needsDeclaration && !declared.checked) {
+                sayError(error, words.declare);
+                declared.focus();
+                return;
+            }
+            clearError(error);
+            setBusy(syncBtn, words.busy);
+            try {
+                // Pressing the dialog's button is what confirms it (DS-4).
+                const fields = { confirm: '1' };
+                if (needsDeclaration) fields.authors_declared = '1';
+                const provider = document.getElementById('syncProvider');
+                if (provider) fields.provider = provider.value;
+                const data = await post(current.dataset.syncUrl, fields);
+                if (confirmAddressFirst(data)) return;
+                // Published (a DOI, or the hub's own identifier), still under
+                // way when the page stopped waiting, or sent for review by
+                // the hub's policy (202): the list says which.
+                if (data.doi || data.pid || data.status === 'publishing' || data.status === 'submitted') {
+                    backToList(current.dataset.datasetId);
+                    return;
+                }
+                sayError(error, data.error || data.message || words.failed);
+            } catch (failure) {
+                sayError(error, words.offline);
+            } finally {
+                setIdle(syncBtn);
+            }
+        });
+    }
+
+    // ── Send the changes of a published dataset again ──
+    const retryModal = document.getElementById('retrySyncConfirmModal');
+    if (retryModal) {
+        const retryBtn = document.getElementById('confirmRetrySyncBtn');
+        const error = document.getElementById('retrySyncError');
+        const alertEl = document.getElementById('retrySyncStatusAlert');
+        const alertTitle = document.getElementById('retrySyncAlertTitle');
+        const alertBody = document.getElementById('retrySyncAlertBody');
+        const say = (key, provider) => fill(retryWords[key], { provider: provider || '' });
+        let current = null;
+
+        function setStatus(state, provider) {
+            const tones = { checking: 'secondary', available: 'success', unavailable: 'warning' };
+            alertEl.className = `alert alert-${tones[state]} d-flex align-items-center gap-2 mb-3`;
+            alertTitle.textContent = say(state, provider);
+            alertBody.textContent = state === 'checking' ? '' : say(`${state}Body`, provider);
         }
 
         // The dialog in the words of the dataset's provider, and its check,
         // where the provider says it is (its health_url): any failure, a 404
-        // included, reads as the provider being unavailable.
-        document.addEventListener("click", function (event) {
-            const button = event.target.closest(".btn-retry-sync");
+        // included, reads as the provider not answering.
+        document.addEventListener('click', (event) => {
+            const button = event.target.closest('.btn-retry-sync');
             if (!button) return;
             event.preventDefault();
-            retryUrl = button.dataset.retryUrl;
+            current = button;
             const provider = button.dataset.provider;
-            document.getElementById("retrySyncTitle").textContent = say("retryTitle", provider);
-            document.getElementById("retrySyncBody").textContent = say("retryBody", provider);
-            document.querySelectorAll("#retrySyncConfirmModal [data-provider-mark]").forEach((mark) => {
-                mark.textContent = provider.charAt(0).toUpperCase();
-            });
-            setRetrySyncAlert("checking", provider);
-            Modal.getOrCreateInstance(document.getElementById("retrySyncConfirmModal")).show();
+            document.getElementById('retrySyncConfirmLabel').textContent = say('retryTitle', provider);
+            clearError(error);
+            setStatus('checking', provider);
+            Modal.getOrCreateInstance(retryModal).show();
             if (!button.dataset.healthUrl) {
-                setRetrySyncAlert("unavailable", provider);
+                setStatus('unavailable', provider);
                 return;
             }
             fetch(button.dataset.healthUrl)
                 .then((response) => response.json())
-                .then((data) => setRetrySyncAlert(data.success === true ? "available" : "unavailable", provider))
-                .catch(() => setRetrySyncAlert("unavailable", provider));
+                .then((data) => setStatus(data.success === true ? 'available' : 'unavailable', provider))
+                .catch(() => setStatus('unavailable', provider));
         });
 
-        retrySyncBtn.addEventListener("click", async function () {
-            if (!retryUrl) return;
-            setBusy(retrySyncBtn, "Syncing...");
+        retryBtn.addEventListener('click', async () => {
+            if (!current) return;
+            clearError(error);
+            setBusy(retryBtn, retryWords.busy);
             try {
-                const data = await postJson(retryUrl);
+                const data = await post(current.dataset.retryUrl);
                 if (confirmAddressFirst(data)) return;
-                if (data.message) {
-                    Modal.getInstance(document.getElementById("retrySyncConfirmModal"))?.hide();
-                    showToast(data.message, "success");
-                    reloadSoon();
-                } else {
-                    showToast(data.error || "Failed to retry sync.", "danger");
+                if (data.message && !data.error) {
+                    backToList(current.dataset.datasetId, 'changes');
+                    return;
                 }
-            } catch (error) {
-                showToast(`Unexpected error: ${error}`, "danger");
+                sayError(error, data.error || retryWords.failed);
+            } catch (failure) {
+                sayError(error, words.offline);
             } finally {
-                setIdle(retrySyncBtn, "Retry now");
+                setIdle(retryBtn);
             }
         });
     }
-
-    // ── Publish a draft ──
-    let syncUrl = null;
-    const syncBtn = document.getElementById("confirmSyncBtn");
-
-    const versionSummary = document.getElementById("syncVersionSummary");
-    const declaration = document.getElementById("syncDeclaration");
-    const declared = document.getElementById("syncAuthorsDeclared");
-    let needsDeclaration = false;
-
-    // What a version draft changes in the files of the version it comes
-    // from, as text: its files' names are its owner's.
-    function showVersionSummary(button) {
-        versionSummary.replaceChildren();
-        if (!button.dataset.version) {
-            versionSummary.classList.add("d-none");
-            return;
-        }
-        const changes = JSON.parse(button.dataset.versionChanges || "{}");
-        const heading = document.createElement("strong");
-        heading.textContent = `Version ${button.dataset.version} holds ${button.dataset.filesCount} file(s).`;
-        versionSummary.append(heading);
-        const list = document.createElement("ul");
-        list.className = "mb-0 mt-2";
-        [
-            ["Kept", changes.kept],
-            ["Replaced", changes.replaced],
-            ["Added", changes.added],
-            ["Removed", changes.removed],
-        ].forEach(([label, paths]) => {
-            if (!paths || paths.length === 0) return;
-            const item = document.createElement("li");
-            item.textContent = `${label}: ${paths.join(", ")}`;
-            list.append(item);
-        });
-        versionSummary.append(list);
-        versionSummary.classList.remove("d-none");
-    }
-
-    document.addEventListener("click", function (event) {
-        const button = event.target.closest(".btn-sync");
-        if (!button) return;
-        event.preventDefault();
-        syncUrl = button.dataset.syncUrl;
-        showVersionSummary(button);
-        needsDeclaration = button.dataset.needsDeclaration === "1";
-        declared.checked = false;
-        declaration.classList.toggle("d-none", !needsDeclaration);
-        Modal.getOrCreateInstance(document.getElementById("syncConfirmModal")).show();
-    });
-
-    syncBtn.addEventListener("click", async function () {
-        if (!syncUrl) return;
-        if (needsDeclaration && !declared.checked) {
-            showToast("Confirm that you may credit your co-authors.", "danger");
-            return;
-        }
-        setBusy(syncBtn, words.busy);
-        try {
-            // Pressing the dialog's button is what confirms it (DS-4).
-            const fields = { confirm: "1" };
-            if (needsDeclaration) fields.authors_declared = "1";
-            const provider = document.getElementById("syncProvider");
-            if (provider) fields.provider = provider.value;
-            const data = await postJson(syncUrl, fields);
-            if (confirmAddressFirst(data)) return;
-            if (data.doi || data.pid) {
-                Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
-                // A DOI, or the hub's own identifier (local_publication's).
-                showToast(`${words.done} ${data.doi ? "DOI" : "ID"}: ${data.doi || data.pid}`, "success");
-                reloadSoon();
-            } else if (data.status === "publishing" || data.status === "submitted") {
-                // Still under way when the page stopped waiting, or sent
-                // for review by the hub's policy (202).
-                Modal.getInstance(document.getElementById("syncConfirmModal"))?.hide();
-                showToast(data.message, "info");
-                reloadSoon();
-            } else {
-                showToast(data.error || words.failed, "danger");
-            }
-        } catch (error) {
-            showToast(`Unexpected error: ${error}`, "danger");
-        } finally {
-            setIdle(syncBtn, words.idle);
-        }
-    });
 });

@@ -28,7 +28,7 @@ def test_the_dialog_offers_each_provider_the_default_first(
 
     body = test_client.get("/datasets/list").data.decode()
 
-    assert "Confirm sync to Fake and make public" in body
+    assert "Publish on Fake" in body
     options = body[body.index('id="syncProvider"') :].split("</select>")[0]
     assert options.index('value="fake" selected') < options.index('value="other"')
 

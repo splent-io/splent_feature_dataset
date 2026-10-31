@@ -84,18 +84,18 @@ def test_my_datasets_speaks_of_publishing(
     login()
 
     body = test_client.get("/datasets/list").data.decode()
-    text = _content(body, 'class="card mb-4"', 'id="datasetToasts"')
+    text = _content(body, 'class="card dataset-list"', 'id="dataset-list-config"')
 
-    assert "Published datasets" in text and "Drafts" in text
-    assert "Identifier" in text and "Dataset DOI" not in text
+    assert "Published" in text and "Drafts" in text
+    assert "Identifier" in text and "DOI" not in text
     assert f"/records/{public_id}/" in body
-    assert "Publish on this hub" in text and "Publish now" in text
-    assert re.search(r'class="[^"]*btn-sync[^"]*"[^>]*title="Publish"', body)
-    assert "keeps its identifier" in text
+    assert "Publish on this hub" in text and "Publish" in text
+    assert re.search(r'class="[^"]*btn-sync[^"]*"', body)
+    assert "its identifier has to keep leading to it" in text
     # Nothing to synchronize, and nothing to retry.
     assert not re.search(r"(?i)sync|zenodo|\bDOI\b", text), text
     assert "btn-retry-sync" not in body and "retrySyncConfirmModal" not in body
-    assert f'data-delete-url="/dataset/delete/{published_id}"' not in body
+    assert f'action="/dataset/delete/{published_id}"' not in body
 
 
 def test_a_draft_says_it_is_a_draft(
@@ -330,9 +330,9 @@ def test_a_dataset_published_on_the_hub_has_no_deposition_and_no_sync(
         assert dataset.landing_path() == f"/records/{dataset.public_id}/"
 
 
-def test_uvlhub_reads_as_it_always_has(test_client, make_user, make_dataset, login):
-    """With zenodo, the provider uvlhub has, My datasets and the dataset page
-    say what uvlhub.io says."""
+def test_uvlhub_names_zenodo_and_its_dois(test_client, make_user, make_dataset, login):
+    """With zenodo, the provider uvlhub has, My datasets says where a dataset
+    is published and what it gets there, in plain words (UXA-49)."""
     from splent_io.splent_feature_dataset.publication import provider_names
 
     with test_client.application.app_context():
