@@ -1,33 +1,22 @@
 """The addresses of a dataset, built in one place (DL-8).
 
 The models answer what a dataset is, and never read the request: its
-landing and its download are built here, from the request's own host
-inside one, and from the settings outside (a command, a background task).
+landing and its download are built here, on the site's own address
+(splent_framework.urls: the deployment's SERVER_NAME, else the request's).
 """
 
-import os
 from urllib.parse import urlsplit
 
-from flask import current_app, has_request_context, request, url_for
+from flask import has_request_context, url_for
 
 
 def site_root() -> str:
-    """The site's own address, without a trailing slash: the request's host
-    inside a request, never SERVER_NAME in the app's config, which would
-    also bind Flask's routing to that host. Outside one, SERVER_NAME (the
-    app's config, else the environment, read here only) and
-    PREFERRED_URL_SCHEME (the environment first, since Flask's config
-    always holds its "http" default)."""
-    if has_request_context():
-        return request.host_url.rstrip("/")
-    config = current_app.config
-    scheme = (
-        os.getenv("PREFERRED_URL_SCHEME")
-        or config.get("PREFERRED_URL_SCHEME")
-        or "http"
-    )
-    server = config.get("SERVER_NAME") or os.getenv("SERVER_NAME") or "localhost"
-    return f"{scheme}://{server}"
+    """The site's own address, without a trailing slash: the framework's
+    (splent_framework.urls), the deployment's SERVER_NAME whatever the
+    request's Host says, else the request's own."""
+    from splent_framework.urls import site_root as framework_site_root
+
+    return framework_site_root()
 
 
 def landing_url(dataset) -> str:
@@ -44,7 +33,9 @@ def landing_url(dataset) -> str:
         if landing:
             return landing
     if has_request_context() and doi:
-        return url_for("dataset.subdomain_index", doi=doi, _external=True)
+        # The route's path on the site's own address, never on the Host the
+        # request carried.
+        return site_root() + url_for("dataset.subdomain_index", doi=doi)
     # Outside a request, the address the route answers, with its slash; a
     # draft's ".../doi/None" stays as API v1 has always answered it.
     return f"{site_root()}/doi/{doi}/" if doi else f"{site_root()}/doi/{doi}"
@@ -65,7 +56,7 @@ def record_url(dataset) -> str | None:
     if not dataset.is_synchronized() or not dataset.public_id:
         return None
     if has_request_context():
-        return url_for("dataset.record", pid=dataset.public_id, _external=True)
+        return site_root() + url_for("dataset.record", pid=dataset.public_id)
     return f"{site_root()}/records/{dataset.public_id}/"
 
 
