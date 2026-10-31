@@ -205,6 +205,9 @@ class DSMetrics(db.Model):
     dataset holds is counted by the features that know its files, which
     give explore its facets (uvl the models, factlabel the features)."""
 
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
+
     id = db.Column(db.Integer, primary_key=True)
     number_of_models = db.Column(db.Integer)
     number_of_features = db.Column(db.Integer)
@@ -780,6 +783,9 @@ class DataSet(db.Model):
 
 
 class DSDownloadRecord(db.Model):
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
+
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     dataset_id = db.Column(db.Integer, db.ForeignKey("datasets.id"))
@@ -798,6 +804,9 @@ class DSDownloadRecord(db.Model):
 
 
 class DSViewRecord(db.Model):
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
+
     __tablename__ = "ds_view_record"
 
     id = db.Column(db.Integer, primary_key=True)
@@ -829,6 +838,9 @@ class IdempotencyKey(db.Model):
     fingerprint is the call it was first sent with, and the same key with
     another call is refused.
     """
+
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
 
     __tablename__ = "dataset_idempotency_key"
     __table_args__ = (
@@ -866,6 +878,9 @@ class OrcidCheck(db.Model):
     orcid.org does not know. An iD linked to an account here is never
     looked up: its holder signed in with it.
     """
+
+    # Kept by the feature itself: not in the admin panel's generic screens.
+    __admin_internal__ = True
 
     __tablename__ = "dataset_orcid_check"
 
