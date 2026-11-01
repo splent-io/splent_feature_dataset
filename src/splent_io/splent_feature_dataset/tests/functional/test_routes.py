@@ -824,15 +824,10 @@ def test_the_orcid_mark_is_the_brand_icon(test_client, make_user, make_dataset):
     assert 'aria-label="ORCID iD of Ada Lovelace"' in page
 
 
-def test_every_dataset_is_offered_in_explore_not_in_the_header(
-    test_client, make_user, make_dataset
-):
-    """The header no longer zips the hub on every page; explore offers the
-    ZIP built ahead, with its size and date (explore.aside)."""
+def test_every_dataset_is_offered_in_explore(test_client, make_user, make_dataset):
+    """Explore offers the ZIP built ahead, with its size and date
+    (explore.aside)."""
     _setup(test_client, make_user, make_dataset)
-
-    page = test_client.get(DOI_PAGE).data.decode()
-    assert 'id="download-all-button"' not in page
 
     from splent_io.splent_feature_dataset import dump
     from splent_io.splent_feature_dataset.hooks import explore_download_all

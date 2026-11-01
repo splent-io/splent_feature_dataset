@@ -1093,6 +1093,7 @@ msgstr "Descargar (%(size)s)"
 msgid "Formats"
 msgstr "Formatos"
 
-#~ msgid "Download all"
-#~ msgstr "Descargar todo"
+#: src/splent_io/splent_feature_dataset/templates/hooks/navbar_download_all.html
+msgid "Download all"
+msgstr "Descargar todo"
 

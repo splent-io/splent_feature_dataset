@@ -1,0 +1,12 @@
+{# The "Download all" link of the header (layout.navbar.items). The ZIP of every
+   public dataset is built ahead (dump.py), so this only leads to it. The shell
+   wraps the slot in its own navbar item, so this draws a link like the
+   header's others. #}
+<a class="nav-link d-flex align-items-center gap-1"
+   id="download-all-button"
+   href="{{ url_for('dataset.download_all_dataset') }}"
+   download
+   aria-label="{{ _('Download all') }}">
+    {{ icon('download-cloud', size=18) }}
+    <span class="d-none d-md-inline">{{ _('Download all') }}</span>
+</a>

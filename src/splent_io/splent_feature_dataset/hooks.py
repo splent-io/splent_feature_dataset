@@ -28,6 +28,16 @@ from markupsafe import Markup
 from splent_framework.hooks.template_hooks import register_template_hook
 
 
+def navbar_download_all():
+    """The "Download all" link of the header (layout.navbar.items), once there
+    is a ZIP to send: before that the address answers 503 to whoever clicks."""
+    from splent_io.splent_feature_dataset import dump
+
+    if dump.info() is None:
+        return ""
+    return render_template("hooks/navbar_download_all.html")
+
+
 def explore_download_all():
     """Every public dataset in one ZIP, in the explore page (explore.aside):
     the one built ahead (dump.py), with its size and date."""
@@ -56,6 +66,7 @@ def dataset_stylesheet():
     return Markup('<link rel="stylesheet" href="{}">').format(href)
 
 
+register_template_hook("layout.navbar.items", navbar_download_all)
 register_template_hook("explore.aside", explore_download_all)
 # home.section is the slot every home page opens for content features, in
 # their registered order. Order 10 puts the datasets ahead of the usual
