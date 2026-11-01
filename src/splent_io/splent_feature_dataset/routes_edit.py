@@ -70,8 +70,6 @@ from splent_io.splent_feature_dataset.models import PublicationType, WithdrawalR
 from splent_io.splent_feature_dataset.policy import (
     AddressUnconfirmed,
     PublicationHeld,
-    PublishPolicy,
-    publish_policy,
 )
 from splent_io.splent_feature_dataset.publication import (
     ProviderError,
@@ -200,8 +198,6 @@ def create_dataset():
         upload_id=upload_id,
         declaration_text=credits.DECLARATION_TEXT,
         license=dataset_license(),
-        # The entry of the form says a curator looks at it before it is out.
-        curated=publish_policy() is PublishPolicy.CURATED,
     )
 
 

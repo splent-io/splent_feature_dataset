@@ -53,39 +53,6 @@
     ('Review and save' if is_edit else 'Review and create', None, False),
 ] %}
 
-{#- The entry of a new upload (UXA-55): what it takes, how it goes and that
-    nothing is public until its owner publishes it. -#}
-{% if not is_edit %}
-<section class="card dataset-intro mb-4" aria-labelledby="dataset_intro_title">
-    <div class="card-body p-4">
-        <h2 class="h5 mb-3" id="dataset_intro_title">{{ _('Before you start') }}</h2>
-        <div class="row g-4">
-            <div class="col-md-6">
-                <p class="fw-semibold mb-2">{{ _('You need') }}</p>
-                <ul class="dataset-intro-list mb-0">
-                    <li>{{ icon('file-up', size=18) }}<span>{{ _('Your %(files)s', files=files_noun) }}</span></li>
-                    <li>{{ icon('text', size=18) }}<span>{{ _('A title and a description of what the models are and where they come from') }}</span></li>
-                    <li>{{ icon('users', size=18) }}<span>{{ _('The names of the authors, and their ORCID iDs if they have one') }}</span></li>
-                </ul>
-            </div>
-            <div class="col-md-6">
-                <p class="fw-semibold mb-2">{{ _('What happens') }}</p>
-                <ul class="dataset-intro-list mb-0">
-                    <li>{{ icon('list-ordered', size=18) }}<span>{{ _('Five short steps, the last one a review of everything') }}</span></li>
-                    <li>{{ icon('file-pen', size=18) }}<span>{{ _('It is saved as a draft that only you see. Nothing is public until you publish it from My datasets.') }}</span></li>
-                    {% if curated is defined and curated %}
-                    <li>{{ icon('shield-check', size=18) }}<span>{{ _('A curator of this hub reviews it before it is published.') }}</span></li>
-                    {% endif %}
-                    {% if license is defined and license %}
-                    <li>{{ icon('scale', size=18) }}<span>{{ _('Published datasets are under') }} <a href="{{ license.url }}" target="_blank" rel="noopener">{{ license.name }}</a>.</span></li>
-                    {% endif %}
-                </ul>
-            </div>
-        </div>
-    </div>
-</section>
-{% endif %}
-
 <div class="row g-4 dataset-form" id="stepper_upload_dataset" data-files-noun="{{ files_noun }}"{% if license is defined and license %} data-license="{{ license.name }}"{% endif %}>
 
     <div class="col-12 col-xl-4 col-xxl-3">

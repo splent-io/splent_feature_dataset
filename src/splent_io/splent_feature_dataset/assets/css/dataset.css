@@ -880,26 +880,6 @@
     overflow-wrap: anywhere;
 }
 
-/* The entry of the upload form (UXA-55). */
-.dataset-intro-list {
-    display: grid;
-    gap: 0.5rem;
-    padding: 0;
-    list-style: none;
-}
-
-.dataset-intro-list li {
-    display: flex;
-    gap: 0.6rem;
-    align-items: flex-start;
-}
-
-.dataset-intro-list .splent-icon {
-    flex: none;
-    margin-top: 0.15rem;
-    color: var(--bs-primary, #1b84ff);
-}
-
 .dataset-publish-declaration {
     display: flex;
     gap: 0.75rem;
