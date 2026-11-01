@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.15.0"
+version = "0.16.0"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -39,14 +39,15 @@ archetype = "full"
 routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dataset_id>/draft/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/list", "/datasets/providers/<string:name>/health", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/profile/summary", "/records/<string:pid>", "/records/<string:pid>/"]
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
-commands   = ["publication-reconcile", "purge", "withdraw"]
-hooks      = ["home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
+commands   = ["dump", "publication-reconcile", "purge", "withdraw"]
+hooks      = ["explore.aside", "home.section", "layout.head.css", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
 signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
 docker     = []
 
 [tool.splent.contract.provides.commands_help]
+dump = { usage = "", help = "Bring the ZIP of every public dataset in step now: append what is" }
 publication-reconcile = { usage = "[OPTIONS]", help = "Settle the publications that did not end, and list what is left." }
 purge = { usage = "DATASET_ID [OPTIONS]", help = "Take away the files of a withdrawn dataset, keeping its tombstone." }
 withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published dataset: its DOI answers with a tombstone." }
@@ -54,15 +55,15 @@ withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published datase
 [tool.splent.contract.requires]
 features = ["auth>=1.23.0", "icons"]
 features_manual = ["icons"]
-features_optional = ["apikeys", "citation", "curation", "hubfile>=0.5.0", "orcid", "profile", "public", "signup"]
+features_optional = ["apikeys", "citation", "curation", "explore", "hubfile>=0.5.0", "orcid", "profile", "public", "rating", "signup"]
 env_vars = ["DATASET_CATALOG_URL", "DATASET_CREATE_IN_BACKGROUND_FROM", "DATASET_DEPOSIT_CONTENT", "DATASET_DESCRIPTION_ALLOWED_TAGS", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
-signals  = ["dataset-published", "user-deleting"]
+signals  = ["dataset-deleted", "dataset-published", "dataset-rated", "dataset-updated", "dataset-withdrawn", "user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
-templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/profile_summary.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
+templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/explore_download_all.html", "hooks/home_datasets.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
-hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.scripts", "dataset.view.workbench", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
+hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.primary_actions", "dataset.view.scripts", "dataset.view.sections", "dataset.view.workbench", "explore.aside", "home.section", "layout.head.css", "layout.scripts"]
 routes    = true
 
 [tool.splent.contract.frontend]
@@ -72,8 +73,8 @@ shell    = { "bootstrap-css" = "^5.2.0" }
 provides = {}
 consumes = {}
 csp      = {}
-bundled  = { "@yaireo/tagify" = "4.38.0 MIT", "mustache" = "4.2.0 MIT", "sortablejs" = "1.15.6 MIT", "webpack" = "5.112.2 MIT" }
-manifest_sha256 = "0a19772f5976f1e2ff8a113338ecbb33f678f8b940ff12b74325aeda9d31e442"
+bundled  = { "@github/markdown-toolbar-element" = "2.2.3 MIT", "@yaireo/tagify" = "4.38.0 MIT", "mustache" = "4.2.0 MIT", "sortablejs" = "1.15.6 MIT", "webpack" = "5.112.2 MIT" }
+manifest_sha256 = "826b392318a8ba3f810316161d2dfacbd7ec2c7ba189fd057eca38cf5b99404d"
 
 [tool.splent.config]
 # Who publishes the datasets: the publisher, provider and data catalog their

@@ -29,9 +29,9 @@
   },
   "files": {
     "dataset.bundle.js": {
-      "size": 129443,
-      "sha256": "ccb203d9d621f44edb03864d426462629a85fffb80f21b977abbb4e87de55190",
-      "sha384": "ftnb/fqVoE7bTZf8/AXaFUBJh/Hi4MbLPyv6KGImTaZ1nQcjRBwQhaWLVFROLEdl"
+      "size": 152373,
+      "sha256": "e58669f41575dfb0666808b073b6e72648826b22dc3fd89cd85d6da8112e47c2",
+      "sha384": "iB5B5ICxeO3cicfD5txQIn/SNrsInHTm4kxP6L8XWdD6twE6j9g76+KRcdlgoULW"
     },
     "dataset.bundle.js.LICENSE.txt": {
       "size": 239,
@@ -44,17 +44,23 @@
       "sha384": "68i9ylmeybIt+2irSv3PIGqnPRv9IQkvZGhTAMtxqZ/1VoluBuoFFO+MMV9GpQSs"
     },
     "landing.bundle.js": {
-      "size": 1905,
-      "sha256": "a92818bc8c0a72d6770f01fa2a5d16d3a961d27825b1fad402eacf0cdc186b85",
-      "sha384": "VLUtYieWtfqAHHj17xogcgq0mDA1bLd06neW0q5t6/gB8lGl1XV74UdXO5DU+rzX"
+      "size": 1037,
+      "sha256": "f29317cc31e41546f1a84a7b2a1050f124662a3d8af41607204b586116da5822",
+      "sha384": "QdvA3U3HHOb0HgDmCSwYlUmYZXBIiAnJwoQ7BJZ8m5ycjbmR5UJD6zMLuweBka8E"
     },
     "my_datasets.bundle.js": {
-      "size": 5523,
-      "sha256": "9c7d147b6a436e8e742ee435460747bfe7e6cf674d0a88d154b668a8b22f67bc",
-      "sha384": "VQFNarvUM+4Wj7EU29O57oWRK/VlK9EDbJj2TKoP2xn5EEihvokLte7WmTeK+Q3c"
+      "size": 3996,
+      "sha256": "f78fc1f88e1b381ae9cba9116f2eb5f91350fb9216f51922e7f3bef5e7ac084c",
+      "sha384": "PtRtPhjcBPHNG9FDe1EKqMwPksmL8rqa+IS1i2V2E4vQFZlQ8AQnYyXvqDGvaM2C"
     }
   },
   "bundled": [
+    {
+      "name": "@github/markdown-toolbar-element",
+      "version": "2.2.3",
+      "license": "MIT",
+      "origin": "feature"
+    },
     {
       "name": "@yaireo/tagify",
       "version": "4.38.0",
@@ -97,5 +103,5 @@
     "npm": "11.19.1",
     "webpack": "5.112.2"
   },
-  "lock_sha256": "f74c0ff4db3ef716680d456e716dccdfb119a593fcb4410f924aac15febfad20"
+  "lock_sha256": "1fac06a1d1edc24b752f932b2478205f8018e75aeb1d887589def41fbe073d32"
 }

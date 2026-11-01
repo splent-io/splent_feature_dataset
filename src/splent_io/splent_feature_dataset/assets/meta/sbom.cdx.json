@@ -1,25 +1,25 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:459ce604-9626-45cd-b1ee-6c86a78d4156",
+  "serialNumber": "urn:uuid:618d250f-12c5-4edf-a297-8d4a67a6b050",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-10-25T20:33:27+00:00",
+    "timestamp": "2026-11-01T11:07:54+00:00",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "splent_cli",
-          "version": "1.49.0"
+          "version": "1.50.0"
         }
       ]
     },
     "component": {
       "type": "library",
-      "bom-ref": "pkg:pypi/splent_feature_dataset@0.15.0",
+      "bom-ref": "pkg:pypi/splent_feature_dataset@0.16.0",
       "name": "splent_feature_dataset",
-      "version": "0.15.0",
-      "purl": "pkg:pypi/splent_feature_dataset@0.15.0",
+      "version": "0.16.0",
+      "purl": "pkg:pypi/splent_feature_dataset@0.16.0",
       "licenses": [
         {
           "license": {
@@ -30,6 +30,26 @@
     }
   },
   "components": [
+    {
+      "type": "library",
+      "bom-ref": "pkg:npm/%40github/markdown-toolbar-element@2.2.3",
+      "name": "@github/markdown-toolbar-element",
+      "version": "2.2.3",
+      "purl": "pkg:npm/%40github/markdown-toolbar-element@2.2.3",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "splent:origin",
+          "value": "feature"
+        }
+      ]
+    },
     {
       "type": "library",
       "bom-ref": "pkg:npm/%40yaireo/tagify@4.38.0",
