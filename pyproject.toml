@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.16.2"
+version = "0.16.3"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -40,7 +40,7 @@ routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dat
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
 commands   = ["dump", "publication-reconcile", "purge", "withdraw"]
-hooks      = ["explore.aside", "home.section", "layout.head.css", "layout.scripts"]
+hooks      = ["explore.aside", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
 signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
@@ -61,9 +61,9 @@ signals  = ["dataset-deleted", "dataset-published", "dataset-rated", "dataset-up
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
-templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/explore_download_all.html", "hooks/home_datasets.html"]
+templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.html", "dataset/list_datasets.html", "dataset/tombstone.html", "dataset/view_dataset.html", "hooks/dataset_layout_scripts.html", "hooks/explore_download_all.html", "hooks/home_datasets.html", "hooks/navbar_download_all.html"]
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
-hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.primary_actions", "dataset.view.scripts", "dataset.view.sections", "dataset.view.workbench", "explore.aside", "home.section", "layout.head.css", "layout.scripts"]
+hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.primary_actions", "dataset.view.scripts", "dataset.view.sections", "dataset.view.workbench", "explore.aside", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
 
 [tool.splent.contract.frontend]
