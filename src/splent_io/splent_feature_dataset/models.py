@@ -688,10 +688,31 @@ class DataSet(db.Model):
         return provider.deposition_id(str(self.publisher_record_id))
 
     def get_files_count(self) -> int:
-        return len(self.files())
+        return self._file_totals()[0]
 
     def get_file_total_size(self) -> int:
-        return sum(file.size for file in self.files())
+        return self._file_totals()[1]
+
+    def _file_totals(self) -> tuple[int, int]:
+        """How many files it holds and their bytes. Counted by the database
+        while its files are not loaded: a dataset can hold thousands, and
+        loading each one to add up the sizes kept the home page, which shows
+        the datasets with the most, waiting for seconds."""
+        from sqlalchemy import func, inspect
+        from sqlalchemy.orm import with_parent
+
+        state = inspect(self)
+        relationship = state.mapper.relationships.get("hubfiles")
+        if relationship is None or "hubfiles" in state.dict or not state.persistent:
+            files = self.files()
+            return len(files), sum(file.size or 0 for file in files)
+        hubfile = relationship.mapper.class_
+        count, size = state.session.execute(
+            select(
+                func.count(hubfile.id), func.coalesce(func.sum(hubfile.size), 0)
+            ).where(with_parent(self, type(self).hubfiles))
+        ).one()
+        return int(count), int(size)
 
     def get_file_total_size_for_human(self) -> str:
         from splent_io.splent_feature_dataset.sizes import human_size
