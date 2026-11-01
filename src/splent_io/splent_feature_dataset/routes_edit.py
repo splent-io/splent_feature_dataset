@@ -147,8 +147,8 @@ def create_dataset():
         # An upload of many files is created in the background, and the form
         # follows its progress (background.py, RU-02).
         upload_id = request.form.get("upload_id")
-        parts = upload_parts_of(request.form, request.files)
         try:
+            parts = upload_parts_of(request.form, request.files)
             draft = DatasetDraft.from_form(request.form, depositor=current_user)
             creation = CreateDataset()
             total = creation.staged_count(current_user, upload_id, parts)
