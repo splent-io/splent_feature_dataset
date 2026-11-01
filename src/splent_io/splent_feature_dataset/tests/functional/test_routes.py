@@ -837,8 +837,14 @@ def test_every_dataset_is_offered_in_explore_not_in_the_header(
     from splent_io.splent_feature_dataset import dump
     from splent_io.splent_feature_dataset.hooks import explore_download_all
 
+    # No ZIP built yet, whatever another test left in the storage.
     with test_client.application.test_request_context("/explore"):
-        waiting = explore_download_all()
+        original = dump.info
+        dump.info = lambda: None
+        try:
+            waiting = explore_download_all()
+        finally:
+            dump.info = original
     assert "explore-download-all" in waiting and "being prepared" in waiting
 
     ready = {
