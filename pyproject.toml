@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.16.4"
+version = "0.17.0"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -57,7 +57,7 @@ features = ["auth>=1.23.0", "icons"]
 features_manual = ["icons"]
 features_optional = ["apikeys", "citation", "curation", "explore", "hubfile>=0.5.0", "orcid", "profile", "public", "rating", "signup"]
 env_vars = ["DATASET_CATALOG_URL", "DATASET_CREATE_IN_BACKGROUND_FROM", "DATASET_DEPOSIT_CONTENT", "DATASET_DESCRIPTION_ALLOWED_TAGS", "DATASET_HOME_ORDER", "DATASET_LICENSE", "DATASET_ORCID_CHECK_URL", "DATASET_PUBLICATION_PROVIDER", "DATASET_PUBLISHER_NAME", "DATASET_PUBLISH_MAX_IN_FLIGHT", "DATASET_PUBLISH_PAUSED", "DATASET_PUBLISH_PAUSED_RETRY_AFTER", "DATASET_PUBLISH_POLICY", "DATASET_PUBLISH_WAIT", "DATASET_QR_LOGO", "PREFERRED_URL_SCHEME", "SERVER_NAME"]
-signals  = ["dataset-deleted", "dataset-published", "dataset-rated", "dataset-updated", "dataset-withdrawn", "user-deleting"]
+signals  = ["dataset-deleted", "dataset-hidden-changed", "dataset-published", "dataset-rated", "dataset-updated", "dataset-withdrawn", "user-deleting"]
 
 [tool.splent.contract.extensible]
 services  = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
