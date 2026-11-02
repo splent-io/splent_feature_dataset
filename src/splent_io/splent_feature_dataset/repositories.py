@@ -140,7 +140,7 @@ class DataSetRepository(BaseRepository):
 
     def count_synchronized_datasets(self) -> int:
         """How many datasets are public."""
-        return self.model.query.filter(DatasetAccessPolicy.public_clause()).count()
+        return self.model.query.filter(DatasetAccessPolicy.listed_clause()).count()
 
     def get_unsynchronized_datasets_by_user(
         self, current_user_id: int
@@ -155,7 +155,7 @@ class DataSetRepository(BaseRepository):
     def newest(self, limit: int = 5) -> List[DataSet]:
         """The public datasets, the newest first (DATASET_HOME_ORDER newest)."""
         return (
-            self.model.query.filter(DatasetAccessPolicy.public_clause())
+            self.model.query.filter(DatasetAccessPolicy.listed_clause())
             .order_by(desc(self.model.created_at), desc(self.model.id))
             .limit(limit)
             .all()
@@ -165,7 +165,7 @@ class DataSetRepository(BaseRepository):
         """The public datasets that hold the most items, then the newest
         (DATASET_HOME_ORDER items)."""
         return (
-            self.model.query.filter(DatasetAccessPolicy.public_clause())
+            self.model.query.filter(DatasetAccessPolicy.listed_clause())
             .order_by(self.model.feature_model_count.desc())
             .order_by(desc(self.model.created_at))
             .limit(limit)

@@ -27,6 +27,9 @@ dataset_deleted = define_signal("dataset-deleted", "splent_feature_dataset")
 # A published dataset taken down (DL-2): its DOI answers with a tombstone,
 # and whoever mirrors it (the search index) lets go of it.
 dataset_withdrawn = define_signal("dataset-withdrawn", "splent_feature_dataset")
+dataset_hidden_changed = define_signal(
+    "dataset-hidden-changed", "splent_feature_dataset"
+)
 # Review (PB-8, policy.py), for the reviewer (curation): a dataset the
 # hub's policy sent to review instead of publishing it, and one its owner
 # took back to a draft before a reviewer decided.
@@ -83,6 +86,13 @@ def search_follows_a_withdrawal(sender, dataset, **kwargs):
     index_lineage(dataset)
 
 
+@connect_signal("dataset-hidden-changed", "splent_feature_dataset")
+def search_follows_hiding(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.search_sources import index_lineage
+
+    index_lineage(dataset)
+
+
 @connect_signal("dataset-rated", "splent_feature_dataset")
 def search_follows_a_vote(sender, dataset, **kwargs):
     # rating announces a vote once per version of the lineage, which has
@@ -122,6 +132,13 @@ def dump_follows_a_publication(sender, dataset, **kwargs):
 
 @connect_signal("dataset-withdrawn", "splent_feature_dataset")
 def dump_follows_a_withdrawal(sender, dataset, **kwargs):
+    from splent_io.splent_feature_dataset.dump import ask_for_an_update
+
+    ask_for_an_update()
+
+
+@connect_signal("dataset-hidden-changed", "splent_feature_dataset")
+def dump_follows_hiding(sender, dataset, **kwargs):
     from splent_io.splent_feature_dataset.dump import ask_for_an_update
 
     ask_for_an_update()

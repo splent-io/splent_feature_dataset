@@ -87,7 +87,7 @@ def _public_versions() -> list:
     from splent_io.splent_feature_dataset.models import DataSet
 
     return (
-        DataSet.query.filter(DatasetAccessPolicy.public_clause())
+        DataSet.query.filter(DatasetAccessPolicy.listed_clause())
         .order_by(DataSet.id)
         .all()
     )

@@ -135,7 +135,7 @@ def zip_all(path: str, formats: Optional[List[str]] = None) -> None:
         if files is None:
             return
         public = (
-            DataSet.query.filter(DatasetAccessPolicy.public_clause())
+            DataSet.query.filter(DatasetAccessPolicy.listed_clause())
             .order_by(DataSet.id)
             .all()
         )

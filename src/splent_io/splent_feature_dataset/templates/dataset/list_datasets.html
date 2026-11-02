@@ -204,6 +204,9 @@
                     {% elif group == 'withdrawn' %}
                     <p class="dataset-list-note">{{ dataset.withdrawal_label() }}</p>
                     {% endif %}
+                    {% if group == 'published' and dataset.is_hidden() %}
+                    <p class="dataset-list-note">{{ _('Hidden from the listings. Its DOI still leads to it.') }}</p>
+                    {% endif %}
                 </td>
                 <td role="cell" data-label="{{ _('Status') }}">{{ status_badge(dataset, group) }}</td>
                 <td role="cell" data-label="{{ _('Version') }}">{{ dataset.dataset_version }}</td>
@@ -265,6 +268,26 @@
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <button type="submit" class="dropdown-item">{{ icon('git-branch', size=16, class_='me-2') }}{{ _('Upload a new version') }}</button>
                                     </form>
+                                </li>
+                                {% endif %}
+                                {% if group == 'published' and endpoint_exists('dataset.set_hidden') %}
+                                <li>
+                                    {% if dataset.is_hidden() %}
+                                    <form method="POST" action="{{ url_for('dataset.set_hidden', dataset_id=dataset.id) }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <input type="hidden" name="hidden" value="0">
+                                        <button type="submit" class="dropdown-item">{{ icon('eye', size=16, class_='me-2') }}{{ _('Show in the listings') }}</button>
+                                    </form>
+                                    {% else %}
+                                    <form method="POST" action="{{ url_for('dataset.set_hidden', dataset_id=dataset.id) }}"
+                                          data-confirm="{{ _('It leaves Explore, the home page, the API lists, the sitemap and the ZIP of every dataset. Whoever has its DOI can still read it, and you can bring it back.') }}"
+                                          data-confirm-title="{{ _('Hide this dataset?') }}"
+                                          data-confirm-button="{{ _('Hide it') }}">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                        <input type="hidden" name="hidden" value="1">
+                                        <button type="submit" class="dropdown-item">{{ icon('eye-off', size=16, class_='me-2') }}{{ _('Hide from the listings') }}</button>
+                                    </form>
+                                    {% endif %}
                                 </li>
                                 {% endif %}
                                 {% if group != 'withdrawn' %}

@@ -72,8 +72,9 @@ def _access():
 
 
 def public_versions(dataset) -> list:
+    """The versions of its lineage the search may show: none of a hidden one."""
     policy = _access()
-    return [v for v in dataset.all_versions() if policy.is_public(v)]
+    return [v for v in dataset.all_versions() if policy.is_listed(v)]
 
 
 def shown_version(dataset):

@@ -48,6 +48,7 @@ from splent_io.splent_feature_dataset.publication import (
 )
 from splent_io.splent_feature_dataset.signals import (
     dataset_deleted,
+    dataset_hidden_changed,
     dataset_submission_cancelled,
     dataset_withdrawn,
 )
@@ -571,6 +572,36 @@ class DatasetCommands:
                 "A listener failed after withdrawing %s: %s", dataset.id, exc
             )
         return dataset
+
+    def set_hidden(self, dataset: DataSet, hidden: bool) -> bool:
+        """Keep a published dataset out of the listings, or bring it back, and
+        say whether anything changed.
+
+        Every version of its lineage, which has one place in them. Its DOI
+        goes on leading to it, so the record at its publisher stays true: this
+        is not a withdrawal, which takes it down and says why.
+        """
+        if not dataset.is_published():
+            raise DatasetStateError("Only a published dataset can be hidden.")
+        if dataset.is_hidden() == bool(hidden):
+            return False
+        moment = _now() if hidden else None
+        try:
+            for version in dataset.all_versions():
+                version.hidden_at = moment
+            self.session.commit()
+        except Exception:
+            self.session.rollback()
+            raise
+        try:
+            dataset_hidden_changed.send(
+                current_app._get_current_object(), dataset=dataset
+            )
+        except Exception as exc:  # noqa: BLE001 - the change is committed
+            logger.warning(
+                "A listener failed after hiding or showing %s: %s", dataset.id, exc
+            )
+        return True
 
     def purge(self, dataset: DataSet) -> None:
         """Take a withdrawn dataset's files away, and keep its tombstone.

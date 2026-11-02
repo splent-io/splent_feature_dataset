@@ -17,6 +17,11 @@ stranger with a 403 that told them the draft existed.
   once it is withdrawn, nor while it waits for review: what a reviewer
   approves is what is published. Its owner takes it back to a draft first.
 
+- A hidden dataset (DatasetCommands.set_hidden) is read like any other, by
+  whoever has its address, so that its DOI keeps leading to it. It is listed
+  nowhere: public_clause says who may read, listed_clause what the listings,
+  the rankings, the search and the exports show.
+
 A caller that may not read a dataset is told it does not exist (404), so
 its id gives nothing away.
 
@@ -85,6 +90,11 @@ class DatasetAccessPolicy:
             and dataset.status in PUBLIC_STATUSES
             and dataset.visibility in PUBLIC_VISIBILITIES
         )
+
+    @classmethod
+    def is_listed(cls, dataset) -> bool:
+        """Whether ``dataset`` is public and its owner has not hidden it."""
+        return cls.is_public(dataset) and not dataset.is_hidden()
 
     def can_read(self, dataset, user=_CURRENT) -> bool:
         if dataset is None:
@@ -156,12 +166,25 @@ class DatasetAccessPolicy:
 
     @staticmethod
     def public_clause():
-        """A filter on ``datasets`` keeping what anyone may read: what the
-        listings, the counters and the exports show."""
+        """A filter on ``datasets`` keeping what anyone may read."""
         return and_(
             DataSet.status.in_(PUBLIC_STATUSES),
             DataSet.visibility.in_(PUBLIC_VISIBILITIES),
         )
+
+    @classmethod
+    def listed_clause(cls):
+        """A filter on ``datasets`` keeping what the listings, the rankings,
+        the search and the exports show: public and not hidden."""
+        return and_(cls.public_clause(), DataSet.hidden_at.is_(None))
+
+    def not_hidden_clause(self, user=_CURRENT):
+        """A filter on ``datasets`` leaving out what is hidden from ``user``:
+        a list of what they may read still shows them their own."""
+        user = self._user(user)
+        if _signed_in(user):
+            return or_(DataSet.hidden_at.is_(None), DataSet.user_id == user.id)
+        return DataSet.hidden_at.is_(None)
 
     def readable_clause(self, user=_CURRENT):
         """A filter on ``datasets`` keeping what ``user`` may read."""

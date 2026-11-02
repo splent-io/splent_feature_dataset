@@ -19,6 +19,7 @@
 {#- head, the block every shell draws (the theme's public shell, the
     scaffold's, a product's): head_extra was drawn by some of them only. -#}
 {% block head %}
+    {% if dataset.is_hidden() %}<meta name="robots" content="noindex">{% endif %}
     {#- On its landing: its one canonical address, /doi/<doi>/, and what it is
         cited as (the shell links the address, canonical_url above), which
         the landing asks of citation; then the FAIR metadata
@@ -62,6 +63,13 @@
                     screen
 #}
 {% block content %}
+
+{% if _owner and dataset.is_hidden() %}
+<div class="alert alert-info" role="status">
+    {{ _('You keep this dataset out of the listings. Whoever has its address can still read it.') }}
+    <a href="{{ url_for('dataset.list_dataset') }}">{{ _('Change it in My datasets') }}</a>
+</div>
+{% endif %}
 
 {#- The versions the visitor may read: a version draft is its owner's. -#}
 {% set versions = readable_versions(dataset) %}

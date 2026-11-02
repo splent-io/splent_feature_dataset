@@ -501,6 +501,22 @@ dataset is there: metadata a deletion left behind answers 404, and the
 migration `dataset0004_orphan_metadata` removes what it left without a
 DOI.
 
+## Hiding a published dataset
+
+Its owner can keep a published dataset out of the listings, from My datasets
+(`POST /datasets/<id>/hidden`, with `hidden=1`, and `hidden=0` to bring it back).
+It leaves Explore, the home page, the dashboard's figures and rankings, the API
+lists, the sitemap and the ZIP of every dataset, with every version of its
+lineage. A new version stays out with them.
+
+Its address and its DOI still lead to it, so nothing at its publisher turns
+false, and its page asks search engines to leave it out. This is not a
+withdrawal, which takes a dataset down and says why.
+
+`DatasetAccessPolicy.public_clause` says who may read a dataset, and
+`listed_clause` what the hub lists. A feature that lists datasets uses the
+second. `dataset-hidden-changed` is sent when it changes.
+
 ## An account that goes
 
 dataset listens to auth's `user-deleting` and lets go of the account in the

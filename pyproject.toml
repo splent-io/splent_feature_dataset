@@ -42,7 +42,7 @@ models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetri
 commands   = ["dump", "publication-reconcile", "purge", "withdraw"]
 hooks      = ["explore.aside", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
-signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
+signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-hidden-changed", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
 translations = ["es"]
 docker     = []
 

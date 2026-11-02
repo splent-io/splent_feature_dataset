@@ -51,6 +51,7 @@ from splent_io.splent_feature_dataset import (
     dataset_bp,
     descriptions,
 )
+from splent_io.splent_feature_dataset.errors import DatasetStateError
 from splent_io.splent_feature_dataset.fair_metadata import dataset_license
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
 from splent_io.splent_feature_dataset.creation import (
@@ -641,6 +642,27 @@ def cancel_submission(dataset_id):
     else:
         flash(
             _("The dataset is a draft again: change it, and send it again."), "success"
+        )
+    return redirect(url_for("dataset.list_dataset"))
+
+
+@dataset_bp.route("/datasets/<int:dataset_id>/hidden", methods=["POST"])
+@login_required
+def set_hidden(dataset_id):
+    """Take a published dataset out of the listings, or bring it back: its
+    owner's. ``hidden`` is 1 to hide it. Its DOI goes on leading to it."""
+    dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
+    hidden = request.form.get("hidden") == "1"
+    try:
+        commands.set_hidden(dataset, hidden)
+    except DatasetStateError as exc:
+        flash(str(exc), "danger")
+    else:
+        flash(
+            _("It is out of the listings now. Its DOI still leads to it.")
+            if hidden
+            else _("It is back in the listings."),
+            "success",
         )
     return redirect(url_for("dataset.list_dataset"))
 

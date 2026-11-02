@@ -1100,3 +1100,33 @@ msgstr "Descargar todo"
 #: src/splent_io/splent_feature_dataset/templates/dataset/_format_menu.html
 msgid "Not generated yet"
 msgstr "Aún sin generar"
+
+msgid "It is out of the listings now. Its DOI still leads to it."
+msgstr "Ya no aparece en los listados. Su DOI sigue llevando a él."
+
+msgid "It is back in the listings."
+msgstr "Vuelve a aparecer en los listados."
+
+msgid "You keep this dataset out of the listings. Whoever has its address can still read it."
+msgstr "Mantienes este dataset fuera de los listados. Quien tenga su dirección puede seguir leyéndolo."
+
+msgid "Change it in My datasets"
+msgstr "Cámbialo en Mis datasets"
+
+msgid "Hidden from the listings. Its DOI still leads to it."
+msgstr "Oculto en los listados. Su DOI sigue llevando a él."
+
+msgid "Show in the listings"
+msgstr "Mostrar en los listados"
+
+msgid "It leaves Explore, the home page, the API lists, the sitemap and the ZIP of every dataset. Whoever has its DOI can still read it, and you can bring it back."
+msgstr "Sale de Explorar, la portada, los listados de la API, el mapa del sitio y el ZIP de todos los datasets. Quien tenga su DOI puede seguir leyéndolo, y puedes volver a mostrarlo."
+
+msgid "Hide this dataset?"
+msgstr "¿Ocultar este dataset?"
+
+msgid "Hide it"
+msgstr "Ocultar"
+
+msgid "Hide from the listings"
+msgstr "Ocultar en los listados"

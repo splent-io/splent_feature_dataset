@@ -37,6 +37,7 @@ CHECKS = _load("dataset0008_orcid_checks.py")
 MIGRATION = _load("dataset0009_public_ids.py")
 # The models write the columns of the revisions after it too.
 DESCRIPTION_FORMAT = _load("dataset0010_description_format.py")
+HIDDEN_AT = _load("dataset0013_hidden_at.py")
 
 
 def _id(title):
@@ -172,6 +173,7 @@ def test_the_models_write_what_the_migration_made(tables, test_app):
 
     _run(MIGRATION, "upgrade")
     _run(DESCRIPTION_FORMAT, "upgrade")
+    _run(HIDDEN_AT, "upgrade")
     meta = DSMetaData(title="by the models", description="d")
     db.session.add(meta)
     db.session.flush()

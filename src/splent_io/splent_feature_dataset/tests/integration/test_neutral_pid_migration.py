@@ -33,6 +33,7 @@ AUTHORS = _load("dataset0007_authors.py")
 CHECKS = _load("dataset0008_orcid_checks.py")
 PUBLIC_IDS = _load("dataset0009_public_ids.py")
 DESCRIPTION_FORMAT = _load("dataset0010_description_format.py")
+HIDDEN_AT = _load("dataset0013_hidden_at.py")
 
 
 def _columns():
@@ -95,6 +96,7 @@ def test_the_upgrade_agrees_with_the_rule_for_rows_inserted_without_a_state(
     _run(CHECKS, "upgrade")
     _run(PUBLIC_IDS, "upgrade")
     _run(DESCRIPTION_FORMAT, "upgrade")
+    _run(HIDDEN_AT, "upgrade")
     meta = DSMetaData(title="by the models", description="d")
     meta.dataset_doi, meta.deposition_id = "10.5281/zenodo.7", 7
     db.session.add(meta)

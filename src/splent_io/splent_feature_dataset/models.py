@@ -416,6 +416,9 @@ class DataSet(db.Model):
     withdrawn_at = db.Column(db.DateTime)
     withdrawal_reason = db.Column(db.String(32))
     withdrawal_note = db.Column(db.String(500))
+    # Since when its owner keeps it out of the listings, every version of its
+    # lineage alike. Anyone with its address still reads it (access.py).
+    hidden_at = db.Column(db.DateTime, nullable=True)
     withdrawn_by_id = db.Column(
         db.Integer,
         db.ForeignKey(
@@ -590,6 +593,10 @@ class DataSet(db.Model):
 
     def get_visibility(self) -> DatasetVisibility:
         return DatasetVisibility(self.visibility or DatasetVisibility.PUBLIC.value)
+
+    def is_hidden(self) -> bool:
+        """Whether its owner keeps it out of the listings."""
+        return self.hidden_at is not None
 
     def is_published(self) -> bool:
         """Published, its metadata in step with its publisher or not."""
@@ -1010,20 +1017,23 @@ def _state_from_metadata(mapper, connection, target):
 
 @event.listens_for(DataSet, "before_insert")
 def _identity_of_a_new_dataset(mapper, connection, target):
-    """Its public id (public_ids.py), and the root of its lineage for a
-    version: its origin's."""
+    """Its public id (public_ids.py), and for a version the root of its
+    lineage and whether it is hidden: its origin's."""
     from splent_io.splent_feature_dataset.public_ids import new_public_id
 
     if target.public_id is None:
         target.public_id = new_public_id(target.created_at)
     if target.lineage_root_id is None and target.dataset_origin_id is not None:
         table = DataSet.__table__
-        root = connection.execute(
-            select(table.c.lineage_root_id).where(
+        origin = connection.execute(
+            select(table.c.lineage_root_id, table.c.hidden_at).where(
                 table.c.id == target.dataset_origin_id
             )
-        ).scalar()
-        target.lineage_root_id = root or target.dataset_origin_id
+        ).first()
+        target.lineage_root_id = (origin and origin[0]) or target.dataset_origin_id
+        # A version of a lineage kept out of the listings stays out with it.
+        if origin is not None and target.hidden_at is None:
+            target.hidden_at = origin[1]
 
 
 @event.listens_for(DataSet, "after_insert")

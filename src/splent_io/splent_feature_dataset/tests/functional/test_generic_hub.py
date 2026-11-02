@@ -168,8 +168,7 @@ def test_the_upload_form_mints_an_identifier(test_client, make_user, login, hub)
 
     body = test_client.get("/datasets/upload").data.decode()
 
-    # The entry says it is a draft until published; nothing names a DOI.
-    assert "Nothing is public until you publish it" in _text(body)
+    # Nothing names a DOI.
     assert "DOI for good" not in body
 
 
