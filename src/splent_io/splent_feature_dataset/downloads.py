@@ -7,6 +7,7 @@ file types the hub takes and what is derived from them (StorageService
 Glencoe, DIMACS and SPLOT. A format nobody names is called by its folder.
 Each may say in a line what it is and what it is for
 (register_format_description), which the menus write under its name.
+A format the dataset does not have yet is offered disabled (ready_formats).
 
 The archives themselves are hubfile's StorageService's, built from the
 rows of the dataset's files (write_archive): a dataset's ZIP a visitor
@@ -14,16 +15,23 @@ downloads (zip_of) and the ZIP of every dataset anyone may read
 (zip_all). Without hubfile a dataset has no files, and no format.
 """
 
+import json
 import logging
 import os
 import shutil
 import zipfile
 from typing import List, Optional
 
+from splent_framework.cache import feature_cache
+
 from splent_io.splent_feature_dataset.stacked import storage
 
 logger = logging.getLogger(__name__)
 
+#: How long the formats a dataset has now are kept, in seconds.
+READY_FORMATS_TTL = 600
+
+_cache = feature_cache(__name__)
 _labels: dict[str, str] = {}
 _descriptions: dict[str, str] = {}
 
@@ -60,6 +68,22 @@ def download_formats() -> list[tuple[str, str]]:
     """The formats a dataset may be downloaded in, with their names, in the
     order of the archive's folders."""
     return [(name, format_label(name)) for name in available_formats()]
+
+
+def ready_formats(dataset) -> set[str]:
+    """The formats ``dataset`` has now, kept for a few minutes: the menus of a
+    page ask for several datasets, and making a format is a matter of minutes
+    anyway. Every one when the hub cannot tell."""
+    files = storage()
+    if files is None:
+        return set(available_formats())
+    key = f"formats:{dataset.id}"
+    cached = _cache.get(key)
+    if cached is not None:
+        return set(json.loads(cached))
+    ready = files.formats_of(dataset)
+    _cache.set(key, json.dumps(sorted(ready)).encode(), READY_FORMATS_TTL)
+    return ready
 
 
 def resolve_formats(formats: Optional[List[str]]) -> List[str]:

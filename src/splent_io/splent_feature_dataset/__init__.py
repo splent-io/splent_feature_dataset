@@ -21,6 +21,7 @@ from splent_io.splent_feature_dataset.access import (
 )
 from splent_io.splent_feature_dataset.downloads import (
     download_formats,
+    ready_formats,
     format_description,
 )
 from splent_io.splent_feature_dataset.editing import DatasetCommands
@@ -215,6 +216,7 @@ def init_feature(app):
     # The formats of the download menus, a global: the menus are macros
     # other templates import, which see no context (downloads.py).
     app.add_template_global(download_formats, name="download_formats")
+    app.add_template_global(ready_formats, name="ready_formats")
     app.add_template_global(format_description, name="format_description")
     # The providers the publish dialog offers, when the product has several,
     # and what the pages say of publishing from them: the provider they name,

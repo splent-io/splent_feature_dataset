@@ -16,12 +16,15 @@
   A call block adds what goes under the button:
       {% call format_menu(url) %}<a class="dropdown-item" href="…">BibTeX</a>{% endcall %}
 
+  Given the ``dataset``, a format it does not have yet is disabled, and says so.
+
   assets/js/layout.js reads [data-download-menu] and its
   .download-format-checkbox boxes, and keeps the button disabled while no
   box is ticked. Each box sits inside its label, so the menus of a page
   need no ids to tell their boxes apart.
 #}
-{% macro format_menu(base_url) -%}
+{% macro format_menu(base_url, dataset=none) -%}
+{% set _ready = ready_formats(dataset) if dataset else none %}
 <div class="dropdown-menu dropdown-menu-end p-3 dataset-format-menu" data-download-menu>
     <h6 class="dropdown-header px-0 pt-0">{{ _('Formats in the ZIP') }}</h6>
     {#- The folders of a dataset's archive, as the features that make them
@@ -29,11 +32,13 @@
         Glencoe, DIMACS and SPLOT with uvl. -#}
     {% for fmt, label in download_formats() %}
     {% set _about = format_description(fmt) if format_description is defined else '' %}
+    {% set _has = _ready is none or fmt in _ready %}
     <label class="form-check mb-2">
-        <input class="form-check-input download-format-checkbox" type="checkbox" value="{{ fmt }}" checked>
+        <input class="form-check-input download-format-checkbox" type="checkbox" value="{{ fmt }}" {{ 'checked' if _has else 'disabled' }}>
         <span class="form-check-label">
             <span class="d-block">{{ label }}</span>
-            {% if _about %}<span class="d-block small text-body-secondary">{{ _about }}</span>{% endif %}
+            {% if not _has %}<span class="d-block small text-body-secondary">{{ _('Not generated yet') }}</span>
+            {% elif _about %}<span class="d-block small text-body-secondary">{{ _about }}</span>{% endif %}
         </span>
     </label>
     {% endfor %}

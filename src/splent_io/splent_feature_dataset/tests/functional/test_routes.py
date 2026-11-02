@@ -876,7 +876,7 @@ def _format_menus(body):
                 "toggle": toggle,
                 "formats": re.findall(
                     r'class="form-check-input download-format-checkbox" '
-                    r'type="checkbox" value="(\w+)" checked',
+                    r'type="checkbox" value="(\w+)"',
                     menu,
                 ),
                 "url": re.search(r'data-download-base-url="([^"]+)"', menu).group(1),

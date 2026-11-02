@@ -1097,3 +1097,6 @@ msgstr "Formatos"
 msgid "Download all"
 msgstr "Descargar todo"
 
+#: src/splent_io/splent_feature_dataset/templates/dataset/_format_menu.html
+msgid "Not generated yet"
+msgstr "Aún sin generar"

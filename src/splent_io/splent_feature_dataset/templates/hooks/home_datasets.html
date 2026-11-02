@@ -96,10 +96,11 @@
                             <input type="hidden" name="formats_chosen" value="1" />
                             <fieldset>
                                 <legend>{{ _('Formats') }}</legend>
+                                {% set _ready = ready_formats(dataset) %}
                                 {% for value, label in download_formats() %}
                                 <label class="datasets-home-format">
-                                    <input type="checkbox" name="formats" value="{{ value }}" checked />
-                                    <span>{{ label }}</span>
+                                    <input type="checkbox" name="formats" value="{{ value }}" {{ 'checked' if value in _ready else 'disabled' }} />
+                                    <span>{{ label }}{% if value not in _ready %} ({{ _('Not generated yet') }}){% endif %}</span>
                                 </label>
                                 {% endfor %}
                             </fieldset>
