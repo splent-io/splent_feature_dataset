@@ -46,7 +46,7 @@
                             {{ icon('user') }}
                             <span>{{ author.name }}</span>
                             {% if author.affiliation %}
-                                <span class="badge bg-light text-muted datasets-home-affiliation">{{ author.affiliation }}</span>
+                                <span class="badge bg-light text-muted text-wrap text-start datasets-home-affiliation">{{ author.affiliation }}</span>
                             {% endif %}
                             {% if author.orcid %}
                                 <a href="https://orcid.org/{{ author.orcid }}"
