@@ -246,6 +246,7 @@ def test_api_upload_dataset_requires_authentication(test_client):
     assert ("orcid_url" in payload) == ("orcid" in test_client.application.blueprints)
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_dataset_creates_draft_when_authenticated(test_client):
     _login(test_client)
     dataset = MagicMock()
@@ -708,6 +709,7 @@ def test_api_upload_multipart_happy_path(test_client):
         assert stored.read() == uvl_bytes
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_multipart_rejects_invalid_uvl(test_client):
     # Same multipart contract, invalid model: proves the synchronous flamapy
     # check also runs on the file-upload path, not only on json uvl_content.
@@ -758,6 +760,7 @@ def test_api_upload_rejects_a_key_whose_account_was_deactivated(test_client):
     db.session.commit()
 
 
+@pytest.mark.uvl_layer
 @pytest.mark.parametrize("orcid", [12345, 1.5, ["0000-0002-1825-0097"], {"id": "x"}])
 def test_api_upload_rejects_a_non_string_orcid_with_400(test_client, orcid):
     # JSON allows any type here. The normalizer assumed a string and raised
@@ -1083,6 +1086,7 @@ def test_api_dataset_by_doi_not_found_returns_404(test_client):
     assert response.status_code == 404
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_publish_lookup_happy_path(test_client, provider):
     # Full API-key flow with the provider in memory (tests/providers.py): a
     # real draft is created on disk and in the DB, published through the
@@ -1587,6 +1591,7 @@ def test_api_upload_credits_the_authors_it_is_given(test_client):
     assert f"account {_test_user_id(test_client)}" in deposit_for(dataset).notes
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_credits_an_orcid_that_belongs_to_nobody_here(
     test_client, monkeypatch
 ):
@@ -1622,6 +1627,7 @@ def test_api_upload_credits_an_orcid_that_belongs_to_nobody_here(
     assert meta.authors_declared_by_id == _test_user_id(test_client)
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_sanitizes_the_description_it_stores(test_client):
     # The HTML a client of 2.12 sends is kept as inherited HTML (D21),
     # cleaned with the list the pages draw it with, so an API key stores no
@@ -1655,6 +1661,7 @@ def test_api_upload_sanitizes_the_description_it_stores(test_client):
     assert dataset.ds_meta_data.description_format == "html_legacy"
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_strips_control_characters_from_the_author_name(test_client):
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
@@ -1698,6 +1705,7 @@ def test_api_upload_accepts_authors_as_a_multipart_json_field(test_client):
     assert dataset.ds_meta_data.authors[0].affiliation == "US Navy"
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_without_authors_keeps_crediting_the_key_owner(test_client):
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
@@ -1717,6 +1725,7 @@ def test_api_upload_without_authors_keeps_crediting_the_key_owner(test_client):
     assert [author.name for author in dataset.ds_meta_data.authors] == ["User, Test"]
 
 
+@pytest.mark.uvl_layer
 def test_api_upload_rejects_invalid_author_data(test_client):
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])

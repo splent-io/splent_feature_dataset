@@ -7,6 +7,38 @@ from splent_framework.fixtures.fixtures import *  # noqa: F401,F403
 PASSWORD = "secret-123456"
 
 
+def pytest_configure(config):
+    config.addinivalue_line(
+        "markers",
+        "uvl_layer: needs a hub with the UVL layer (flamapy, factlabel), "
+        "skipped on a hub of plain files",
+    )
+    config.addinivalue_line(
+        "markers",
+        "dois: needs a hub whose providers mint DOIs, skipped on one that "
+        "mints identifiers of its own",
+    )
+
+
+@pytest.fixture(autouse=True)
+def _the_hub_it_needs(request, test_app):
+    """A test of the UVL upload, or of what a DOI says, runs on the hubs that
+    have one. The suite runs in every product that loads dataset, and a hub
+    of plain files (filehub) refuses a UVL model by design."""
+    needs_uvl = request.node.get_closest_marker("uvl_layer") is not None
+    needs_dois = request.node.get_closest_marker("dois") is not None
+    if not (needs_uvl or needs_dois):
+        return
+    from splent_io.splent_feature_dataset.publication import mints_dois
+    from splent_io.splent_feature_dataset.stacked import optional
+
+    with test_app.app_context():
+        if needs_uvl and optional("FlamapyService") is None:
+            pytest.skip("this hub has no UVL layer")
+        if needs_dois and not mints_dois():
+            pytest.skip("this hub mints no DOIs")
+
+
 @pytest.fixture(autouse=True)
 def _a_store_of_its_own(tmp_path, monkeypatch):
     """Every test keeps its files under tmp_path. The test app is the

@@ -143,6 +143,7 @@ def _expected(state, caller, wants, needs_account, writes):
     return 200
 
 
+@pytest.mark.uvl_layer
 @pytest.mark.parametrize("caller", CALLERS)
 @pytest.mark.parametrize("state", STATES)
 def test_every_web_route_answers_as_the_policy_says(

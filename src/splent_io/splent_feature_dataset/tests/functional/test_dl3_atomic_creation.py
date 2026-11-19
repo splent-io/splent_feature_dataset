@@ -80,6 +80,7 @@ def test_the_dataset_takes_the_files_its_form_names_and_nothing_else(
         ]
 
 
+@pytest.mark.uvl_layer
 def test_a_refused_zip_leaves_no_draft_behind(test_client, signed_in, storage):
     """The ZIP is refused as it is staged, so the form has nothing to name,
     and the dataset is not made: it used to be committed before the ZIP was
@@ -104,6 +105,7 @@ def test_a_refused_zip_leaves_no_draft_behind(test_client, signed_in, storage):
         assert _nothing_created()
 
 
+@pytest.mark.uvl_layer
 def test_a_model_that_does_not_parse_is_refused_as_it_comes_in(
     test_client, signed_in, storage
 ):
@@ -207,6 +209,7 @@ def test_the_upload_page_deletes_nothing(test_client, signed_in, stage, store):
     assert list((store / "uploads" / upload_id).iterdir())
 
 
+@pytest.mark.uvl_layer
 def test_the_api_checks_the_draft_as_the_form_does(test_client, signed_in, storage):
     """The same schema: a title that does not fit its column is a 400 that
     says so, and leaves nothing; it was a database error."""
@@ -236,6 +239,7 @@ def test_the_ide_cannot_save_a_model_that_does_not_parse(
         assert _nothing_created()
 
 
+@pytest.mark.uvl_layer
 def test_the_api_creates_a_draft_with_its_file_in_one_go(
     test_client, signed_in, storage
 ):

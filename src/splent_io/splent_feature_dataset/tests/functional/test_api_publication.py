@@ -98,6 +98,7 @@ def stalled(monkeypatch):
 # ── What publish answers ─────────────────────────────────────────────────────
 
 
+@pytest.mark.uvl_layer
 def test_publish_answers_200_with_the_doi_and_the_keys_v1_always_had(
     test_client, token, provider
 ):
@@ -120,6 +121,7 @@ def test_publish_answers_200_with_the_doi_and_the_keys_v1_always_had(
     assert body["landing_url"].endswith(f"/doi/{doi}/")
 
 
+@pytest.mark.uvl_layer
 def test_a_second_publish_is_refused_as_v1_always_did(test_client, token, provider):
     dataset_id = _draft(test_client, token)
     _publish(test_client, token, dataset_id)
@@ -130,6 +132,7 @@ def test_a_second_publish_is_refused_as_v1_always_did(test_client, token, provid
     assert provider.names().count("create") == 1
 
 
+@pytest.mark.uvl_layer
 def test_prefer_respond_async_is_answered_202_at_once(
     test_client, token, provider, stalled
 ):
@@ -148,6 +151,7 @@ def test_prefer_respond_async_is_answered_202_at_once(
     assert detail.get_json()["status"] == "publishing"
 
 
+@pytest.mark.uvl_layer
 def test_without_prefer_a_202_is_never_answered_past_the_wait(
     test_client, token, provider, stalled, monkeypatch
 ):
@@ -163,6 +167,7 @@ def test_without_prefer_a_202_is_never_answered_past_the_wait(
     assert response.headers["Retry-After"] == "30"
 
 
+@pytest.mark.uvl_layer
 def test_a_publish_of_a_dataset_under_way_is_a_409(
     test_client, token, provider, stalled
 ):
@@ -187,6 +192,7 @@ def test_a_publish_of_a_dataset_under_way_is_a_409(
         ("publish", ProviderUnavailable("connection reset"), 503, None),
     ],
 )
+@pytest.mark.uvl_layer
 def test_what_the_provider_refuses_is_answered_as_pb4_says(
     test_client, token, provider, step, error, status, minted
 ):
@@ -204,6 +210,7 @@ def test_what_the_provider_refuses_is_answered_as_pb4_says(
         assert response.headers["Retry-After"] == str(error.retry_after)
 
 
+@pytest.mark.uvl_layer
 def test_too_many_publications_under_way_is_a_429(
     test_client, token, provider, stalled, monkeypatch
 ):
@@ -223,6 +230,7 @@ def test_too_many_publications_under_way_is_a_429(
 # ── Idempotency-Key ──────────────────────────────────────────────────────────
 
 
+@pytest.mark.uvl_layer
 def test_the_same_key_gets_the_first_answer_and_mints_nothing_more(
     test_client, token, provider
 ):
@@ -238,6 +246,7 @@ def test_the_same_key_gets_the_first_answer_and_mints_nothing_more(
     assert provider.names().count("publish") == 1
 
 
+@pytest.mark.uvl_layer
 def test_the_same_key_with_another_call_is_refused(test_client, token, provider):
     one, other = _draft(test_client, token), _draft(test_client, token, "Other")
     _publish(test_client, token, one, **{"Idempotency-Key": "pub-2"})
@@ -249,6 +258,7 @@ def test_the_same_key_with_another_call_is_refused(test_client, token, provider)
     assert provider.names().count("create") == 1
 
 
+@pytest.mark.uvl_layer
 def test_a_key_still_running_is_a_409(test_client, token, provider):
     from splent_framework.db import db
     from splent_io.splent_feature_auth.models import User
@@ -282,6 +292,7 @@ def test_a_key_still_running_is_a_409(test_client, token, provider):
     assert provider.calls == []
 
 
+@pytest.mark.uvl_layer
 def test_a_key_whose_publication_was_pending_answers_how_it_ended(
     test_client, token, provider, monkeypatch
 ):
@@ -316,6 +327,7 @@ def test_a_key_whose_publication_was_pending_answers_how_it_ended(
     assert provider.names().count("publish") == 1
 
 
+@pytest.mark.uvl_layer
 def test_the_upload_with_a_key_makes_one_draft(test_client, token, provider):
     from splent_io.splent_feature_dataset.models import DataSet
 
@@ -332,6 +344,7 @@ def test_the_upload_with_a_key_makes_one_draft(test_client, token, provider):
         assert [d.ds_meta_data.title for d in titled].count("Once") == 1
 
 
+@pytest.mark.uvl_layer
 @pytest.mark.parametrize("key", ["", " ", "x" * 256, "tab\there"])
 def test_a_key_that_is_no_key_is_refused(test_client, token, provider, key):
     dataset_id = _draft(test_client, token)

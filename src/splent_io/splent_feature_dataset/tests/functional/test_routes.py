@@ -388,6 +388,7 @@ def test_download_of_a_dataset_without_files_is_404(
     assert test_client.get(f"/datasets/download/{dataset_id}").status_code == 404
 
 
+@pytest.mark.uvl_layer
 def test_download_zips_the_stored_files(
     test_client, make_user, make_dataset, store_file, store
 ):
@@ -678,6 +679,7 @@ def test_every_icon_asked_for_is_in_the_set(test_client):
     assert missing == {}
 
 
+@pytest.mark.uvl_layer
 def test_the_home_download_menu_needs_no_menu_script(
     test_client, make_user, make_dataset
 ):
@@ -698,6 +700,7 @@ def test_the_home_download_menu_needs_no_menu_script(
     assert formats == ["uvl", "glencoe", "dimacs", "splot"]
 
 
+@pytest.mark.uvl_layer
 def test_the_home_download_form_downloads_the_ticked_formats(
     test_client, make_user, make_dataset, store_file
 ):
@@ -885,6 +888,7 @@ def _format_menus(body):
     return menus
 
 
+@pytest.mark.uvl_layer
 def test_the_format_menus_are_bootstrap_dropdowns(
     test_client, make_user, make_dataset, login
 ):

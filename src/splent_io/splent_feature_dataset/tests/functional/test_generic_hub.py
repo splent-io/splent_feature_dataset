@@ -204,6 +204,7 @@ def test_the_tombstone_and_the_qr_name_the_identifier(
     assert 'data-qr-image-alt="QR code of the dataset identifier"' in page
 
 
+@pytest.mark.dois
 def test_the_publish_step_answers_at_a_neutral_address(
     test_client, make_user, make_dataset, store_file, login, provider
 ):
@@ -291,6 +292,7 @@ def test_the_samples_of_a_hub_of_its_own_are_drafts(test_app, hub):
     assert _seed(test_app) == [("draft", None, None)] * 4
 
 
+@pytest.mark.dois
 def test_the_samples_of_a_hub_with_dois_are_uvlhubs_records(test_app, provider):
     seeded = _seed(test_app)
 

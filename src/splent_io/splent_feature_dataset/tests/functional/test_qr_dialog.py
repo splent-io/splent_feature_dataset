@@ -66,6 +66,7 @@ def test_no_page_carries_the_qr_dialog(
     assert "dataset-qr-dialog" not in body
 
 
+@pytest.mark.dois
 @pytest.mark.parametrize("page", ["/", DOI_PAGE])
 def test_the_pages_with_a_qr_button_load_the_script_that_builds_it(
     test_client, make_user, make_dataset, page, provider
@@ -83,6 +84,7 @@ def test_the_pages_with_a_qr_button_load_the_script_that_builds_it(
         assert f'{attribute}="{word}"' in body
 
 
+@pytest.mark.dois
 def test_the_dialog_speaks_the_language_of_the_page(
     spanish, make_user, make_dataset, provider
 ):

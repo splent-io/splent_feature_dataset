@@ -276,6 +276,7 @@ def test_my_datasets_shows_what_the_version_changes_before_it_is_published(
     assert "sub/b.uvl" in summary
 
 
+@pytest.mark.uvl_layer
 def test_a_version_draft_is_published_as_a_version_of_its_record(
     test_client, version_draft, login, provider
 ):

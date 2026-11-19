@@ -6,6 +6,7 @@ import warnings
 import zipfile
 from unittest.mock import patch
 
+import pytest
 from splent_framework.db import db
 from splent_framework.services.service_locator import service_proxy
 
@@ -100,6 +101,7 @@ def test_a_superseded_doi_maps_to_its_replacement(clean_database):
     assert DOIMappingService().get_new_doi("10.1/other") is None
 
 
+@pytest.mark.uvl_layer
 def test_zip_from_storage_takes_the_selected_formats(
     clean_database, make_user, make_dataset, store_file
 ):
@@ -122,6 +124,7 @@ def test_zip_from_storage_takes_the_selected_formats(
     assert downloads.zip_of(dataset, formats=["dimacs"]) is None
 
 
+@pytest.mark.uvl_layer
 def test_zip_of_all_datasets_skips_unpublished_ones(
     clean_database, make_user, make_dataset, store_file, tmp_path
 ):
