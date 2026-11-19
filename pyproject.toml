@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.17.0"
+version = "0.17.1"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -74,7 +74,7 @@ provides = {}
 consumes = {}
 csp      = {}
 bundled  = { "@github/markdown-toolbar-element" = "2.2.3 MIT", "@yaireo/tagify" = "4.38.0 MIT", "mustache" = "4.2.0 MIT", "sortablejs" = "1.15.6 MIT", "webpack" = "5.112.2 MIT" }
-manifest_sha256 = "826b392318a8ba3f810316161d2dfacbd7ec2c7ba189fd057eca38cf5b99404d"
+manifest_sha256 = "d597aaecb0180eb71a6508f532b41760b59fe83b12908e611b1af05d248b1110"
 
 [tool.splent.config]
 # Who publishes the datasets: the publisher, provider and data catalog their
