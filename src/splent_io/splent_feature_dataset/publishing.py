@@ -49,7 +49,10 @@ from splent_framework.db import db
 from splent_framework.tasks import enqueue, get_run
 from sqlalchemy import and_, or_
 
-from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
+from splent_io.splent_feature_dataset.errors import (
+    DatasetMetadataValidationError,
+    DatasetStateError,
+)
 from splent_io.splent_feature_dataset.fair_metadata import deposit_for
 from splent_io.splent_feature_dataset.lifecycle import PUBLIC, DatasetLifecycle
 from splent_io.splent_feature_dataset.models import (
@@ -884,6 +887,55 @@ class PublishDataset:
         DatasetLifecycle().metadata_in_sync(dataset)
         self.session.commit()
         report["synced"].append(self._entry(dataset))
+
+    def forget(self, dataset: DataSet) -> str:
+        """Let a failed ``dataset`` go of a record its provider no longer
+        answers for: a draft of an account whose token the site does not
+        hold any more, or one deleted at the provider. reconcile cannot
+        settle it, and lists it as stuck on every run. The dataset stays
+        failed, without a record, and its owner publishes it again.
+
+        A record the provider answers for is reconcile's to settle, and a
+        provider that cannot be reached now may answer later: both are
+        refused. Answers what the provider said instead.
+        """
+        record_id = dataset.publisher_record_id
+        if dataset.get_status() is not S.FAILED or not record_id:
+            raise DatasetStateError(
+                "Only a failed dataset that holds a record at a provider is "
+                f"let go of it; dataset {dataset.id} is {dataset.status}"
+                + ("" if record_id else ", without a record")
+                + "."
+            )
+        provider = provider_of(dataset)
+        reason = f"{dataset.provider} is not installed"
+        if provider is not None:
+            try:
+                provider.fetch_record(record_id)
+            except ProviderUnavailable as exc:
+                raise DatasetStateError(
+                    f"{dataset.provider} could not be reached now ({exc}): "
+                    "try again later."
+                ) from exc
+            except ProviderError as exc:
+                reason = str(exc)
+            else:
+                raise DatasetStateError(
+                    f"{dataset.provider} answers for record {record_id}: "
+                    "publication-reconcile settles it."
+                )
+        DatasetLifecycle.forget_record(dataset)
+        if dataset.publication_error:
+            dataset.publication_error = {**dataset.publication_error, "minted": False}
+        self.session.commit()
+        logger.warning(
+            "[PUBLISH] Dataset %s let go of record %s at %s: %s",
+            dataset.id,
+            record_id,
+            dataset.provider,
+            reason,
+        )
+        return reason
 
 
 def publish_task():

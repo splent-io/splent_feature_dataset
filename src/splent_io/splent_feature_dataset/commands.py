@@ -8,6 +8,7 @@ Exposed under the ``feature:dataset`` group::
     splent feature:dataset withdraw 42 --code copyright --reason "..."
     splent feature:dataset purge 42
     splent feature:dataset publication-reconcile [--dry-run]
+    splent feature:dataset publication-forget 42
 
 A published dataset is never deleted: its DOI is permanent at the
 publisher. withdraw takes it down and leaves its tombstone at the DOI;
@@ -21,6 +22,11 @@ known, sends the metadata changes that waited, starts the publications a
 reviewer approved that could not start then (publication was paused, say,
 until the end of a cutover), and lists what it could not settle. It exits 1
 when something is left, so a scheduler can say so.
+
+publication-forget is for what reconcile lists on every run and cannot
+settle: a failed dataset whose record its provider no longer answers for
+(a draft of an account whose token the site does not hold any more). It
+lets the dataset go of that record, so its owner publishes it again.
 """
 
 import click
@@ -152,6 +158,35 @@ def publication_reconcile(dry_run):
         raise SystemExit(1)
 
 
+@click.command("publication-forget")
+@click.argument("dataset_id", type=int)
+@click.option("--yes", is_flag=True, help="Do not ask for confirmation.")
+def publication_forget(dataset_id, yes):
+    """Let a failed dataset go of a record its provider no longer answers for."""
+    from splent_io.splent_feature_dataset.errors import DatasetStateError
+    from splent_io.splent_feature_dataset.publishing import PublishDataset
+
+    dataset = _dataset_or_fail(dataset_id)
+    record_id = dataset.publisher_record_id
+    click.echo(_describe(dataset) + f", record {record_id} at {dataset.provider}")
+    if not yes:
+        click.confirm(
+            "Let it go of that record? Its owner publishes it again, "
+            "and a new record is opened then",
+            abort=True,
+        )
+    try:
+        reason = PublishDataset().forget(dataset)
+    except DatasetStateError as exc:
+        raise click.ClickException(str(exc)) from exc
+    click.echo(
+        click.style(
+            f"✅ Dataset {dataset_id} let go of record {record_id} ({reason}).",
+            fg="green",
+        )
+    )
+
+
 @click.command("dump")
 def dump_command():
     """Bring the ZIP of every public dataset in step now: append what is
@@ -169,4 +204,10 @@ def dump_command():
     )
 
 
-cli_commands = [withdraw, purge, publication_reconcile, dump_command]
+cli_commands = [
+    withdraw,
+    purge,
+    publication_reconcile,
+    publication_forget,
+    dump_command,
+]

@@ -39,7 +39,7 @@ archetype = "full"
 routes     = ["/datasets/<int:dataset_id>/authorship-claim", "/datasets/<int:dataset_id>/draft/", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/list", "/datasets/providers/<string:name>/health", "/datasets/unsynchronized/<int:dataset_id>/", "/doi/<path:doi>", "/doi/<path:doi>/", "/profile/summary", "/records/<string:pid>", "/records/<string:pid>/"]
 blueprints = ["dataset_bp"]
 models     = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
-commands   = ["dump", "publication-reconcile", "purge", "withdraw"]
+commands   = ["dump", "publication-forget", "publication-reconcile", "purge", "withdraw"]
 hooks      = ["explore.aside", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 services   = ["AuthorService", "DOIMappingService", "DSDownloadRecordService", "DSMetaDataService", "DSViewRecordService", "DataSetService", "DatasetAccessPolicy", "DatasetCommands", "LineageService"]
 signals    = ["dataset-credits-changed", "dataset-deleted", "dataset-downloaded", "dataset-hidden-changed", "dataset-published", "dataset-submission-cancelled", "dataset-submitted", "dataset-updated", "dataset-viewed", "dataset-withdrawn"]
@@ -48,6 +48,7 @@ docker     = []
 
 [tool.splent.contract.provides.commands_help]
 dump = { usage = "", help = "Bring the ZIP of every public dataset in step now: append what is" }
+publication-forget = { usage = "DATASET_ID [OPTIONS]", help = "Let a failed dataset go of a record its provider no longer answers for." }
 publication-reconcile = { usage = "[OPTIONS]", help = "Settle the publications that did not end, and list what is left." }
 purge = { usage = "DATASET_ID [OPTIONS]", help = "Take away the files of a withdrawn dataset, keeping its tombstone." }
 withdraw = { usage = "DATASET_ID [OPTIONS]", help = "Withdraw a published dataset: its DOI answers with a tombstone." }

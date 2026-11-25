@@ -539,6 +539,63 @@ def test_the_reconciliation_lists_what_it_cannot_settle_and_a_dry_run_changes_no
     assert _fresh(draft.id).status == DatasetStatus.FAILED.value
 
 
+def test_a_record_the_provider_no_longer_answers_for_is_let_go_of_on_request(
+    draft, provider, test_app
+):
+    """A draft of an account whose token the site does not hold any more:
+    reconcile lists it as stuck on every run, until an operator lets the
+    dataset go of it, and then it has nothing left to settle."""
+    from splent_io.splent_feature_dataset.commands import publication_forget
+
+    _left(draft.id, DatasetStatus.FAILED.value, "505")
+    provider.fail["fetch_record"] = ProviderAuthError("Permission denied")
+    provider.sticky.add("fetch_record")
+    assert PublishDataset().reconcile()["stuck"]
+
+    result = CliRunner().invoke(publication_forget, [str(draft.id), "--yes"])
+
+    assert result.exit_code == 0, result.output
+    assert "let go of record 505 (Permission denied)" in result.output
+    dataset = _fresh(draft.id)
+    assert dataset.status == DatasetStatus.FAILED.value
+    assert dataset.publisher_record_id is None
+    assert dataset.ds_meta_data.deposition_id is None
+    assert PublishDataset().reconcile()["stuck"] == []
+
+
+def test_a_record_the_provider_answers_for_is_not_let_go_of(draft, provider):
+    from splent_io.splent_feature_dataset.commands import publication_forget
+
+    provider.records["506"] = {"published": True, "version_of": None}
+    _left(draft.id, DatasetStatus.FAILED.value, "506")
+
+    result = CliRunner().invoke(publication_forget, [str(draft.id), "--yes"])
+
+    assert result.exit_code == 1
+    assert "publication-reconcile settles it" in result.output
+    assert _fresh(draft.id).publisher_record_id == "506"
+
+
+def test_a_provider_that_cannot_be_reached_now_may_answer_later(draft, provider):
+    _left(draft.id, DatasetStatus.FAILED.value, "507")
+    provider.fail["fetch_record"] = ProviderUnavailable("down")
+
+    with pytest.raises(DatasetStateError, match="try again later"):
+        PublishDataset().forget(_fresh(draft.id))
+
+    assert _fresh(draft.id).publisher_record_id == "507"
+
+
+def test_only_a_failed_dataset_with_a_record_is_let_go_of_it(draft, provider):
+    with pytest.raises(DatasetStateError, match="without a record"):
+        PublishDataset().forget(_fresh(draft.id))
+
+    _left(draft.id, DatasetStatus.PUBLISHING.value, "508", minutes=1)
+    with pytest.raises(DatasetStateError, match="is publishing"):
+        PublishDataset().forget(_fresh(draft.id))
+    assert provider.names() == []
+
+
 def test_a_record_the_provider_answers_for_is_settled_on_request(draft, provider):
     """A dataset left publishing (its run stopped): a request asks its
     provider, and keeps the identifier when it was minted."""

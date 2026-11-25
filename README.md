@@ -319,6 +319,14 @@ changes that waited (`sync_pending`), starts the publications a reviewer
 approved that could not start then (publication was paused), and lists what
 it could not settle, exiting 1 when something is left.
 
+What it lists on every run and cannot settle is a failed dataset whose
+record its provider no longer answers for: a draft of an account whose
+token the site does not hold any more, or one deleted at the provider.
+`splent feature:dataset publication-forget <id>` lets the dataset go of
+that record once an operator decides it, so the job ends well again and the
+owner publishes the dataset anew. It refuses a record the provider answers
+for (reconcile settles that) and a provider it cannot reach now.
+
 ### Who publishes (PB-8, D4)
 
 The orchestrator asks the hub's policy (`policy.py`) before anything
