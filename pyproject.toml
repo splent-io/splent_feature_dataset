@@ -11,7 +11,7 @@ license = "LGPL-3.0-or-later"
 license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
-    "splent_framework>=1.30.0",
+    "splent_framework>=1.36.0",
     "qrcode==7.4.2",
     "markdown-it-py[linkify]>=3.0",
     "nh3>=0.3",
@@ -156,3 +156,10 @@ DATASET_PUBLISH_PAUSED = { type = "bool", bind = "deploy", help = "Hold every pu
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = { type = "int", min = 1, max = 604800, bind = "deploy", help = "Seconds the Retry-After of a paused publication says." }
 DATASET_DESCRIPTION_ALLOWED_TAGS = { type = "list", choices = ["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "dl", "dt", "dd", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "ins", "sub", "sup", "mark", "small", "abbr", "code", "kbd", "img"], bind = "derivation", help = "The elements a dataset's description keeps, Markdown or inherited HTML (DS-1). Empty keeps the default." }
 DATASET_ORCID_CHECK_URL = { type = "url", bind = "deploy", help = "orcid.org's public API, asked in the background whether a credited ORCID iD exists (DL-5). Empty asks nothing." }
+
+# The periodic jobs of the feature, run by the product's app (the framework's
+# scheduler). A product moves one, changes its timeout or turns it off in
+# its own [tool.splent.schedule], by the job's id (dataset.<job>).
+[tool.splent.schedule]
+publication-reconcile = { command = "publication-reconcile", cron = "*/15 * * * *", timeout = 840, help = "Settle what the publications to Zenodo left behind." }
+dump = { command = "dump", cron = "30 * * * *", timeout = 3600, help = "Bring the ZIP of every public dataset up to date." }

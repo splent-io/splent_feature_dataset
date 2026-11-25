@@ -308,8 +308,11 @@ publishes. A failure before the publish step deletes the draft it opened
 say whether it minted leaves the record named, and the next attempt asks
 the provider first, so a record is never minted twice.
 
-`splent feature:dataset publication-reconcile [--dry-run]` is what a
-product runs periodically (cron, every quarter of an hour): it completes
+`splent feature:dataset publication-reconcile [--dry-run]` is the
+feature's periodic job `dataset.publication-reconcile`, every quarter of an
+hour (`[tool.splent.schedule]`, run by the product's app; `dataset.dump`
+brings the ZIP of every public dataset up to date at half past each hour
+the same way). It completes
 the publications minted without the hub learning it, with their concept
 DOI, lets go of the drafts of those that stopped, sends the metadata
 changes that waited (`sync_pending`), starts the publications a reviewer
