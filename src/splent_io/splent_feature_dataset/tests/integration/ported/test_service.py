@@ -3,7 +3,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from werkzeug.datastructures import MultiDict
 
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
+from splent_io.splent_feature_dataset.tests.integration.ported._compat import create_app
 from splent_io.splent_feature_dataset.models import DatasetStatus, DatasetVisibility
 from splent_io.splent_feature_dataset.editing import DatasetCommands
 from splent_io.splent_feature_dataset.lineage import LineageService
@@ -19,7 +19,7 @@ from splent_io.splent_feature_dataset.publication import (
     ProviderUnavailable,
     PublicationFailed,
 )
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import upper
+from splent_io.splent_feature_dataset.tests.integration.ported._compat import upper
 
 pytestmark = pytest.mark.service
 
@@ -59,7 +59,7 @@ def _published_at_the_fake(dataset, record_id="99"):
     return dataset
 
 
-def test_get_uvlhub_doi_builds_the_external_url(monkeypatch):
+def test_the_landing_url_is_built_at_the_sites_address(monkeypatch):
     # The deployment's address, the framework's site_root: SERVER_NAME in
     # the environment, or SPLENT_SITE_SERVER_NAME, on https by default.
     app = create_app("testing")
@@ -67,12 +67,12 @@ def test_get_uvlhub_doi_builds_the_external_url(monkeypatch):
     dataset.ds_meta_data.dataset_doi = "10.1234/test_doi"
     monkeypatch.delenv("SERVER_NAME", raising=False)
     monkeypatch.delenv("PREFERRED_URL_SCHEME", raising=False)
-    monkeypatch.setitem(app.config, "SPLENT_SITE_SERVER_NAME", "uvlhub.io")
+    monkeypatch.setitem(app.config, "SPLENT_SITE_SERVER_NAME", "hub.example.org")
 
     with app.app_context():
         result = landing_url(dataset)
 
-    assert result == "https://uvlhub.io/doi/10.1234/test_doi/"
+    assert result == "https://hub.example.org/doi/10.1234/test_doi/"
 
 
 def test_update_metadata_from_request_success():

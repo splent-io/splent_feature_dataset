@@ -8,8 +8,8 @@ Deleting a dataset left its metadata, its authors and its metrics behind,
 until dataset 0.3.0 deleted them with it. The rows without a DOI were
 drafts that nothing points at, and they go. The rows with one stay: their
 DOI still resolves to this hub, where it answers 404, and whether each
-becomes a tombstone is the migrator's decision (DM-4 of the migration plan
-of uvlhub.io).
+becomes a tombstone is the migrator's decision (DM-4 of the migration
+plan).
 
 The downgrade leaves them gone: they answered nothing, and nothing pointed
 at them.

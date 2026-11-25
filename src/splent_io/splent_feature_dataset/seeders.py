@@ -13,8 +13,8 @@ from splent_io.splent_feature_dataset.publication import mints_dois
 class DataSetSeeder(BaseSeeder):
     """Four sample datasets: metadata and authors.
 
-    On a hub whose providers mint DOIs (zenodo, uvlhub), they are records as
-    uvlhub 2.12 held them: published, each with a sample DOI (10.1234/
+    On a hub whose providers mint DOIs (zenodo), they are records as
+    version 2.12 held them: published, each with a sample DOI (10.1234/
     datasetN) and its deposition, which a seed cannot ask Zenodo for. The
     feature of their type stores their files, and finds them by those DOIs
     (uvl: three UVL models each, with their feature models).

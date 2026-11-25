@@ -339,7 +339,7 @@ def test_the_api_version_replaces_the_file_at_its_path_and_keeps_the_rest(
 def test_the_api_version_of_a_single_file_dataset_takes_the_new_name(
     test_client, make_user, make_dataset, store_file, provider, takes_any_file
 ):
-    """As uvlhub 2.12 did: the upload replaces the only file."""
+    """As version 2.12 did: the upload replaces the only file."""
     from splent_io.splent_feature_dataset.lineage import LineageService
 
     with test_client.application.app_context():

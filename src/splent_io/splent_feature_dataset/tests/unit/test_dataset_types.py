@@ -1,5 +1,5 @@
 """What a dataset_type may be (DS-4): draft, anonymous and published, and
-uvlhub's zenodo and zenodo_anonymous taken as theirs."""
+version 2.12's zenodo and zenodo_anonymous taken as theirs."""
 
 import pytest
 
@@ -19,7 +19,7 @@ from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationErr
         ("", "draft"),
     ],
 )
-def test_each_type_and_uvlhubs_names_for_them(sent, read):
+def test_each_type_and_its_version_2_12_names(sent, read):
     assert read_dataset_type(sent) == read
 
 

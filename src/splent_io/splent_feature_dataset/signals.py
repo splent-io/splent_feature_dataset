@@ -41,7 +41,7 @@ dataset_submission_cancelled = define_signal(
 # is committed: ``added`` and ``removed``, each author as {name, orcid,
 # user_id}, user_id being the account the credit is linked to, or None. For
 # whoever keeps a list of the credits of an account (academic_profile's
-# "My credits"). Nothing is sent for what uvlhub 2.12 published.
+# "My credits"). Nothing is sent for what version 2.12 published.
 dataset_credits_changed = define_signal(
     "dataset-credits-changed", "splent_feature_dataset"
 )

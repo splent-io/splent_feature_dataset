@@ -1,7 +1,7 @@
 """API v1's upload on a hub without the UVL layer (filehub, H11): any file
 the hub takes, through hubfile's ingest, its bytes and its name as they
-came. On a hub with it the upload takes a UVL model, as uvlhub's always did
-(the tests in integration/uvlhub)."""
+came. On a hub with it the upload takes a UVL model, as it always did
+(the tests in integration/ported)."""
 
 import io
 

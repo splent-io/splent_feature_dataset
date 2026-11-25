@@ -12,7 +12,7 @@ reached (``provider``) and what it was published under (``pid`` and
 ``publication_error`` keeps why the last publication did not end.
 
 Every row there is was published on Zenodo, if at all, the only provider
-uvlhub had: a DOI becomes the pid, with scheme "doi", and a row with a DOI
+there was: a DOI becomes the pid, with scheme "doi", and a row with a DOI
 or a deposition is zenodo's. ds_meta_data keeps its DOI, which the /doi
 landings and API v1 read.
 

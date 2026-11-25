@@ -53,7 +53,7 @@ def _a_store_of_its_own(tmp_path, monkeypatch):
 @pytest.fixture(autouse=True)
 def _an_open_hub(test_app, monkeypatch):
     """Every test publishes on a hub whose policy is open and that is not
-    paused, whatever the product says (uvlhub is curated): the tests of the
+    paused, whatever the product says (a product may be curated): the tests of the
     policy say otherwise themselves (policy.py)."""
     monkeypatch.setitem(test_app.config, "DATASET_PUBLISH_POLICY", "open")
     monkeypatch.setitem(test_app.config, "DATASET_PUBLISH_PAUSED", False)
@@ -307,5 +307,5 @@ def no_reviewer(test_app, monkeypatch):
 def takes_any_file(test_app, monkeypatch):
     """A hub that takes a file of any kind (hubfile's generic type), so a
     test that sends one is about what it tests, whatever file types the app
-    registers: uvl's in uvlhub, none in a neutral app."""
+    registers: uvl's on a hub of UVL models, none in a neutral app."""
     monkeypatch.setitem(test_app.config, "HUBFILE_FILE_EXTENSIONS", ["*"])

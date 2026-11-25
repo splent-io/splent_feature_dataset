@@ -1,4 +1,4 @@
-"""The format of a dataset's description: Markdown, or the HTML uvlhub 2.12
+"""The format of a dataset's description: Markdown, or the HTML version 2.12
 stored (D21, DS-1)
 
 Revision ID: dataset0010_description_format

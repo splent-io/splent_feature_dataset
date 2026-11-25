@@ -1,6 +1,6 @@
 """API v1's publish and new-version (PB-2, D5 (a), PB-4): what they answer
 while the record is minted, when it is, and when it is not; the Idempotency-
-Key of v1; and the calls of the marketplace's client, uvlhub.py, against
+Key of v1; and the calls of the SPL registry's client against
 them.
 
 D5 (a): v1 answers 200 only with the identifier minted, after waiting at
@@ -28,7 +28,7 @@ MODEL = "features\n    Root\n        optional\n            Leaf\n"
 def _a_hub_that_takes_the_files(test_client, monkeypatch):
     """Every scope offered, and a file of any kind taken: these tests are
     about the publication, whatever the product narrows (APIKEYS_SCOPES)
-    and whatever file types it registers (uvl's, in uvlhub)."""
+    and whatever file types it registers (uvl's, on a hub of UVL models)."""
     config = test_client.application.config
     monkeypatch.setitem(config, "APIKEYS_SCOPES", [])
     monkeypatch.setitem(config, "APIKEYS_HEADER_ALIASES", [])
@@ -355,16 +355,16 @@ def test_a_key_that_is_no_key_is_refused(test_client, token, provider, key):
     assert response.get_json()["code"] == "idempotency_key_invalid"
 
 
-# ── The marketplace's client (uvlhub.py) ─────────────────────────────────────
+# ── The SPL registry's client ────────────────────────────────────────────────
 #
-# A faithful reproduction of splent_feature_spl_registry/uvlhub.py: the same
+# A faithful reproduction of splent_feature_spl_registry's client: the same
 # calls (upload with uvl_file and authors as JSON in a form, publish,
 # new-version with a file, lookup by DOI, versions), the same X-API-Key, and
 # the same reading of the answers (_check_response): 200 and 201 are done; a
 # 5xx of a call that mints is undetermined (it looks for the DOI later, and
 # never sends it again); anything else is a refusal, nothing minted, safe to
-# send again. The frozen rows of /api/v1/datasets* in uvlhub_splent's
-# frozen_urls.toml are the same calls.
+# send again. A product's frozen rows of /api/v1/datasets* are the same
+# calls.
 
 
 class Rejected(Exception):
@@ -443,7 +443,7 @@ ADA = {"name": "Lovelace, Ada"}
 
 @pytest.fixture
 def marketplace(test_client, token, monkeypatch):
-    # uvlhub names X-API-Key in APIKEYS_HEADER_ALIASES; the marketplace sends it.
+    # A product names X-API-Key in APIKEYS_HEADER_ALIASES; the marketplace sends it.
     monkeypatch.setitem(
         test_client.application.config, "APIKEYS_HEADER_ALIASES", ["X-API-Key"]
     )

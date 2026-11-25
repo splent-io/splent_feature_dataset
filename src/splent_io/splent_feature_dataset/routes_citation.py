@@ -1,4 +1,4 @@
-"""uvlhub 2.12's addresses of the BibTeX and the QR, as this feature served
+"""version 2.12's addresses of the BibTeX and the QR, as this feature served
 them up to 0.12.0: deprecated, for a product without citation 0.2.0.
 
 Since 0.13.0 they are splent_feature_citation's, at the same addresses and

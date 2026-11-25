@@ -113,14 +113,14 @@ def serve_api_v1(state) -> None:
     routes_api.register(state)
 
 
-#: The feature that serves uvlhub 2.12's addresses of the BibTeX and the QR
+#: The feature that serves version 2.12's addresses of the BibTeX and the QR
 #: since they left this one, and whose CitationService the landing asks for
 #: its FAIR metadata.
 CITATION = "splent_feature_citation"
 
 
 def serves_citation_routes() -> bool:
-    """Whether this feature answers uvlhub 2.12's addresses of the BibTeX and
+    """Whether this feature answers version 2.12's addresses of the BibTeX and
     the QR itself (/doi/<doi>/bibtex, /datasets/export-bibtex/<id> and its
     -content, /doi/<doi>/qr and /datasets/<id>/qr, each with its slash), as
     it did up to 0.12.0.
@@ -152,7 +152,7 @@ def serve_citation_routes(state) -> None:
     from splent_io.splent_feature_dataset import routes_citation
 
     logger.warning(
-        "dataset serves uvlhub 2.12's BibTeX and QR addresses itself, "
+        "dataset serves version 2.12's BibTeX and QR addresses itself, "
         "deprecated since dataset 0.13.0 and gone in 0.14.0: install "
         "splent_feature_citation 0.2.0 or later, which serves them at the "
         "same addresses"

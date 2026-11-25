@@ -9,7 +9,7 @@ datasets:
 
 - public_id, a ULID (public_ids.py) for /records/<public_id>/: the time of
   each row's created_at and 80 random bits, unique and NOT NULL. The
-  sequential id stays, for the addresses of uvlhub 2.12 (D6);
+  sequential id stays, for the addresses of version 2.12 (D6);
 - lineage_root_id, the first version of each lineage, its own id for an
   original, found by walking dataset_origin_id up; a row whose origins run
   in a circle is its own root. Indexed, with no foreign key: an original

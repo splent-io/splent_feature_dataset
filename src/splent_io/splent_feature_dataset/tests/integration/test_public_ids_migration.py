@@ -1,6 +1,6 @@
 """dataset0009_public_ids against the test database, up, down and up again.
 
-The tables as dataset0008 left them, with what uvlhub has: an original
+The tables as dataset0008 left them, with what a migrated hub has: an original
 with two versions, a dataset alone, one whose concept DOI is known, and two
 rows whose origins run in a circle, as raw writes left some (A10-08). The
 tables go back to what the models say when the test ends (legacy_tables).
@@ -68,7 +68,7 @@ def _columns():
 
 @pytest.fixture
 def tables(legacy_tables):  # noqa: F811 - the fixture above
-    """What dataset0008 left, with uvlhub's kinds of lineages."""
+    """What dataset0008 left, with a migrated hub's kinds of lineages."""
     for table in (KEYS.TABLE, CHECKS.TABLE):
         _execute(f"DROP TABLE IF EXISTS `{table}`")
     for title in ("v1", "v2", "v3", "alone", "circle a", "circle b"):

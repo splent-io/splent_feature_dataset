@@ -1,7 +1,7 @@
 """dataset0007_authors and dataset0008_orcid_checks against the test database,
 up, down and up again.
 
-The tables as dataset0006 left them, with what uvlhub has in them: authors
+The tables as dataset0006 left them, with what a migrated hub has in them: authors
 in the order of their ids, a name written "Family, Given" and others that
 are not, and the rows an edit of the authors left with no metadata at all
 (A10-04). The tables go back to what the models say when the test ends
@@ -65,7 +65,7 @@ def _foreign_keys(table):
 
 @pytest.fixture
 def tables(legacy_tables):  # noqa: F811 - the fixture above
-    """What dataset0006 left, with uvlhub's kinds of authors."""
+    """What dataset0006 left, with a migrated hub's kinds of authors."""
     for table in (KEYS.TABLE, CHECKS.TABLE):
         _execute(f"DROP TABLE IF EXISTS `{table}`")
     _insert("models", doi="10.5281/zenodo.1", deposition_id=1)
@@ -135,7 +135,7 @@ def test_the_upgrade_adds_the_account_and_the_declaration(tables):
         ).scalar()
         == 0
     )
-    # Nothing is linked to an account yet: the migrator of uvlhub 2.12 links
+    # Nothing is linked to an account yet: the migrator of version 2.12 links
     # its credits by ORCID, and the forms the new ones.
     assert (
         _execute("SELECT COUNT(*) FROM author WHERE user_id IS NOT NULL").scalar() == 0

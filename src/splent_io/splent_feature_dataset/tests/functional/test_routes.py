@@ -289,7 +289,7 @@ def test_without_a_site_name_the_publisher_is_the_catalog_host(
 
 
 # ── BibTeX and QR ────────────────────────────────────────────────────────────
-# uvlhub 2.12's addresses, citation's once it takes them and this feature's
+# version 2.12's addresses, citation's once it takes them and this feature's
 # otherwise (routes_citation.py): the same answers either way.
 
 
@@ -569,7 +569,7 @@ def test_the_home_section_is_a_named_section(test_client, make_user, make_datase
 
 
 def test_the_home_says_top_datasets_once(test_client, make_user, make_dataset):
-    """The page's title introduces the section, as on uvlhub.io: with its own
+    """The page's title introduces the section, with its own
     heading the home said "Top datasets" twice (D23), under the shell's title,
     and its cards started lower than the column beside them."""
     _setup(test_client, make_user, make_dataset)

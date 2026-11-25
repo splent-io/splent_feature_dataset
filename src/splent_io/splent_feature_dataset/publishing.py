@@ -137,8 +137,8 @@ def failure_of(exc, minted=False) -> dict:
     was minted, None when the provider may have minted and could not say.
 
     An answer that might hide a minted record is never a 4xx: a client
-    reads a 4xx as "nothing happened, send it again" (the marketplace's
-    uvlhub.py does), and the record would be minted twice.
+    reads a 4xx as "nothing happened, send it again" (the SPL registry's
+    client does), and the record would be minted twice.
     """
     if isinstance(exc, ProviderError):
         error = {

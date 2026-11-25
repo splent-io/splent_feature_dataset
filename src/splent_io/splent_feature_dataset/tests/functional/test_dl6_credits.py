@@ -5,7 +5,7 @@ their name, affiliation and ORCID, on three conditions:
 
 - the depositor declares that they know: the forms ask for it whenever the
   credit names someone but the depositor, the publish dialog of a draft
-  that has none (one carried over from uvlhub 2.12) asks for it too, and
+  that has none (one carried over from version 2.12) asks for it too, and
   the metadata keeps when and by whom;
 - a credit linked to an account tells that account, by mail, once the
   dataset is published, and dataset-credits-changed says who each change
@@ -139,7 +139,7 @@ def test_an_edit_asks_again_only_when_it_credits_someone_new(
 def test_the_publish_dialog_asks_for_the_declaration_a_draft_lacks(
     test_client, make_user, make_dataset, store_file, login, provider
 ):
-    """A draft carried over from uvlhub 2.12 credits co-authors with no
+    """A draft carried over from version 2.12 credits co-authors with no
     declaration: its publish dialog takes it."""
     with test_client.application.app_context():
         draft = make_dataset(make_user(), doi=None)

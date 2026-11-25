@@ -19,7 +19,7 @@ models.state_from_metadata applies to rows inserted without one:
 
 and the visibility is anonymous where dataset_anonymous is 1. published_at
 takes created_at, the date the API has always given as the publication
-date; the migrator of uvlhub.io takes the real one from Zenodo.
+date; a migrator from version 2.12 takes the real one from Zenodo.
 
 The downgrade writes the state back into those columns. A withdrawn dataset
 has no shape there (it would read as published, and be served again), so

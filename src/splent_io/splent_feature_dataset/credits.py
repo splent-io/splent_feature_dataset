@@ -24,7 +24,7 @@ keeps:
   mail to the dataset's owner and the hub's administrators
   (send_claim).
 
-What uvlhub 2.12 published sends nothing: the migration writes its rows,
+What version 2.12 published sends nothing: the migration writes its rows,
 and no notice or signal goes for them.
 """
 

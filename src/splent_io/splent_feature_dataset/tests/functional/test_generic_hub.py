@@ -1,9 +1,9 @@
-"""A hub of the line that is not uvlhub (filehub, H11): its provider mints
+"""A hub of the line that does not publish on Zenodo (H11): its provider mints
 identifiers of the hub's own and keeps no copy of the metadata elsewhere,
 as local_publication does, and its files are files. The pages say so in
 words of their own, which come from what the product installs: the
 provider's label and what it does, and what the features that hold the
-files call them. uvlhub's pages name Zenodo and its DOIs
+files call them. A hub on Zenodo names Zenodo and its DOIs
 (test_routes.py, test_publish_dialog.py)."""
 
 import re
@@ -114,7 +114,7 @@ def test_a_draft_says_it_is_a_draft(
         "publicly visible."
     ) in text
     assert "Unsynchronized" not in text and "Zenodo" not in text
-    # uvlhub's address of a draft answers the same page.
+    # Version 2.12's address of a draft answers the same page.
     old = test_client.get(f"/datasets/unsynchronized/{draft_id}/")
     assert old.status_code == 200
     assert "This dataset is a draft." in _text(old.data.decode())
@@ -138,7 +138,7 @@ def test_the_dataset_page_counts_its_files(
 def test_a_feature_that_knows_the_files_names_them(
     test_client, make_user, make_dataset, monkeypatch
 ):
-    """uvl calls them models, on a hub of UVL models, as uvlhub always did."""
+    """uvl calls them models, on a hub of UVL models."""
     from splent_framework.hooks.template_hooks import register_template_hook
 
     monkeypatch.setattr(
@@ -293,7 +293,7 @@ def test_the_samples_of_a_hub_of_its_own_are_drafts(test_app, hub):
 
 
 @pytest.mark.dois
-def test_the_samples_of_a_hub_with_dois_are_uvlhubs_records(test_app, provider):
+def test_the_samples_of_a_hub_with_dois_are_published_records(test_app, provider):
     seeded = _seed(test_app)
 
     assert [doi for _, doi, _ in seeded] == [
@@ -316,8 +316,9 @@ def test_a_dataset_reads_its_landing_and_its_deposition_through_its_provider(
         assert dataset.deposition_id() == 1234
         assert dataset.syncs_metadata()
         assert dataset.provider_label() == "Fake"
-        assert dataset.get_uvlhub_doi() == dataset.landing_url()
-        assert dataset.get_uvlhub_doi_path() == dataset.landing_path()
+        # The names they had up to dataset 0.18 went with their last caller.
+        assert not hasattr(dataset, "get_uvlhub_doi")
+        assert not hasattr(dataset, "get_uvlhub_doi_path")
         assert dataset.landing_path().startswith("/doi/10.1234/test1")
 
 
@@ -333,8 +334,10 @@ def test_a_dataset_published_on_the_hub_has_no_deposition_and_no_sync(
         assert dataset.landing_path() == f"/records/{dataset.public_id}/"
 
 
-def test_uvlhub_names_zenodo_and_its_dois(test_client, make_user, make_dataset, login):
-    """With zenodo, the provider uvlhub has, My datasets says where a dataset
+def test_a_hub_on_zenodo_names_zenodo_and_its_dois(
+    test_client, make_user, make_dataset, login
+):
+    """With zenodo as the only provider, My datasets says where a dataset
     is published and what it gets there, in plain words (UXA-49)."""
     from splent_io.splent_feature_dataset.publication import provider_names
 

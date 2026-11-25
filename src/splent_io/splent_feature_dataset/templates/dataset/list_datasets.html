@@ -292,7 +292,7 @@
                                 {% endif %}
                                 {% if group != 'withdrawn' %}
                                 <li><a class="dropdown-item" href="{{ url_for('dataset.download_dataset', dataset_id=dataset.id) }}">{{ icon('download', size=16, class_='me-2') }}{{ _('Download (ZIP)') }}</a></li>
-                                {#- uvlhub 2.12's BibTeX address, citation's or this feature's. -#}
+                                {#- version 2.12's BibTeX address, citation's or this feature's. -#}
                                 {% set _bibtex = citation_endpoint('export_bibtex') %}
                                 {% if group == 'published' and dataset.ds_meta_data.dataset_doi and _bibtex %}
                                 <li><a class="dropdown-item" href="{{ url_for(_bibtex, dataset_id=dataset.id) }}">{{ icon('quote', size=16, class_='me-2') }}{{ _('BibTeX') }}</a></li>

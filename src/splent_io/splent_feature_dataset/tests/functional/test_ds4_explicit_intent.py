@@ -1,6 +1,6 @@
 """DS-4 (P0): irreversible actions only on explicit intent.
 
-Regression tests for 04-plancha-uvlhub3.md §4.4 DS-4. Publishing mints a DOI
+Regression tests for DS-4. Publishing mints a DOI
 nobody can take back, so it must never happen as a side effect.
 
 The F0 patch, done here:
@@ -141,7 +141,7 @@ def test_the_edit_form_of_a_published_dataset_offers_no_other_type(
         assert "disabled" in tag
     current = body[body.index('value="published"') :].split(">", 1)[0]
     assert "disabled" not in current
-    # Named by its provider, as uvlhub always named Zenodo.
+    # Named by its provider, as the pages have always named Zenodo.
     assert "Published on Zenodo" in body
 
 

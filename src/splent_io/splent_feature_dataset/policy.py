@@ -20,7 +20,7 @@ cutover of a hub to a new version (06 §9.3), when nothing may be minted
 until the records are known to be in place. The web sends what it is asked
 to publish to review then, when the hub has a reviewer, and API v1 answers
 423 publication_paused with Retry-After and changes nothing, so a client
-(the marketplace's uvlhub.py) reads it as a refusal it may send again
+(the SPL registry's client) reads it as a refusal it may send again
 later, never as a publication that may have happened.
 
 The reviewer is a feature that implements PublicationReviewer and registers

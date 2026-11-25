@@ -1,7 +1,7 @@
 """Every public dataset in one ZIP, kept up to date by adding, not rebuilding
 (DL-16).
 
-uvlhub's "Download all" zipped the whole hub in the request that asked,
+"Download all" used to zip the whole hub in the request that asked,
 every time, so each download took longer as the hub grew. Building the ZIP
 ahead and rebuilding it on every publication only moves that cost.
 

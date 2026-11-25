@@ -360,7 +360,7 @@ class DepositionProvider(ABC):
 
     def deposition_id(self, record_id: str) -> int | None:
         """``record_id`` as the number API v1's ``deposition_id`` and the
-        rows of uvlhub 2.12 hold, for a provider whose record ids are
+        rows of version 2.12 hold, for a provider whose record ids are
         numbers (zenodo's). None otherwise."""
         return None
 
@@ -548,7 +548,7 @@ def health_url_of(dataset) -> str | None:
 
 def mints_dois() -> bool:
     """Whether every provider the product installs mints DOIs (zenodo): the
-    pages then call a dataset's identifier its DOI, as uvlhub always has,
+    pages then call a dataset's identifier its DOI,
     and "identifier" otherwise, or without any. A template global
     (publication_mints_dois)."""
     names = provider_names()

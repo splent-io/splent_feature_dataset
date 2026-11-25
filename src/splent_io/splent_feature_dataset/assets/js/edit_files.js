@@ -1,6 +1,6 @@
 // The files of the edit form's last step. A draft, a version draft among
-// them (DL-4), replaces one of its files in place (.js-replace-uvl, uvlhub's
-// name) and removes one (.js-remove-file); the files it adds come with the
+// them (DL-4), replaces one of its files in place (.js-replace-uvl, the
+// name version 2.12 gave it) and removes one (.js-remove-file); the files it adds come with the
 // form, from the upload zone. A published dataset opens its version draft
 // with a plain form, which publishes nothing.
 // What the routes answer goes in as text.

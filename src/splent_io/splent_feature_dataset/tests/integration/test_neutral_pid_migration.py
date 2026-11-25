@@ -2,7 +2,7 @@
 database, up, down and up again.
 
 The tables as dataset0004 left them (a DOI and a deposition in ds_meta_data,
-the lifecycle on the dataset), filled with what uvlhub has: published
+the lifecycle on the dataset), filled with what a migrated hub has: published
 records of Zenodo, one out of sync, a publication that stopped with its
 deposition, drafts. The tables go back to what the models say when the test
 ends (legacy_tables).
@@ -42,7 +42,7 @@ def _columns():
 
 @pytest.fixture
 def tables(legacy_tables):  # noqa: F811 - the fixture above
-    """What dataset0004 left, with uvlhub's kinds of rows."""
+    """What dataset0004 left, with a migrated hub's kinds of rows."""
     # The test database has the table the models declare; dataset0006 makes
     # it, so it goes first.
     for table in (KEYS.TABLE, CHECKS.TABLE):

@@ -93,7 +93,7 @@ product installs, never from a product's copy of a template:
 
 - **The provider** the publish step names (`publication_provider()`, the
   first the dialog offers): its `label`, and whether it `syncs_metadata`.
-  One that does, as zenodo, reads as uvlhub always has: "Synchronized
+  One that does, as zenodo, reads as version 2.12 did: "Synchronized
   datasets" and "Unsynchronized datasets", "Sync to Zenodo and make
   public", "This dataset is local. It has not been synchronized with
   Zenodo yet". One that does not, as local_publication, reads "Published
@@ -107,7 +107,7 @@ product installs, never from a product's copy of a template:
   good", the QR dialog. A published dataset's pill, tooltip and tombstone
   say DOI or ID as the dataset is (`DataSet.identifier_label()`).
 - **The files**: "2 files", unless the feature that knows them names them
-  (`dataset.files.nouns`): uvl's are models, as uvlhub's always were. The
+  (`dataset.files.nouns`): uvl's are models. The
   form's "Upload UVL files" is hubfile's `hubfile_files_noun`.
 
 Each of these strings is translatable, with the Spanish catalog.
@@ -140,7 +140,7 @@ shows no Datasets section until it draws the registry.
 
 ## The description (D21, DS-1)
 
-A dataset's description is Markdown, and the HTML uvlhub 2.12 stored is
+A dataset's description is Markdown, and the HTML version 2.12 stored is
 kept as it is (`descriptions.py`). The column `ds_meta_data.description`
 holds the text, and `description_format` what it is:
 
@@ -231,7 +231,7 @@ publish it) takes the one its metadata implies, the rule the migrations
 already stored: a DOI is its identifier, and a deposition is zenodo's.
 
 `splent db:seed` makes four sample datasets (`seeders.py`). On a hub whose
-providers mint DOIs (uvlhub) they are published records as uvlhub 2.12 held
+providers mint DOIs (zenodo) they are published records as version 2.12 held
 them, with the sample DOIs `10.1234/datasetN`, whose files uvl's seeder
 stores. On any other hub they are drafts: no false DOI, and no published
 dataset without a file. Their files, and their metrics, are the seeder's of
@@ -377,15 +377,15 @@ those routes in a product that has both.
 
 What follows is what v1 answers, whoever serves it.
 
-The upload takes a UVL model on a hub with the UVL layer, as uvlhub's
-always did (`uvl_file` or `file`, `uvl_content` or `content`), and on a hub
+The upload takes a UVL model on a hub with the UVL layer, as it always
+did (`uvl_file` or `file`, `uvl_content` or `content`), and on a hub
 without it a file of any kind the hub takes (`file` or `uvl_file`, or
 `content` with its `filename`), which hubfile's ingest takes or refuses,
 `HUBFILE_FILE_EXTENSIONS` deciding (0.12.0). Both answer `files_created`
 next to `feature_models_created`.
 
 `POST /api/v1/datasets/<id>/publish` and `/new-version` keep v1's contract
-with the clients that call them, the marketplace's `uvlhub.py` first (D5,
+with the clients that call them, the SPL registry's client first (D5,
 option a): 200 only with the identifier minted, after the wait; past it a
 503 `publication_pending` with `status_url`, never a 4xx, which a client
 reads as "nothing was minted, send it again"; 202 at once only to a request
@@ -450,7 +450,7 @@ Publishing mints an identifier nobody can take back (a DOI at Zenodo), so
 it happens only on purpose. The upload and the edit form save a draft,
 whatever type they are sent; before publication the type only says whether
 the dataset names its authors: `dataset_type` is `draft`, `anonymous` or,
-for a published one, `published`, and uvlhub's `zenodo` and
+for a published one, `published`, and version 2.12's `zenodo` and
 `zenodo_anonymous` are taken as `published` and `anonymous`. Publishing is
 a step of its own: My datasets' dialog, whose POST to `/datasets/sync/<id>`
 (or `/datasets/<id>/publish`) carries the form's CSRF token and the
@@ -551,8 +551,8 @@ and either the whole of it is there or nothing is (DL-3).
   transaction. Each file was checked as its type asks when it
   came in (hubfile's registry of file types: a UVL model that does not
   parse is refused), so a refused ZIP leaves no draft behind. API v1's
-  upload is `import_draft` on a hub with the UVL layer (a UVL model, as
-  uvlhub's) and `file_draft` on one without it: a file of any kind the hub
+  upload is `import_draft` on a hub with the UVL layer (a UVL model) and
+  `file_draft` on one without it: a file of any kind the hub
   takes, its bytes and name as they came, refused as hubfile's ingest says
   (`FileRefused`, 413 for one bigger than its type takes).
 - One transaction makes the metadata, the dataset, its authors and its
@@ -615,7 +615,7 @@ DL-6):
   depositor's word that the co-authors know their data is published for
   good. The forms ask for it with a checkbox (`authors_declared`) whenever
   the credit names someone new, the publish dialog of a draft that credits
-  co-authors without it (one carried over from uvlhub 2.12) asks for it
+  co-authors without it (one carried over from version 2.12) asks for it
   too, and API v1 takes the upload that sends `authors` as it (its publish
   takes `authors_declared` for a draft made without). The metadata keeps
   when and by whom (`authors_declared_at`, `authors_declared_by_id`).
@@ -632,7 +632,7 @@ DL-6):
   the claimant's address to answer; a correction is then an edit, and a
   takedown the withdrawal.
 
-Nothing is sent for what uvlhub 2.12 published: its rows are written by
+Nothing is sent for what version 2.12 published: its rows are written by
 the migration, and no notice or signal goes for them. An account that goes
 leaves its credits as those of a co-author without an account
 (`user-deleting`).
@@ -695,7 +695,7 @@ cannot be deleted. The downgrade makes the table again when it is not there.
 ## Identifiers: public id, lineage and concept
 
 A dataset keeps its sequential id, which the addresses, mails and records
-of uvlhub 2.12 carry (D6), and has three more, which migration
+of version 2.12 carry (D6), and has three more, which migration
 `dataset0009_public_ids` adds and fills for every row:
 
 - **`public_id`**, a ULID (`public_ids.py`): the milliseconds of its
@@ -755,15 +755,15 @@ part does (DL-8), and the models read no request and call no service:
 `DatasetCommands` and `LineageService` are registered in
 the service locator, so a product refines them as any service. The metrics
 of new metadata (`DSMetrics`) are made with it, no longer in the middle of
-the flush that saves it, which SQLAlchemy warned about. They are uvlhub
+the flush that saves it, which SQLAlchemy warned about. They are version
 2.12's UVL metrics, kept for its rows: this feature reads none of them. What
 a dataset holds is counted by the features that know its files, which give
 explore its facets (uvl the models, factlabel the features).
 
-`DataSet.landing_url()` and `landing_path()` are a dataset's landing;
-`get_uvlhub_doi()` and `get_uvlhub_doi_path()`, uvlhub's names for them,
-stay for one minor. `DataSet.deposition_id()` reads the record id through
-its provider (`publisher_record_id`), the column of uvlhub 2.12
+`DataSet.landing_url()` and `landing_path()` are a dataset's landing; the
+names version 2.12 gave them went in 0.19.0 with their last caller.
+`DataSet.deposition_id()` reads the record id through
+its provider (`publisher_record_id`), the column of version 2.12
 (`ds_meta_data.deposition_id`) only for a provider the product no longer
 installs.
 
@@ -772,9 +772,9 @@ installs.
 hubfile keeps them, under keys that name neither the owner nor the file
 (its `StorageService`, which this feature asks the service locator for).
 A download, the ZIP a provider gets and the ZIP of every dataset are its
-archives of the dataset's files, built from their rows, as uvlhub laid them
-out (in uvlhub `uvl/<path>`, and `glencoe/`, `dimacs/` and `splot/` for what
-uvl derives); deleting a draft or purging a withdrawn dataset sends its files to
+archives of the dataset's files, built from their rows, in a folder per
+type (on a hub of UVL models `uvl/<path>`, and `glencoe/`, `dimacs/` and
+`splot/` for what uvl derives); deleting a draft or purging a withdrawn dataset sends its files to
 the trash; and a change of owner (`LineageService.change_owner`, what a
 transfer ends in) is the UPDATE of the owner, after moving any file
 still in its old owner's folder (the layout of hubfile 0.4) to its key, in
@@ -828,7 +828,7 @@ dataset it asks of citation's `CitationService` when the product has it:
 | `/doi/<concept DOI>` | `latest_for_concept`, a 302 | The same, from the lineage |
 | The page's "BibTeX" and its dialogs | citation's "Cite", with every format and the QR | The page's own, at 2.12's address |
 
-uvlhub 2.12's addresses of the BibTeX and the QR are frozen (CO-1), and
+version 2.12's addresses of the BibTeX and the QR are frozen (CO-1), and
 since 0.13.0 they are citation's, with the same methods and their views'
 names under `citation.` (`dataset.dataset_qr_by_doi` is
 `citation.dataset_qr_by_doi`): `/doi/<doi>/bibtex`,
@@ -882,7 +882,7 @@ argument, those of `dataset.view.*` get the dataset, and those of
 import from a URL), as `[{name, part, size}]`, and `upload_id`, the upload
 they are in (None: the zone draws one). With nothing in
 `dataset.form.upload` the upload step says the site cannot take files. What
-the forms call the files ("UVL files" in uvlhub) and which extensions their
+the forms call the files ("UVL files" on a hub of UVL models) and which extensions their
 inputs take are hubfile's (`hubfile_files_noun`, `hubfile_accept`).
 
 It announces what happens to a dataset with signals, which the features
@@ -993,7 +993,7 @@ test prefix 10.5072, and puts the app's providers back afterwards. Its
 `FakeReviewer` trusts and lets review the accounts a test names. So the
 tests run the same with any provider installed, or none. An autouse fixture
 also runs every test on an open hub that is not paused, whatever the
-product says (uvlhub is curated), and keeps each test's files under its own
+product says (a product may be curated), and keeps each test's files under its own
 temporary directory. A provider's own tests cannot import these: the
 `tests` package is left out of a feature's wheel, so the neutral app of a
 release gate does not have it, and each provider brings its own fakes.

@@ -1,7 +1,7 @@
 # nginx: the long timeout for dataset's neutral publish address
 #
 # dataset 0.12.0 answers the web's publish step at /datasets/<id>/publish
-# (publish_dataset) as well as at uvlhub's /datasets/sync/<id>. My datasets
+# (publish_dataset) as well as at version 2.12's /datasets/sync/<id>. My datasets
 # still posts to the second, because nginx gives only it the long timeout a
 # publication waits for (NGINX_LONG_REQUEST_TIMEOUT, PA-6). With this patch
 # released, dataset's list_datasets.html can post to

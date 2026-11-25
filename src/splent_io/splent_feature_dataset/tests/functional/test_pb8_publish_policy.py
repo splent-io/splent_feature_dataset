@@ -59,7 +59,7 @@ def policy(test_client, monkeypatch):
 def owner(test_client):
     """An account that signs in on the web and holds a token that writes:
     confirmed, or carried over from an older site with its address
-    unconfirmed (the only kind that signs in unconfirmed on uvlhub)."""
+    unconfirmed (the only kind that signs in unconfirmed)."""
     from splent_io.splent_feature_apikeys.services import ApiTokenService
     from splent_io.splent_feature_auth.repositories import UserRepository
 
@@ -166,7 +166,7 @@ def _versions_of(test_client, dataset_id) -> int:
 def test_under_verified_an_unconfirmed_owner_reaches_no_provider_by_any_route(
     test_client, policy, owner, draft_of, published_of, provider, stage
 ):
-    """The six ways uvlhub 2.12 published (A13-01): the upload with a type
+    """The six ways version 2.12 published (A13-01): the upload with a type
     that published, the publish step, the web's new version, API v1's
     publish and new-version, and the edit of a draft into a published one."""
     policy("verified")
@@ -487,7 +487,7 @@ def test_while_paused_the_api_answers_423_and_changes_nothing(
 def test_while_paused_the_marketplace_reads_a_refusal_not_an_unknown(
     test_client, policy, owner, provider, monkeypatch
 ):
-    """MIG-14: a 4xx is a refusal uvlhub.py may send again; a 5xx of a call
+    """MIG-14: a 4xx is a refusal the SPL registry's client may send again; a 5xx of a call
     that mints would leave its release undetermined."""
     account = owner()
     marketplace = MarketplaceClient(test_client, account.token)

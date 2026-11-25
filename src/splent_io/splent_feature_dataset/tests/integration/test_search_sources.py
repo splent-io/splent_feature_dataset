@@ -237,7 +237,7 @@ def test_a_description_is_indexed_as_its_words_and_drawn_as_its_markup(
     test_app, clean_database, make_user, make_dataset
 ):
     """The search matches the words of a description, Markdown or the HTML
-    inherited from uvlhub 2.12, and a page draws its markup, cleaned (D21)."""
+    inherited from version 2.12, and a page draws its markup, cleaned (D21)."""
     dataset = make_dataset(make_user())
     meta = dataset.ds_meta_data
     meta.description = "Feature **models** of _pizzas_\n\n- one"

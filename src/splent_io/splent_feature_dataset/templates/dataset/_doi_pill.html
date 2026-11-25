@@ -13,7 +13,7 @@
   feature's layout.scripts hook adds to every page: assets/js/layout.js,
   whose copy handler reads data-copy-target and which builds the QR dialog
   when the QR button is first pressed. The QR button is a link to the PNG,
-  so without that script it still shows the code. The PNG is uvlhub 2.12's
+  so without that script it still shows the code. The PNG is version 2.12's
   address, /datasets/<id>/qr, citation's or this feature's.
 #}
 {% set _qr_endpoint = citation_endpoint('dataset_qr_by_id') %}

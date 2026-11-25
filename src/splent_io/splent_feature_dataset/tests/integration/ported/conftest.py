@@ -109,7 +109,7 @@ def test_client(test_app):
     from splent_framework.fixtures.fixtures import _reset_db
 
     from splent_io.splent_feature_auth.models import User
-    from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import upper
+    from splent_io.splent_feature_dataset.tests.integration.ported._compat import upper
 
     UserProfile = upper("profile.models").UserProfile
 
@@ -131,7 +131,7 @@ def test_client(test_app):
 
 @pytest.fixture(scope="session", autouse=True)
 def _share_testing_app(test_app):
-    from splent_io.splent_feature_dataset.tests.integration.uvlhub import _compat
+    from splent_io.splent_feature_dataset.tests.integration.ported import _compat
 
     _compat._app = test_app
     yield

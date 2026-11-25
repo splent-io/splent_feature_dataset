@@ -2,7 +2,7 @@
 
 {% set title = "Edit metadata" if is_edit else "Upload dataset" %}
 {#- What the files of the hub are called, from the types it takes (hubfile's
-    registry): "UVL files" in uvlhub, "files" without hubfile. -#}
+    registry): "UVL files" on a hub of UVL models, "files" without hubfile. -#}
 {% set files_noun = hubfile_files_noun() if hubfile_files_noun is defined else "files" %}
 {% set Files_noun = files_noun[:1] | upper ~ files_noun[1:] %}
 
@@ -101,8 +101,8 @@
                     type: it cannot go back to draft, and its anonymity
                     cannot change (the server refuses both), so the other
                     options are not offered. The values are draft, anonymous
-                    and published; the server takes uvlhub's zenodo and
-                    zenodo_anonymous as theirs (creation.read_dataset_type).
+                    and published; the server takes version 2.12's zenodo
+                    and zenodo_anonymous as theirs (creation.read_dataset_type).
                     A published dataset names the provider that published it. -#}
                 {% set published = dataset and dataset.is_synchronized() %}
                 {% set anonymous = dataset and dataset.ds_meta_data.dataset_anonymous %}

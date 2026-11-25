@@ -130,7 +130,7 @@ DATASET_PUBLISH_PAUSED = false
 # The seconds that Retry-After says while publication is paused.
 DATASET_PUBLISH_PAUSED_RETRY_AFTER = 3600
 # The elements a description keeps (D21, DS-1), whether it is Markdown or
-# the HTML of uvlhub 2.12: what its editor wrote and what Markdown writes for
+# the HTML of version 2.12: what its editor wrote and what Markdown writes for
 # prose, no image. A product names others among the safe ones (the schema's
 # choices); everything else goes, and a script or a style with its content.
 DATASET_DESCRIPTION_ALLOWED_TAGS = ["p", "br", "hr", "h4", "h5", "h6", "blockquote", "pre", "ul", "ol", "li", "table", "thead", "tbody", "tr", "th", "td", "a", "strong", "em", "b", "i", "u", "s", "del", "code"]

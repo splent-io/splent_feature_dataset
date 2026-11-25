@@ -54,7 +54,7 @@ def draft(test_app, clean_database, make_user, make_dataset, store_file, provide
 
 def _folder(dataset) -> str:
     """The folder of the archive the dataset's file goes in: its type's
-    (hubfile's artifacts), uvl in uvlhub."""
+    (hubfile's artifacts), uvl on a hub of UVL models."""
     from importlib import import_module
 
     artifacts = import_module("splent_io.splent_feature_hubfile.artifacts")
@@ -163,7 +163,7 @@ def test_a_draft_is_published_with_what_its_provider_minted(draft, provider):
     # The record is a dataset, with the dataset's files, from the rows.
     deposit = provider.calls[0][1]
     assert (deposit.title, deposit.resource_type) == ("To publish", "dataset")
-    # In the folder of its type (uvl/ in uvlhub), and what the product
+    # In the folder of its type (uvl/ on a hub of UVL models), and what the product
     # derives from it when it does.
     files = provider.records[record_id]["files"]
     assert [name for name in files if name.endswith("/m.uvl")] == [
@@ -422,8 +422,8 @@ def test_the_same_files_make_the_same_deposit(draft, provider, test_app, monkeyp
 
     if not hasattr(service_proxy("StorageService"), "manifest"):
         pytest.skip("this hubfile has no manifest (0.7.0 and later)")
-    # The files alone, whatever the product deposits (uvlhub adds what uvl
-    # derives from them).
+    # The files alone, whatever the product deposits (a product may add
+    # what uvl derives from them).
     monkeypatch.setitem(test_app.config, "DATASET_DEPOSIT_CONTENT", "sources")
     first, second = PublishDataset().package(draft), PublishDataset().package(draft)
     try:

@@ -327,7 +327,7 @@ def get_unsynchronized_dataset(dataset_id):
     """A draft, for whoever may read it: its owner and an administrator
     (DS-2). A published dataset has its page at its landing.
 
-    The pages link /datasets/<id>/draft/ (view_draft); uvlhub's
+    The pages link /datasets/<id>/draft/ (view_draft); version 2.12's
     /datasets/unsynchronized/<id>/ answers the same, for the links already
     out there, and its endpoint stays for url_for."""
     dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
@@ -448,20 +448,20 @@ def authorship_claim(dataset_id):
     ), (400 if error else 200)
 
 
-# ── /profile/summary: uvlhub 2.12's page, now My datasets ─────────────────
+# ── /profile/summary: version 2.12's page, now My datasets ─────────────────
 
 
 @dataset_bp.route("/profile/summary")
 @login_required
 def my_profile():
-    """uvlhub 2.12's profile summary, which said again what the profile and
+    """version 2.12's profile summary, which said again what the profile and
     My datasets say: the address goes on, to My datasets."""
     return redirect(url_for("dataset.list_dataset"), code=301)
 
 
 # The pages that change things live in their own module. API v1 is
 # dataset_api's; this feature serves it itself only in a product without
-# dataset_api, for one minor (serve_api_v1, routes_api.py). uvlhub 2.12's
+# dataset_api, for one minor (serve_api_v1, routes_api.py). version 2.12's
 # BibTeX and QR addresses are citation's, and this feature serves them only
 # in a product whose citation does not, for one minor (serve_citation_routes,
 # routes_citation.py).

@@ -7,7 +7,7 @@ import pytest
 from flask import Response
 from werkzeug.exceptions import NotFound
 
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import create_app
+from splent_io.splent_feature_dataset.tests.integration.ported._compat import create_app
 from splent_io.splent_feature_dataset import routes as dataset_routes
 from splent_io.splent_feature_dataset import routes_citation
 from splent_io.splent_feature_dataset import downloads
@@ -20,7 +20,7 @@ from splent_io.splent_feature_dataset.services import (
     DSDownloadRecordService,
 )
 
-from splent_io.splent_feature_dataset.tests.integration.uvlhub._compat import (
+from splent_io.splent_feature_dataset.tests.integration.ported._compat import (
     needs,
     upper,
     uvl_layer,

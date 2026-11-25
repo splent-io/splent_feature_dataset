@@ -36,8 +36,8 @@ def test_human_readable_size(size, expected):
 
 
 @pytest.fixture
-def uvlhub_folders(monkeypatch):
-    """The folders of an archive in uvlhub, outside an app (no hubfile to
+def uvl_folders(monkeypatch):
+    """The folders of an archive on a hub of UVL models, outside an app (no hubfile to
     ask): the UVL models and their three formats."""
     monkeypatch.setattr(
         downloads,
@@ -46,15 +46,15 @@ def uvlhub_folders(monkeypatch):
     )
 
 
-def test_resolve_download_formats_defaults_to_all(uvlhub_folders):
+def test_resolve_download_formats_defaults_to_all(uvl_folders):
     assert downloads.resolve_formats(None) == ["uvl", "glencoe", "dimacs", "splot"]
 
 
-def test_resolve_download_formats_keeps_the_canonical_order(uvlhub_folders):
+def test_resolve_download_formats_keeps_the_canonical_order(uvl_folders):
     assert downloads.resolve_formats([" SPLOT", "uvl"]) == ["uvl", "splot"]
 
 
-def test_resolve_download_formats_rejects_unknown_or_empty(uvlhub_folders):
+def test_resolve_download_formats_rejects_unknown_or_empty(uvl_folders):
     with pytest.raises(ValueError, match="Invalid format"):
         downloads.resolve_formats(["uvl", "pdf"])
     with pytest.raises(ValueError, match="No download formats"):

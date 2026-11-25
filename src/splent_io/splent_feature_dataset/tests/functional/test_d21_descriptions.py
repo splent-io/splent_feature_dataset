@@ -1,4 +1,4 @@
-"""A dataset's description in Markdown, and the HTML uvlhub 2.12 stored
+"""A dataset's description in Markdown, and the HTML version 2.12 stored
 kept as it is (D21, DS-1, descriptions.py).
 
 The forms, the import and a new version write Markdown; API v1 takes it as

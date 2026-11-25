@@ -1,5 +1,5 @@
 """A dataset's description (D21, DS-1): Markdown for what is written now,
-and the HTML uvlhub 2.12 stored kept as it is.
+and the HTML version 2.12 stored kept as it is.
 
 A description is its text and its format (``ds_meta_data.description`` and
 ``description_format``):
@@ -8,7 +8,7 @@ A description is its text and its format (``ds_meta_data.description`` and
   ``description_markdown``, the import and a new version write. The text is
   the Markdown its author typed, rendered on the server whenever it is
   shown.
-- ``html_legacy``: the HTML of uvlhub 2.12's editor (TinyMCE), which the
+- ``html_legacy``: the HTML of version 2.12's editor (TinyMCE), which the
   migration from 2.12 loads, and what a client of 2.12 still sends as
   API v1's ``description``. It stays HTML until its owner edits the
   description: the edit form offers that HTML as the text to edit, and once
@@ -94,8 +94,8 @@ SAFE_TAGS = frozenset(
     }
 )
 
-#: What a description keeps when the product says nothing: what uvlhub
-#: 2.12's editor wrote (paragraphs, bold, italic, lists and links) and what
+#: What a description keeps when the product says nothing: what the editor
+#: of version 2.12 wrote (paragraphs, bold, italic, lists and links) and what
 #: Markdown writes for prose. No image: one loads from wherever it names, a
 #: tracker included, for every visitor of the page.
 DEFAULT_ALLOWED_TAGS = (

@@ -136,8 +136,8 @@ def create_dataset():
         #
         # The draft, its authors and the files of the upload the form names
         # are made in one transaction, or none of them is (creation.py).
-        # uvlhub's zenodo and zenodo_anonymous are taken as published and
-        # anonymous (creation.read_dataset_type).
+        # Version 2.12's zenodo and zenodo_anonymous are taken as published
+        # and anonymous (creation.read_dataset_type).
         dataset_type = request.form.get("dataset_type", "draft")
         try:
             read_dataset_type(dataset_type)
@@ -364,7 +364,7 @@ def _must_confirm_the_address_first():
     that sends it to confirm its address first, as JSON, since the pages
     that publish ask with fetch.
 
-    An account carried over from uvlhub.io signs in with an address nobody
+    An account carried over by a migration signs in with an address nobody
     confirmed, and what it publishes would go out under whoever typed that
     address (auth 1.23, User.may_act_sensitively). A token's routes are not
     asked: the API checks the token, not the address (CO-1).
@@ -438,7 +438,7 @@ def new_dataset_version(dataset_id):
     already, if there is one. Nothing is published here."""
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     # A version is made to be published, which an account carried over from
-    # uvlhub.io does once its address is confirmed.
+    # a migration does once its address is confirmed.
     refusal = _must_confirm_the_address_first()
     if refusal is not None:
         return refusal
@@ -534,10 +534,10 @@ def sync_dataset(dataset_id):
     page published the visitor's draft), and with the confirmation the
     dialog sends, so nothing publishes by posting here unasked. The record
     names the authors, or nobody, as the draft does. An account carried
-    over from uvlhub.io confirms its address first. ``provider`` chooses
+    over by a migration confirms its address first. ``provider`` chooses
     one when the product has several.
 
-    At /datasets/<id>/publish (publish_dataset), and at uvlhub's
+    At /datasets/<id>/publish (publish_dataset), and at version 2.12's
     /datasets/sync/<id>, which My datasets still posts to: nginx's long
     timeout knows that address and not the other yet.
     """
@@ -565,7 +565,7 @@ def sync_dataset(dataset_id):
         )
 
     # A credit that names co-authors and has no declaration (a draft
-    # carried over from uvlhub 2.12) takes it here, in the dialog (D18).
+    # carried over from version 2.12) takes it here, in the dialog (D18).
     if credits.needs_declaration(dataset) and not credits.is_declared(dataset):
         if not credits.declared(payload.get(credits.DECLARATION_FIELD)):
             return (

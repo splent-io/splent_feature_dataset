@@ -62,5 +62,5 @@ def record_url(dataset) -> str | None:
 
 def download_url(dataset) -> str:
     """Where API v1 says a dataset is downloaded: /dataset/download/<id>,
-    the address of uvlhub 2.12 (CO-1)."""
+    the address of version 2.12 (CO-1)."""
     return f"{site_root()}/dataset/download/{dataset.id}"

@@ -26,7 +26,7 @@ upload also accepts a session, the way flamapyIDE posts a model.
 Outside CSRF (see _exempt_api_from_csrf in __init__.py for the session).
 
 The two calls that mint a record, publish and new-version, keep v1's
-contract with the clients that call them (the marketplace's uvlhub.py
+contract with the clients that call them (the SPL registry's client
 first, D5 (a)): they answer 200 only with the identifier minted, after
 waiting for the publication at most DATASET_PUBLISH_WAIT seconds, and 202
 only to a request that says ``Prefer: respond-async``. What they answer
@@ -332,7 +332,7 @@ def api_upload_dataset():
         in: formData
         type: string
         required: false
-        description: Optional draft description, HTML as uvlhub 2.12 takes it, kept as inherited HTML.
+        description: Optional draft description, HTML as version 2.12 takes it, kept as inherited HTML.
       - name: description_markdown
         in: formData
         type: string
@@ -642,7 +642,7 @@ def api_publish_dataset(dataset_id):
           The depositor's declaration that the co-authors know their name,
           affiliation and ORCID are published, permanently, for a draft that
           credits co-authors and was made without it (one carried over from
-          uvlhub 2.12). A draft uploaded with its authors has it already.
+          version 2.12). A draft uploaded with its authors has it already.
     responses:
       200:
         description: Dataset published, with the identifier it was minted under
@@ -744,7 +744,7 @@ def api_publish_dataset(dataset_id):
 def _keep_the_declaration(dataset: DataSet) -> None:
     """The depositor's declaration that the co-authors know (credits.py),
     when the call sends it (``authors_declared``) for a dataset whose
-    credit needs one and has none: a draft carried over from uvlhub 2.12.
+    credit needs one and has none: a draft carried over from version 2.12.
     A draft the upload made with its authors has it already."""
     payload = request.get_json(silent=True) if request.is_json else None
     value = (payload or {}).get(credits.DECLARATION_FIELD) or request.form.get(

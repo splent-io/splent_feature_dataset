@@ -101,7 +101,7 @@ def test_the_entry_of_the_page_is_current(
 def test_the_feature_fills_no_sidebar_slot(test_app):
     # The entries are the registry's alone. A hook as well would show them
     # twice in a shell that drew the slot and the registry, and only
-    # uvlhub's shell drew this slot.
+    # The previous shell drew this slot.
     for slot in ("layout.authenticated_sidebar", "layout.sidebar.authenticated.items"):
         modules = {hook.__module__ for hook in get_template_hooks(slot)}
         assert not any(name.startswith(PACKAGE) for name in modules), slot

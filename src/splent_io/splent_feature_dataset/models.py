@@ -150,7 +150,7 @@ class Author(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     # The credit as it is published: "Family, Given" for a person whose
     # names are known apart, or the name as written (an organization, a
-    # single name, a credit carried over from uvlhub 2.12).
+    # single name, a credit carried over from version 2.12).
     name = db.Column(db.String(120), nullable=False)
     # The names apart, for the citations (DataCite's givenName and
     # familyName); None when the credit does not say them.
@@ -200,7 +200,7 @@ class Author(db.Model):
 
 
 class DSMetrics(db.Model):
-    """uvlhub 2.12's table of a dataset's UVL metrics, kept for the rows it
+    """version 2.12's table of a dataset's UVL metrics, kept for the rows it
     holds (the migrator fills it). This feature reads none of it: what a
     dataset holds is counted by the features that know its files, which
     give explore its facets (uvl the models, factlabel the features)."""
@@ -221,7 +221,7 @@ class DSMetaData(db.Model):
     deposition_id = db.Column(db.Integer)
     title = db.Column(db.String(120), nullable=False)
     # What its author wrote, in the format beside it (descriptions.py, D21):
-    # Markdown, or the HTML of uvlhub 2.12's editor, kept until its owner
+    # Markdown, or the HTML of version 2.12's editor, kept until its owner
     # edits it. A row written without the format, as the migration from
     # 2.12 writes them, is that HTML; one the models write is Markdown.
     description = db.Column(db.Text, nullable=False)
@@ -268,7 +268,7 @@ class DSMetaData(db.Model):
     # The depositor's declaration that the co-authors know their name,
     # affiliation and ORCID are published for good (D18): when, and by
     # whom. Asked for whenever the credit names someone but the depositor;
-    # empty for a credit that names only them, and for what uvlhub 2.12
+    # empty for a credit that names only them, and for what version 2.12
     # published.
     authors_declared_at = db.Column(db.DateTime)
     authors_declared_by_id = db.Column(
@@ -354,7 +354,7 @@ class DataSet(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     # Its id for the addresses that are new (CO-5, public_ids.py): a ULID,
     # given as it is made, for /records/<public_id>/. The sequential id
-    # stays, for the addresses of uvlhub 2.12 (D6).
+    # stays, for the addresses of version 2.12 (D6).
     public_id = db.Column(db.String(26), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     ds_meta_data_id = db.Column(
@@ -392,7 +392,7 @@ class DataSet(db.Model):
     # provider, and its record there, written as soon as the provider opens
     # it. ds_meta_data.deposition_id keeps the record id too when it is a
     # number (zenodo's), for what reads it there (API v1, the rows of
-    # uvlhub 2.12).
+    # version 2.12).
     provider = db.Column(db.String(32))
     publisher_record_id = db.Column(db.String(255))
     # The identifier it was published under, neutral (F5-3): a DOI
@@ -446,8 +446,8 @@ class DataSet(db.Model):
     # both as backrefs, so this model never imports them.
 
     # How many items the dataset holds, kept here, on the datasets table, by
-    # the file type that counts them (uvl counts its UVL models, the name
-    # uvlhub gave the column), and the home ranks by it (home.py).
+    # the file type that counts them (uvl counts its UVL models, hence the
+    # column's name), and the home ranks by it (home.py).
     feature_model_count = db.Column(db.Integer, nullable=False, default=0)
 
     # Versioning (DL-4, lineage.py): a new version of a published dataset is
@@ -561,7 +561,7 @@ class DataSet(db.Model):
         return self.ds_meta_data.title
 
     def description(self) -> str:
-        """Its description as a reader is shown it, HTML, as uvlhub 2.12's
+        """Its description as a reader is shown it, HTML, as version 2.12's
         callers read it (descriptions.py)."""
         return str(self.ds_meta_data.description_html)
 
@@ -654,7 +654,7 @@ class DataSet(db.Model):
         return identifier if scheme == "url" else f"https://doi.org/{identifier}"
 
     def get_zenodo_url(self) -> str | None:
-        """record_url, by the name API v1 and the pages of uvlhub 2.12
+        """record_url, by the name API v1 and the pages of version 2.12
         called. Kept for the features that call it."""
         return self.record_url()
 
@@ -683,7 +683,7 @@ class DataSet(db.Model):
 
     def deposition_id(self) -> int | None:
         """Its record at its provider, as the number API v1's
-        deposition_id and the rows of uvlhub 2.12 hold it: publisher_record_id
+        deposition_id and the rows of version 2.12 hold it: publisher_record_id
         read through the provider (DepositionProvider.deposition_id), None
         for one whose records are no numbers. A dataset whose provider the
         product no longer installs keeps the column's."""
@@ -738,15 +738,6 @@ class DataSet(db.Model):
         from splent_io.splent_feature_dataset.urls import landing_path
 
         return landing_path(self)
-
-    def get_uvlhub_doi(self) -> str:
-        """landing_url, by uvlhub's name for it. Kept for one minor, for the
-        features that still call it (explore, statistics, citation, hubfile)."""
-        return self.landing_url()
-
-    def get_uvlhub_doi_path(self) -> str:
-        """landing_path, by uvlhub's name for it (see get_uvlhub_doi)."""
-        return self.landing_path()
 
     def is_anonymous(self) -> bool:
         return self.get_visibility() is DatasetVisibility.ANONYMOUS
@@ -935,8 +926,8 @@ def _metrics_of_new_metadata(target, args, kwargs):
 #: The scheme of a DOI, in DataSet.pid_scheme.
 DOI_SCHEME = "doi"
 
-#: The provider of every deposition made before there were providers: uvlhub
-#: 2.12 and dataset up to 0.6 published on Zenodo alone.
+#: The provider of every deposition made before there were providers:
+#: version 2.12 and dataset up to 0.6 published on Zenodo alone.
 LEGACY_PROVIDER = "zenodo"
 
 
@@ -1008,7 +999,7 @@ def _state_from_metadata(mapper, connection, target):
         target.publisher_record_id = str(deposition_id)
     # The rule of the migration that made the identifier neutral
     # (dataset0005): a DOI is the identifier, and a deposition is zenodo's,
-    # the only provider uvlhub had.
+    # the only provider there was.
     if doi and target.pid is None:
         target.pid, target.pid_scheme = doi, DOI_SCHEME
     if deposition_id and target.provider is None:

@@ -115,7 +115,7 @@ def test_the_download_menu_of_the_dataset_page_opens_under_its_button(browser):
 # ── The upload form, My datasets and the dataset page ────────────────────────
 #
 # These sign in as the seeded user1, draw the upload zone of the feature that
-# fills dataset.form.upload (hubfile in uvlhub), and delete what they create.
+# fills dataset.form.upload (hubfile, where the product has it), and delete what they create.
 
 SEEDED_USER = ("user1@example.com", "1234")
 NEXT = "[data-stepper-action=next]"

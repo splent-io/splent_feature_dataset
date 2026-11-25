@@ -1,6 +1,6 @@
 """DS-3 (P0): an anonymous dataset names its authors nowhere.
 
-Regression tests for 04-plancha-uvlhub3.md §4.4 DS-3. The page and the
+Regression tests for DS-3. The page and the
 BibTeX hid the authors of an anonymous dataset, but its JSON-LD, Dublin Core
 tags, DataCite JSON, Turtle, Link header and API answer listed them, and an
 anonymous upload was not even marked anonymous until its first edit.

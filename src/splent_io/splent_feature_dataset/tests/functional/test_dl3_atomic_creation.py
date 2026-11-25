@@ -1,6 +1,6 @@
 """DL-3: a dataset is created in one go, or not at all.
 
-Regression tests for 04-plancha-uvlhub3.md §4.5 DL-3, with HF-4 and HF-5.
+Regression tests for DL-3, with HF-4 and HF-5.
 The upload committed the dataset and then unpacked the files, so a ZIP the
 limits refused, or one without a model, left a draft with no files behind.
 The files are checked as they are staged now (hubfile's uploads), the form

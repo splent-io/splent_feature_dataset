@@ -1,4 +1,4 @@
-"""An account carried over from uvlhub.io confirms its address before it
+"""An account carried over by a migration confirms its address before it
 publishes from the web.
 
 It signs in with an address nobody confirmed (auth 1.23, account_origin
@@ -108,7 +108,7 @@ def test_an_account_opened_here_publishes(
 
 def test_its_token_still_publishes_through_the_api(test_client, legacy_draft, provider):
     """The API checks the token, not the address (CO-1): a token the account
-    holds, as the keys carried over from uvlhub.io are, keeps publishing.
+    holds, as the keys carried over by a migration are, keeps publishing.
     (A new token that writes waits for the address, which apikeys asks.)"""
     from splent_framework.db import db
     from splent_io.splent_feature_apikeys.services import ApiTokenService

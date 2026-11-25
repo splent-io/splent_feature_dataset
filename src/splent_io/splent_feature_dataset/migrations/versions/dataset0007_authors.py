@@ -16,7 +16,7 @@ author:
   and empty for any other: a name is never split on a guess;
 - user_id, the account the credit belongs to (ON DELETE SET NULL), empty:
   the forms and the API fill it in from now on, and the migration of
-  uvlhub 2.12 links its credits by the ORCID their accounts signed in with;
+  version 2.12 links its credits by the ORCID their accounts signed in with;
 - indexes on orcid, on user_id and on (ds_meta_data_id, position).
 
 ds_meta_data: authors_declared_at and authors_declared_by_id (ON DELETE SET

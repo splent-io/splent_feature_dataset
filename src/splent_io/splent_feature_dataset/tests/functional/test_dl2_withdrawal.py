@@ -1,6 +1,6 @@
 """DL-2 (P0): a published dataset is withdrawn, never deleted.
 
-Regression tests for 04-plancha-uvlhub3.md §4.5 DL-2. Its DOI is permanent
+Regression tests for DL-2. Its DOI is permanent
 at the publisher, so deleting a published dataset (its owner could, within
 30 days) left a DOI leading to a 500: the metadata stayed behind with no
 dataset, and /doi/<doi> and its QR read through it.

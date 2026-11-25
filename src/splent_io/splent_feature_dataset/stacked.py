@@ -57,7 +57,7 @@ def files_nouns() -> dict:
     """What the pages call the files of a dataset, as {"noun": ...,
     "nouns": ...}: file and files, unless a feature that knows them says
     otherwise through dataset.files.nouns (uvl, on a hub of UVL models:
-    model and models, as uvlhub always called them). A template global
+    model and models). A template global
     (dataset_files_nouns)."""
     nouns = {"noun": _("file"), "nouns": _("files")}
     for hook in get_template_hooks("dataset.files.nouns"):

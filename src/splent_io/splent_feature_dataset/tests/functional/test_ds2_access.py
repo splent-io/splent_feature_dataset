@@ -1,6 +1,6 @@
 """DS-2 (P0): who may read a dataset.
 
-Regression tests for 04-plancha-uvlhub3.md §4.4 DS-2. A draft is its
+Regression tests for DS-2. A draft is its
 owner's, and an administrator's; a published dataset (one with a DOI) is
 everyone's. Anyone else asking for a draft is told it does not exist (404).
 

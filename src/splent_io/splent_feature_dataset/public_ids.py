@@ -1,6 +1,6 @@
 """The public id of a dataset (CO-5, D6): a ULID, for /records/<public_id>/.
 
-A dataset keeps its sequential id, which uvlhub 2.12's addresses, mails and
+A dataset keeps its sequential id, which version 2.12's addresses, mails and
 records carry (D6), and gets an id of its own for the addresses that are
 new: 26 characters of Crockford's base 32, the milliseconds of its creation
 in the first 48 bits and 80 random ones after them. It sorts by when the

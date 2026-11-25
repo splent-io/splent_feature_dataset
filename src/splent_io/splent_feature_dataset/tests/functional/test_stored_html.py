@@ -3,7 +3,7 @@
 Any registered user writes a dataset's title, description, tags, authors
 and publication DOI, and the dataset page and the home section show them to
 every visitor. The description is Markdown from the forms, or the HTML
-uvlhub 2.12 stored and a client of it still sends (D21), so the pages draw
+version 2.12 stored and a client of it still sends (D21), so the pages draw
 it rendered and cleaned by the one sanitiser (descriptions.py), never with
 | safe, and inherited HTML is cleaned with the same allowlist when it is
 saved. The publication DOI is linked as https://doi.org/<doi>, or as the
@@ -317,7 +317,7 @@ def test_a_publication_doi_is_linked_at_doi_org(
 
 
 def test_inherited_html_keeps_what_its_editor_writes():
-    # uvlhub 2.12's editor wrote strong, em, u, lists and links.
+    # version 2.12's editor wrote strong, em, u, lists and links.
     cleaned = clean_description(DESCRIPTION, descriptions.HTML_LEGACY)
 
     for kept in KEPT:

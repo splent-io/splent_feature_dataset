@@ -7,7 +7,7 @@ is there or nothing is:
 1. DatasetDraft reads and checks what the dataset says of itself, with the
    same rules wherever it comes from: the title as plain text, the
    description in its format (descriptions.py, D21: Markdown, or the HTML a
-   client of uvlhub 2.12 sends, cleaned), the publication DOI a DOI or an
+   client of version 2.12 sends, cleaned), the publication DOI a DOI or an
    http(s) address, the tags, and the authors (AuthorValidator, authors.py, with
    the depositor's declaration when they name co-authors, credits.py),
    each one no longer than its column. A field that does not fit is
@@ -66,14 +66,14 @@ class FileRefused(DatasetMetadataValidationError):
 #: whether the draft names its authors, "draft", or nobody, "anonymous",
 #: which a published dataset keeps; "published" is one that names them.
 DATASET_TYPES = ("draft", "anonymous", "published")
-#: uvlhub's names for two of them, which its forms and the scripts written
-#: for it send: taken as theirs.
+#: Version 2.12's names for two of them, which its forms and the scripts
+#: written for it send: taken as theirs.
 LEGACY_DATASET_TYPES = {"zenodo": "published", "zenodo_anonymous": "anonymous"}
 
 
 def read_dataset_type(value, default: str = "draft") -> str:
-    """The dataset_type ``value`` names, ``default`` for none, with uvlhub's
-    names read as theirs. DatasetMetadataValidationError for another."""
+    """The dataset_type ``value`` names, ``default`` for none, with version
+    2.12's names read as theirs. DatasetMetadataValidationError for another."""
     dataset_type = str(value or default).strip()
     dataset_type = LEGACY_DATASET_TYPES.get(dataset_type, dataset_type)
     if dataset_type not in DATASET_TYPES:
@@ -112,7 +112,7 @@ def clean_description(value, fmt: str = descriptions.MARKDOWN) -> str:
 
     Markdown is kept as its author wrote it, its line ends made "\\n": it is
     rendered and cleaned whenever it is shown, and nothing reads it as
-    markup before. Inherited HTML, what a client of uvlhub 2.12 sends, is
+    markup before. Inherited HTML, what a client of version 2.12 sends, is
     cleaned on the way in as well, with the allowlist it is shown with, so
     the stored copy is free of scripts and handlers; cleaning it again
     changes nothing.
@@ -260,7 +260,7 @@ class DatasetDraft:
         ``authors_required`` asks for one at least (the form's, for a draft
         that names them). A credit that names co-authors takes the
         depositor's declaration (``declared``). ``description`` is in
-        ``description_format``, Markdown unless a client of uvlhub 2.12
+        ``description_format``, Markdown unless a client of version 2.12
         sent HTML; an empty one is ``default_description``, Markdown."""
         if publication_type in (None, ""):
             kind = None
@@ -448,7 +448,7 @@ class CreateDataset:
 def api_description(description, description_markdown=None) -> tuple[str, str]:
     """(text, format) of the description an upload by API v1 sends (D21):
     ``description_markdown``, Markdown, when it sends one; else
-    ``description``, HTML, as a client of uvlhub 2.12 sends it, cleaned and
+    ``description``, HTML, as a client of version 2.12 sends it, cleaned and
     kept as inherited HTML. A client that sends both is read by a hub of
     2.12 and by this one alike."""
     if (description_markdown or "").strip():
@@ -531,7 +531,7 @@ def import_draft(
     ``api_publisher`` is the account whose API key made the request,
     recorded on the metadata so a credit given to somebody else stays
     traceable back to whoever made the claim. ``description`` is HTML, as a
-    client of uvlhub 2.12 sends it, and ``description_markdown`` Markdown,
+    client of version 2.12 sends it, and ``description_markdown`` Markdown,
     which wins when both come (api_description).
 
     The model is checked as every file that comes in is (hubfile's file

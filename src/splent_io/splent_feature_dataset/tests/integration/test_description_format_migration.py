@@ -1,7 +1,7 @@
 """dataset0010_description_format against the test database, up, down and
 up again (D21, DS-1).
 
-The tables as dataset0009 left them, with the descriptions uvlhub 2.12
+The tables as dataset0009 left them, with the descriptions version 2.12
 stored: TinyMCE's HTML, one with a script in it. The tables go back to what
 the models say when the test ends (legacy_tables).
 """

@@ -1,5 +1,5 @@
 """dataset's parameters, as product:validate and the framework read them:
-the keys uvlhub sets (DATASET_PUBLISHER_NAME, DATASET_CATALOG_URL,
+the keys a product sets (DATASET_PUBLISHER_NAME, DATASET_CATALOG_URL,
 DATASET_QR_LOGO), the ones 01 §5.5 keeps (DATASET_LICENSE,
 DATASET_HOME_ORDER) and those of the publication (H6: the provider, the
 wait of D5, the publications under way at once, the deposit's content; PB-8:
@@ -70,17 +70,17 @@ def test_the_deposit_carries_the_sources_unless_the_product_says(declared):
     assert set(content.choices) == {"sources", "sources_and_derived"}
 
 
-def test_uvlhubs_values_pass(declared):
-    """The three values uvlhub_splent sets."""
-    assert declared.get("DATASET_PUBLISHER_NAME").convert("uvlhub") == "uvlhub"
-    assert declared.get("DATASET_CATALOG_URL").convert("https://www.uvlhub.io")
-    assert declared.get("DATASET_QR_LOGO").convert("media/logos/uvlhub_ball.png")
+def test_a_products_values_pass(declared):
+    """The three values a product sets."""
+    assert declared.get("DATASET_PUBLISHER_NAME").convert("acmehub") == "acmehub"
+    assert declared.get("DATASET_CATALOG_URL").convert("https://www.acmehub.example")
+    assert declared.get("DATASET_QR_LOGO").convert("media/logos/acme_logo.png")
 
 
 @pytest.mark.parametrize(
     "key, value",
     [
-        ("DATASET_CATALOG_URL", "www.uvlhub.io"),
+        ("DATASET_CATALOG_URL", "www.acmehub.example"),
         ("DATASET_QR_LOGO", "/etc/passwd.png"),
         ("DATASET_QR_LOGO", "media/logo.svg"),
         ("DATASET_LICENSE", "GPL-3.0"),
