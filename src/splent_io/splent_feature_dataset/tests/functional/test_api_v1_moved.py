@@ -69,6 +69,7 @@ def test_the_routes_are_added_as_the_blueprint_registers(monkeypatch):
     serve_api_v1(_State())
     assert added == []
 
+    pytest.importorskip("splent_io.splent_feature_apikeys")
     monkeypatch.setattr("splent_io.splent_feature_dataset.serves_api_v1", lambda: True)
     serve_api_v1(_State())
     assert (UPLOAD, "api_upload_dataset", ("POST",)) in added
