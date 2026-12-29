@@ -12,7 +12,7 @@ license-files = ["COPYING", "COPYING.LESSER"]
 
 dependencies = [
     "splent_framework>=1.36.0",
-    "qrcode==7.4.2",
+    "qrcode[pil]==7.4.2",
     "markdown-it-py[linkify]>=3.0",
     "nh3>=0.3",
 ]
