@@ -111,7 +111,10 @@ def test_client(test_app):
     from splent_io.splent_feature_auth.models import User
     from splent_io.splent_feature_dataset.tests.integration.ported._compat import upper
 
-    UserProfile = upper("profile.models").UserProfile
+    try:
+        UserProfile = upper("profile.models").UserProfile
+    except ImportError:
+        UserProfile = None
 
     with test_app.test_client() as testing_client:
         with test_app.app_context():
@@ -119,10 +122,11 @@ def test_client(test_app):
             user_test = User(email="test@example.com", password="test1234")
             db.session.add(user_test)
             db.session.commit()
-            db.session.add(
-                UserProfile(user_id=user_test.id, name="Test", surname="User")
-            )
-            db.session.commit()
+            if UserProfile is not None:
+                db.session.add(
+                    UserProfile(user_id=user_test.id, name="Test", surname="User")
+                )
+                db.session.commit()
 
             yield testing_client
 

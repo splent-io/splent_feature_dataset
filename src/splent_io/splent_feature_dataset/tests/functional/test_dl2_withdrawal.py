@@ -49,7 +49,9 @@ def test_the_owner_cannot_delete_a_published_dataset(
 def test_the_api_cannot_delete_a_published_dataset(
     test_client, make_user, make_dataset
 ):
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_dataset.models import DataSet
 
     with test_client.application.app_context():
@@ -216,7 +218,9 @@ def test_a_withdrawn_dataset_is_served_to_nobody_but_an_administrator(
 
 
 def test_the_api_tells_a_withdrawn_doi_apart(test_client, make_user, make_dataset):
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_auth.models import User
 
     dataset_id = _withdrawn(test_client, make_user, make_dataset, code="copyright")

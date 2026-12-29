@@ -38,7 +38,9 @@ def _a_hub_that_takes_the_files(test_client, monkeypatch):
 @pytest.fixture
 def token(test_client, make_user):
     """A token of a new account that may read and write datasets."""
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
 
     with test_client.application.app_context():
         user = make_user("api@example.com")

@@ -111,7 +111,9 @@ def test_its_token_still_publishes_through_the_api(test_client, legacy_draft, pr
     holds, as the keys carried over by a migration are, keeps publishing.
     (A new token that writes waits for the address, which apikeys asks.)"""
     from splent_framework.db import db
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_auth.models import User
 
     with test_client.application.app_context():

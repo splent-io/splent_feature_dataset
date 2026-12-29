@@ -165,7 +165,9 @@ def test_the_publish_dialog_asks_for_the_declaration_a_draft_lacks(
 def test_api_v1_takes_the_declaration_when_the_call_sends_it(
     test_client, make_user, make_dataset, store_file, provider
 ):
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
 
     with test_client.application.app_context():
         user = make_user()

@@ -9,15 +9,15 @@ import sys
 import pytest
 from splent_framework.hooks.template_hooks import get_template_hooks
 
-from splent_io.splent_feature_apikeys import scopes as scope_registry
-from splent_io.splent_feature_apikeys.scopes import (
-    default_scopes,
-    offered_scopes,
-    registered_scopes,
-    scope_label,
-)
 from splent_io.splent_feature_dataset import _register_api_scopes, sign_in_links
 from splent_io.splent_feature_dataset.hooks import home_datasets
+
+# apikeys is optional, and all of this is about it.
+scope_registry = pytest.importorskip("splent_io.splent_feature_apikeys.scopes")
+default_scopes = scope_registry.default_scopes
+offered_scopes = scope_registry.offered_scopes
+registered_scopes = scope_registry.registered_scopes
+scope_label = scope_registry.scope_label
 
 UPLOAD_URL = "/api/v1/datasets/upload"
 

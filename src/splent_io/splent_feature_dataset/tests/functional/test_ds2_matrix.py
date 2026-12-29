@@ -11,6 +11,7 @@ page that needs an account sends a visitor to sign in.
 """
 
 import importlib
+from contextlib import contextmanager
 from unittest.mock import patch
 
 import pytest
@@ -41,6 +42,21 @@ def _asks_the_policy(feature: str) -> bool:
         return False
 
 
+@contextmanager
+def _parsed_labels():
+    """factlabel's label of a file, without parsing it, in an app with it."""
+    try:
+        factlabel = _feature("factlabel.services").FactlabelService
+    except ImportError:
+        yield
+        return
+    with (
+        patch.object(factlabel, "parse_factlabel", return_value={"name": "m.uvl"}),
+        patch.object(factlabel, "record_view"),
+    ):
+        yield
+
+
 def _served(app, rule: str) -> bool:
     """Whether the app serves ``rule``, whichever feature does: the formats
     and the LaTeX of a model are the UVL layer's, flamapy's and hubfile's
@@ -65,7 +81,9 @@ def world(test_client, make_user, make_dataset, store_file):
     """The three datasets, one file each, and the four callers' tokens."""
     from splent_framework.db import db
     from splent_framework.services.service_locator import service_proxy
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
 
     from splent_io.splent_feature_dataset.services import DataSetService
 
@@ -151,11 +169,7 @@ def test_every_web_route_answers_as_the_policy_says(
 ):
     if caller != "visitor":
         login(EMAILS[caller])
-    factlabel = _feature("factlabel.services").FactlabelService
-    with (
-        patch.object(factlabel, "parse_factlabel", return_value={"name": "m.uvl"}),
-        patch.object(factlabel, "record_view"),
-    ):
+    with _parsed_labels():
         wrong = {
             path: (response, expected)
             for path, wants, needs_account, writes in _web_routes(

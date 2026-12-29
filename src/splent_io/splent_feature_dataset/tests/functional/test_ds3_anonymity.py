@@ -88,7 +88,9 @@ def test_the_datacite_record_credits_anonymous(test_client, anonymous_dataset, c
 
 
 def test_the_api_names_no_author(test_client, anonymous_dataset):
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_auth.models import User
 
     user_id, dataset_id = anonymous_dataset

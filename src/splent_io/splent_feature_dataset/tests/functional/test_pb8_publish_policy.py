@@ -60,7 +60,9 @@ def owner(test_client):
     """An account that signs in on the web and holds a token that writes:
     confirmed, or carried over from an older site with its address
     unconfirmed (the only kind that signs in unconfirmed)."""
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_auth.repositories import UserRepository
 
     def _make(email="ada@example.com", confirmed=True):

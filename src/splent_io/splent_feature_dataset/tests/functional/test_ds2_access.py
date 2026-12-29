@@ -27,7 +27,9 @@ def _feature(name: str):
 
 
 def _token(user, scopes=("read_dataset",)):
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
 
     _row, plaintext = ApiTokenService().mint(user, "test", list(scopes), 30)
     return plaintext

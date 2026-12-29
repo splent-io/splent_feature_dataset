@@ -7,7 +7,6 @@ import json
 import re
 
 import pytest
-from PIL import Image, ImageChops
 from splent_framework.db import db
 from splent_framework.hooks.template_hooks import (
     get_template_hooks,
@@ -335,6 +334,7 @@ def test_qr_codes(test_client, make_user, make_dataset):
 def _qr_image(test_client, dataset_id):
     response = test_client.get(f"/datasets/{dataset_id}/qr?format=png")
     assert response.status_code == 200
+    Image = pytest.importorskip("PIL.Image")
     return Image.open(io.BytesIO(response.data)).convert("RGB")
 
 
@@ -351,6 +351,7 @@ def test_the_qr_code_has_no_logo_unless_the_product_names_one(
         # Black modules on white, with grey only at their rounded edges: the
         # image is its own greyscale copy.
         greyscale = image.convert("L").convert("RGB")
+        ImageChops = pytest.importorskip("PIL.ImageChops")
         assert ImageChops.difference(image, greyscale).getbbox() is None, logo
 
 
@@ -359,6 +360,7 @@ def test_the_qr_code_draws_the_logo_the_product_names(
 ):
     _, dataset_id = _setup(test_client, make_user, make_dataset)
     (tmp_path / "brand").mkdir()
+    Image = pytest.importorskip("PIL.Image")
     Image.new("RGB", (64, 64), (255, 0, 0)).save(tmp_path / "brand" / "logo.png")
     monkeypatch.setattr(test_client.application, "static_folder", str(tmp_path))
     monkeypatch.setitem(

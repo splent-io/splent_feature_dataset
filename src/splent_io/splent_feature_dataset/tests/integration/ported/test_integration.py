@@ -552,7 +552,9 @@ def _api_token(test_client, scopes, email="test@example.com"):
     the new key even under MariaDB's REPEATABLE READ isolation.
     """
     from splent_framework.db import db
-    from splent_io.splent_feature_apikeys.services import ApiTokenService
+    ApiTokenService = pytest.importorskip(
+        "splent_io.splent_feature_apikeys.services"
+    ).ApiTokenService
     from splent_io.splent_feature_auth.models import User
 
     user = User.query.filter_by(email=email).first()
@@ -1511,6 +1513,7 @@ def _link_orcid(orcid_id, email):
     from splent_io.splent_feature_auth.models import User
 
     needs("identities")
+    needs("profile")
     ExternalIdentity = upper("identities.models").ExternalIdentity
     UserProfile = upper("profile.models").UserProfile
 
