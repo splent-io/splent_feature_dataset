@@ -14,10 +14,10 @@ UPLOAD_URL = "/api/v1/datasets/upload"
 def no_uvl(test_client, monkeypatch):
     """This feature's API v1, on a hub where nothing checks UVL models
     (no uvl's FlamapyService)."""
+    if "dataset.api_upload_dataset" not in test_client.application.view_functions:
+        pytest.skip("this feature does not serve API v1 here")
     from splent_io.splent_feature_dataset import routes_api
 
-    if "dataset.api_upload_dataset" not in test_client.application.view_functions:
-        pytest.skip("dataset_api serves API v1 here, and tests its upload itself")
     real = routes_api.optional
     monkeypatch.setattr(
         routes_api,

@@ -209,6 +209,7 @@ def test_the_upload_page_deletes_nothing(test_client, signed_in, stage, store):
     assert list((store / "uploads" / upload_id).iterdir())
 
 
+@pytest.mark.api_v1
 @pytest.mark.uvl_layer
 def test_the_api_checks_the_draft_as_the_form_does(test_client, signed_in, storage):
     """The same schema: a title that does not fit its column is a 400 that
@@ -224,6 +225,7 @@ def test_the_api_checks_the_draft_as_the_form_does(test_client, signed_in, stora
         assert _nothing_created()
 
 
+@pytest.mark.api_v1
 def test_the_ide_cannot_save_a_model_that_does_not_parse(
     test_client, signed_in, storage
 ):
@@ -239,6 +241,7 @@ def test_the_ide_cannot_save_a_model_that_does_not_parse(
         assert _nothing_created()
 
 
+@pytest.mark.api_v1
 @pytest.mark.uvl_layer
 def test_the_api_creates_a_draft_with_its_file_in_one_go(
     test_client, signed_in, storage

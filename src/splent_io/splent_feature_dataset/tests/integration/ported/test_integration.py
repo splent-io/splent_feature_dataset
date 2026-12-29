@@ -232,6 +232,7 @@ def test_download_all_sends_to_the_zip_built_ahead_whatever_formats_are_asked():
 # --- flamapyIDE upload API ----------------------------------------------
 
 
+@pytest.mark.api_v1
 def test_api_upload_dataset_requires_authentication(test_client):
     test_client.get("/logout", follow_redirects=True)
 
@@ -246,6 +247,7 @@ def test_api_upload_dataset_requires_authentication(test_client):
     assert ("orcid_url" in payload) == ("orcid" in test_client.application.blueprints)
 
 
+@pytest.mark.api_v1
 @pytest.mark.uvl_layer
 def test_api_upload_dataset_creates_draft_when_authenticated(test_client):
     _login(test_client)
@@ -552,6 +554,7 @@ def _api_token(test_client, scopes, email="test@example.com"):
     the new key even under MariaDB's REPEATABLE READ isolation.
     """
     from splent_framework.db import db
+
     ApiTokenService = pytest.importorskip(
         "splent_io.splent_feature_apikeys.services"
     ).ApiTokenService
@@ -566,6 +569,7 @@ def _api_token(test_client, scopes, email="test@example.com"):
     return token
 
 
+@pytest.mark.api_v1
 def test_api_publish_rejects_missing_api_key(test_client):
     test_client.get("/logout", follow_redirects=True)
 
@@ -653,6 +657,7 @@ def test_api_upload_with_key_rejects_invalid_uvl(test_client):
     assert response.get_json()["error"]
 
 
+@pytest.mark.api_v1
 def test_api_upload_session_path_skips_uvl_validation(test_client):
     # flamapyIDE uploads through the session cookie and must keep its current
     # behaviour: no synchronous flamapy check on that path.
@@ -994,6 +999,7 @@ def _looked_up(dataset):
         yield
 
 
+@pytest.mark.api_v1
 def test_api_delete_dataset_rejects_missing_api_key(test_client):
     test_client.get("/logout", follow_redirects=True)
 
@@ -1090,6 +1096,7 @@ def test_api_dataset_by_doi_not_found_returns_404(test_client):
 
 @pytest.mark.uvl_layer
 def test_api_upload_publish_lookup_happy_path(test_client, provider):
+    needs("profile")  # the upload credits it, and a publication needs an author
     # Full API-key flow with the provider in memory (tests/providers.py): a
     # real draft is created on disk and in the DB, published through the
     # real orchestration (publishing.py), then looked up by DOI.
@@ -1710,6 +1717,7 @@ def test_api_upload_accepts_authors_as_a_multipart_json_field(test_client):
 
 @pytest.mark.uvl_layer
 def test_api_upload_without_authors_keeps_crediting_the_key_owner(test_client):
+    needs("profile")
     test_client.get("/logout", follow_redirects=True)
     token = _api_token(test_client, ["write_dataset"])
 

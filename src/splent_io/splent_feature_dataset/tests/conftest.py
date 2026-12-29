@@ -18,6 +18,11 @@ def pytest_configure(config):
         "dois: needs a hub whose providers mint DOIs, skipped on one that "
         "mints identifiers of its own",
     )
+    config.addinivalue_line(
+        "markers",
+        "api_v1: needs API v1, which apikeys or dataset_api bring, skipped on "
+        "a hub with neither",
+    )
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +30,10 @@ def _the_hub_it_needs(request, test_app):
     """A test of the UVL upload, or of what a DOI says, runs on the hubs that
     have one. The suite runs in every product that loads dataset, and a hub
     of plain files (filehub) refuses a UVL model by design."""
+    if request.node.get_closest_marker("api_v1") is not None and not any(
+        rule.rule == "/api/v1/datasets/upload" for rule in test_app.url_map.iter_rules()
+    ):
+        pytest.skip("this hub has no API v1")
     needs_uvl = request.node.get_closest_marker("uvl_layer") is not None
     needs_dois = request.node.get_closest_marker("dois") is not None
     if not (needs_uvl or needs_dois):

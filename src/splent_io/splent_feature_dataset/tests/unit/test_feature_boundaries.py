@@ -15,6 +15,7 @@ import re
 import subprocess
 import sys
 import tomllib
+from importlib.util import find_spec
 from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[2]
@@ -78,13 +79,15 @@ def test_the_feature_works_without_hubfile(tmp_path):
     """None in sys.modules makes every import of hubfile fail, as in a
     product without it. Every module still imports, and a dataset has no
     storage to keep files in: hubfile owns it (its StorageService)."""
+    # routes_api is imported only where apikeys is (serves_api_v1).
+    api = "routes_api, " if find_spec("splent_io.splent_feature_apikeys") else ""
     code = (
         "import sys\n"
         "sys.modules['splent_io.splent_feature_hubfile'] = None\n"
         "import splent_io.splent_feature_dataset\n"
         "from splent_io.splent_feature_dataset import (\n"
         "    api_export, authors, citation, creation, credits, downloads, editing,\n"
-        "    hooks, lineage, models, routes, routes_api, routes_edit, seeders,\n"
+        f"    hooks, lineage, models, routes, {api}routes_edit, seeders,\n"
         "    services, stacked, urls,\n"
         ")\n"
         "print(stacked.storage())\n"

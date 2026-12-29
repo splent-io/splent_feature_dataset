@@ -14,6 +14,7 @@ def _endpoints(app, rule):
     return [r.endpoint for r in app.url_map.iter_rules() if r.rule == rule]
 
 
+@pytest.mark.api_v1
 def test_whoever_serves_v1_serves_each_rule_once(test_app):
     endpoints = _endpoints(test_app, UPLOAD)
 
