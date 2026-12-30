@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "splent_feature_dataset"
-version = "0.20.2"
+version = "0.21.0"
 readme = "README.md"
 requires-python = ">=3.13"
 license = "LGPL-3.0-or-later"
@@ -66,6 +66,9 @@ templates = ["dataset/authorship_claim.html", "dataset/create_and_edit_dataset.h
 models    = ["Author", "DOIMapping", "DSDownloadRecord", "DSMetaData", "DSMetrics", "DSViewRecord", "DataSet", "IdempotencyKey", "OrcidCheck"]
 hooks     = ["dataset.files.nouns", "dataset.form.scripts", "dataset.form.upload", "dataset.home.actions", "dataset.view.actions", "dataset.view.head", "dataset.view.meta", "dataset.view.primary_actions", "dataset.view.scripts", "dataset.view.sections", "dataset.view.workbench", "explore.aside", "home.section", "layout.head.css", "layout.navbar.items", "layout.scripts"]
 routes    = true
+
+[tool.splent.contract.front]
+long_request = ["/api/v1/datasets/<int:dataset_id>/new-version", "/api/v1/datasets/<int:dataset_id>/publish", "/dataset/<int:dataset_id>/new-version", "/dataset/edit/<int:dataset_id>", "/datasets/<int:dataset_id>/publish", "/datasets/download/<int:dataset_id>", "/datasets/download/all", "/datasets/retry-sync/<int:dataset_id>", "/datasets/sync/<int:dataset_id>", "/datasets/upload"]
 
 [tool.splent.contract.frontend]
 entries  = ["dataset", "landing", "my_datasets"]
