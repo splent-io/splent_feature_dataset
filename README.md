@@ -116,10 +116,9 @@ The addresses that named Zenodo's sync have neutral ones beside them: a
 draft's page is `/datasets/<id>/draft/` (`dataset.view_draft`), which the
 pages link, and `/datasets/unsynchronized/<id>/` answers the same; the
 publish step answers at `/datasets/<id>/publish` (`dataset.publish_dataset`)
-and at `/datasets/sync/<id>`. My datasets still posts to the second: nginx
-gives it the long timeout a publication waits for
-(`NGINX_LONG_REQUEST_TIMEOUT`), and the first once nginx's location names
-it ([docs/nginx-publish-timeout.patch](docs/nginx-publish-timeout.patch)). The retry of a metadata change, `/datasets/retry-sync/<id>`, is only
+and at `/datasets/sync/<id>`, version 2.12's. The views that may take minutes
+are marked `@long_request`, so the server in front waits for them.
+The retry of a metadata change, `/datasets/retry-sync/<id>`, is only
 offered for a provider that syncs metadata, so it keeps its name.
 
 ## Menus

@@ -15,6 +15,7 @@ from flask import (
 from flask_babel import gettext as _
 from flask_login import current_user
 from splent_framework.decorators.decorators import has_role
+from splent_framework.front import long_request
 from splent_framework.services.service_locator import service_proxy
 
 from splent_io.splent_feature_auth.decorators import login_required
@@ -135,6 +136,7 @@ FORMATS_CHOSEN_FIELD = "formats_chosen"
 
 
 @dataset_bp.route("/datasets/download/<int:dataset_id>", methods=["GET"])
+@long_request
 def download_dataset(dataset_id):
     # A draft is its owner's: anyone else is told it does not exist (DS-2).
     dataset = access.readable_or_404(dataset_service.get_or_404(dataset_id))
@@ -169,6 +171,7 @@ def download_dataset(dataset_id):
 
 
 @dataset_bp.route("/datasets/download/all", methods=["GET"])
+@long_request
 def download_all_dataset():
     """The address of before for every public dataset in one ZIP: the one a
     task built ahead (dump.py), or, while there is none yet, a 503 that says

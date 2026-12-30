@@ -54,6 +54,7 @@ import tempfile
 from flask import current_app, g, jsonify, request, url_for
 from flask_login import current_user
 from splent_framework.db import db
+from splent_framework.front import long_request
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
 
@@ -589,6 +590,7 @@ def _upload_file(authenticated_user, api_key_user, payload, uploaded_file):
 
 
 @require_token("write_dataset")
+@long_request
 def api_publish_dataset(dataset_id):
     """
     Publish a draft dataset
@@ -811,6 +813,7 @@ def _publish(dataset: DataSet, resumed: bool):
 
 
 @require_token("write_dataset")
+@long_request
 def api_new_dataset_version(dataset_id):
     """
     Publish a new version of a published dataset with a replaced UVL

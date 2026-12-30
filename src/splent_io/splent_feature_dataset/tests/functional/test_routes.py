@@ -973,7 +973,7 @@ def test_my_datasets_buttons_carry_their_addresses(
     assert "A published dataset cannot be deleted" in body
     assert f'action="/dataset/delete/{local_id}"' in body
     assert f'data-retry-url="/datasets/retry-sync/{published_id}"' in body
-    assert f'data-sync-url="/datasets/sync/{local_id}"' in body
+    assert f'data-sync-url="/datasets/{local_id}/publish"' in body
     # The check of the dataset's provider, where the provider says it is.
     assert 'data-health-url="/datasets/providers/fake/health"' in body
     assert "/zenodo/test" not in body

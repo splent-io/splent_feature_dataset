@@ -38,6 +38,7 @@ from flask import (
 from flask_login import current_user
 from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
+from splent_framework.front import long_request
 from splent_framework.services.service_locator import service_proxy
 
 from splent_io.splent_feature_auth.decorators import (
@@ -125,6 +126,7 @@ def _refused(exc):
 
 @dataset_bp.route("/datasets/upload", methods=["GET", "POST"])
 @login_required
+@long_request
 def create_dataset():
     form = DataSetForm()
 
@@ -271,6 +273,7 @@ def creation_progress(token):
 
 @dataset_bp.route("/dataset/edit/<int:dataset_id>", methods=["GET", "POST"])
 @login_required
+@long_request
 def edit_metadata(dataset_id):
     dataset = access.writable_or_abort(dataset_service.get_or_404(dataset_id))
     form = DataSetForm()
@@ -431,6 +434,7 @@ def remove_hubfile(dataset_id, hubfile_id):
 
 @dataset_bp.route("/dataset/<int:dataset_id>/new-version", methods=["POST"])
 @login_required
+@long_request
 def new_dataset_version(dataset_id):
     """Open the version draft of a published dataset (DL-4): a draft with
     its metadata, its authors and every one of its files, which its owner
@@ -486,6 +490,7 @@ def preview_description():
 @dataset_bp.route("/datasets/retry-sync/<int:dataset_id>", methods=["POST"])
 @login_required
 @is_dataset_owner
+@long_request
 def retry_sync_dataset(dataset_id):
     """Send the metadata changes a published dataset's provider did not
     take to it again: only a provider that syncs metadata leaves any
@@ -525,6 +530,7 @@ def retry_sync_dataset(dataset_id):
 @dataset_bp.route("/datasets/sync/<int:dataset_id>", methods=["POST"])
 @login_required
 @is_dataset_owner
+@long_request
 def sync_dataset(dataset_id):
     """Publish a draft, which mints an identifier nobody can take back (a
     DOI at Zenodo).
@@ -537,9 +543,8 @@ def sync_dataset(dataset_id):
     over by a migration confirms its address first. ``provider`` chooses
     one when the product has several.
 
-    At /datasets/<id>/publish (publish_dataset), and at version 2.12's
-    /datasets/sync/<id>, which My datasets still posts to: nginx's long
-    timeout knows that address and not the other yet.
+    At /datasets/<id>/publish (publish_dataset), which My datasets posts to,
+    and at version 2.12's /datasets/sync/<id>.
     """
     dataset = dataset_service.get_or_404(dataset_id)
     refusal = _must_confirm_the_address_first()

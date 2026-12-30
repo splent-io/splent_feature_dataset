@@ -21,7 +21,7 @@
 {% set _publisher = (_provider.label or _provider.name) if _provider else '' %}
 {% set _syncs = _provider is not none and _provider.syncs_metadata %}
 {% set _identifier = 'DOI' if publication_mints_dois() else _('identifier') %}
-{% set _can_publish = endpoint_exists('dataset.sync_dataset') %}
+{% set _can_publish = endpoint_exists('dataset.publish_dataset') %}
 {% set _groups = [
     ('draft', _('Drafts')),
     ('review', _('In review')),
@@ -225,7 +225,7 @@
                         {% if _publishable %}
                         {% set _label = _('Try again') if dataset.status == 'failed' else (_('Publish version %(n)s', n=dataset.dataset_version) if _version_draft else _('Publish')) %}
                         <button type="button" class="btn btn-sm btn-primary btn-sync"
-                                data-sync-url="{{ url_for('dataset.sync_dataset', dataset_id=dataset.id) }}"
+                                data-sync-url="{{ url_for('dataset.publish_dataset', dataset_id=dataset.id) }}"
                                 data-dataset-id="{{ dataset.id }}"
                                 data-dataset-title="{{ _title }}"
                                 {% if _version_draft %}data-version="{{ dataset.dataset_version }}"{% endif %}
