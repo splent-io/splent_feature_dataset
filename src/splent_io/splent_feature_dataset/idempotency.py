@@ -34,6 +34,7 @@ from splent_framework.db import db
 from sqlalchemy.exc import IntegrityError
 
 from splent_io.splent_feature_dataset.models import IdempotencyKey
+from splent_io.splent_feature_dataset.repositories import IdempotencyKeyRepository
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +92,8 @@ def _claim(user, key: str, print_: str):
     """The row of ``key``: a new one, in progress, or the one already there.
     Answers it, and whether it is new."""
     session = db.session
-    session.query(IdempotencyKey).filter(
-        IdempotencyKey.user_id == user.id,
-        IdempotencyKey.created_at < _now() - RETENTION,
-    ).delete(synchronize_session=False)
+    keys = IdempotencyKeyRepository()
+    keys.delete_older_than(_now() - RETENTION, user.id)
     row = IdempotencyKey(
         user_id=user.id,
         key=key,
@@ -109,13 +108,7 @@ def _claim(user, key: str, print_: str):
     except IntegrityError:
         # The same key, sent before (or right now, by another request).
         session.rollback()
-    existing = (
-        session.query(IdempotencyKey)
-        .filter_by(user_id=user.id, key=key)
-        .populate_existing()
-        .one()
-    )
-    return existing, False
+    return keys.get_fresh(user.id, key), False
 
 
 def _settle(row: IdempotencyKey, response) -> None:
@@ -123,7 +116,7 @@ def _settle(row: IdempotencyKey, response) -> None:
     session = db.session
     try:
         session.rollback()
-        row = session.get(IdempotencyKey, row.id)
+        row = IdempotencyKeyRepository().get_by_id(row.id)
         if row is None:
             return
         if status in (409, 429):
@@ -144,7 +137,7 @@ def _release(row: IdempotencyKey) -> None:
     session = db.session
     try:
         session.rollback()
-        row = session.get(IdempotencyKey, row.id)
+        row = IdempotencyKeyRepository().get_by_id(row.id)
         if row is not None:
             session.delete(row)
             session.commit()

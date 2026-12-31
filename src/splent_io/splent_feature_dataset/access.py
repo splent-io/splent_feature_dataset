@@ -223,7 +223,10 @@ class DatasetAccessPolicy:
             return dataset
         kind, _, ref = str(getattr(item, "owner_ref", "") or "").partition(":")
         if kind == "dataset" and ref.isdigit():
-            from splent_framework.db import db
+            # Imported when it is needed: repositories.py imports this module.
+            from splent_io.splent_feature_dataset.repositories import (
+                DataSetRepository,
+            )
 
-            return db.session.get(DataSet, int(ref))
+            return DataSetRepository().get_by_id(int(ref))
         return None

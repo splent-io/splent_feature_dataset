@@ -30,6 +30,7 @@ from splent_io.splent_feature_dataset.models import (
     DatasetStatus,
 )
 from splent_io.splent_feature_dataset.stacked import optional
+from splent_io.splent_feature_dataset.web import current_visitor
 
 logger = logging.getLogger(__name__)
 
@@ -155,7 +156,9 @@ def download_dataset(dataset_id):
     if not zip_path or not os.path.exists(zip_path):
         abort(404, description="ZIP file not found.")
 
-    user_cookie = ds_download_record_service.create_cookie(dataset)
+    user_cookie = ds_download_record_service.create_cookie(
+        dataset, current_visitor("download_cookie")
+    )
 
     # A temporary of the storage. send_file opens it right away, so its
     # folder goes now and the download is not cut short; one a crash leaves
@@ -311,7 +314,9 @@ def landing_response(dataset: DataSet):
         canonical = citation_service.canonical_landing(dataset)
         landing = {"canonical": canonical, "cite_as": doi_url or canonical}
 
-    user_cookie = ds_view_record_service.create_cookie(dataset=dataset)
+    user_cookie = ds_view_record_service.create_cookie(
+        dataset, current_visitor("view_cookie")
+    )
     resp = make_response(_render_dataset(dataset, landing=landing))
     resp.set_cookie("view_cookie", user_cookie)
     if link:

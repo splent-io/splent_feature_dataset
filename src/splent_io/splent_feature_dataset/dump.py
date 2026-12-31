@@ -83,14 +83,9 @@ def info() -> dict | None:
 
 
 def _public_versions() -> list:
-    from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-    from splent_io.splent_feature_dataset.models import DataSet
+    from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
-    return (
-        DataSet.query.filter(DatasetAccessPolicy.listed_clause())
-        .order_by(DataSet.id)
-        .all()
-    )
+    return DataSetRepository().listed()
 
 
 def _originals(store) -> list[str] | None:

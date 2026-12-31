@@ -27,7 +27,7 @@ import logging
 import uuid
 from typing import List, Optional
 
-from flask import current_app, request
+from flask import current_app
 from splent_framework.services.BaseService import BaseService
 
 from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
@@ -41,7 +41,6 @@ from splent_io.splent_feature_dataset.errors import (  # noqa: F401 - named here
 from splent_io.splent_feature_dataset.lineage import LineageService
 from splent_io.splent_feature_dataset.models import (
     DataSet,
-    DatasetStatus,
     DSDownloadRecord,
     DSMetaData,
     DSViewRecord,
@@ -61,6 +60,7 @@ from splent_io.splent_feature_dataset.signals import (
     dataset_viewed,
 )
 from splent_io.splent_feature_dataset.sizes import human_size
+from splent_io.splent_feature_dataset.web import Visitor, current_visitor
 
 logger = logging.getLogger(__name__)
 
@@ -75,9 +75,7 @@ class DataSetService(BaseService):
     # ── Listings ─────────────────────────────────────────────────────────
 
     def paginate(self, page: int = 1, per_page: int = 5):
-        return self.repository.model.query.paginate(
-            page=page, per_page=per_page, error_out=False
-        )
+        return self.repository.paginate(page, per_page)
 
     def paginate_readable_by(self, user, page: int = 1, per_page: int = 5):
         """The datasets ``user`` may read, a page at a time: the public ones
@@ -85,25 +83,15 @@ class DataSetService(BaseService):
 
         The API listed every dataset, other people's drafts with them (DS-2).
         """
-        return (
-            DataSet.query.filter(DatasetAccessPolicy().readable_clause(user))
-            .order_by(DataSet.id)
-            .paginate(page=page, per_page=per_page, error_out=False)
+        return self.repository.paginate_matching(
+            DatasetAccessPolicy().readable_clause(user), page, per_page
         )
 
     def paginate_own_unpublished(self, user, page: int = 1, per_page: int = 5):
         """``user``'s datasets that are not public yet: drafts, publications
         under way or failed, a page at a time, newest first. What
         /api/v1/me/datasets lists."""
-        public = [DatasetStatus.PUBLISHED.value, DatasetStatus.SYNC_PENDING.value]
-        return (
-            DataSet.query.filter(
-                DataSet.user_id == user.id,
-                DataSet.status.notin_([*public, DatasetStatus.WITHDRAWN.value]),
-            )
-            .order_by(DataSet.created_at.desc(), DataSet.id.desc())
-            .paginate(page=page, per_page=per_page, error_out=False)
-        )
+        return self.repository.paginate_unpublished_of(user.id, page, per_page)
 
     def get_synchronized_datasets_by_user(self, current_user_id: int) -> List[DataSet]:
         """``current_user_id``'s datasets with an identifier, the newest
@@ -144,7 +132,7 @@ class DataSetService(BaseService):
         looked up by find_by_doi."""
         if not pid:
             return None
-        return DataSet.query.filter_by(pid=pid, pid_scheme=scheme).first()
+        return self.repository.get_by_pid(pid, scheme)
 
     def find_by_public_id(self, public_id: str) -> Optional[DataSet]:
         """The dataset whose public id (public_ids.py) is ``public_id``,
@@ -154,7 +142,7 @@ class DataSetService(BaseService):
         wanted = normalized(public_id)
         if wanted is None:
             return None
-        return DataSet.query.filter_by(public_id=wanted).first()
+        return self.repository.get_by_public_id(wanted)
 
     def get_lineage(self, dataset: DataSet) -> List[DataSet]:
         return dataset.all_versions()
@@ -220,23 +208,25 @@ class DSDownloadRecordService(BaseService):
     def __init__(self):
         super().__init__(DSDownloadRecordRepository())
 
-    def the_record_exists(self, dataset: DataSet, user_cookie: str):
-        return self.repository.the_record_exists(dataset, user_cookie)
+    def the_record_exists(
+        self, dataset: DataSet, user_cookie: str, user_id: Optional[int]
+    ):
+        return self.repository.the_record_exists(dataset, user_cookie, user_id)
 
-    def create_new_record(self, dataset: DataSet, user_cookie: str) -> DSDownloadRecord:
-        return self.repository.create_new_record(dataset, user_cookie)
+    def create_new_record(
+        self, dataset: DataSet, user_cookie: str, user_id: Optional[int]
+    ) -> DSDownloadRecord:
+        return self.repository.create_new_record(dataset, user_cookie, user_id)
 
-    def create_cookie(self, dataset: DataSet) -> str:
-        user_cookie = request.cookies.get("download_cookie")
-        if not user_cookie:
-            user_cookie = str(uuid.uuid4())
+    def create_cookie(self, dataset: DataSet, visitor: Optional[Visitor] = None) -> str:
+        """Count a download of ``dataset`` once per visitor (the one of the
+        current request by default), and answer the cookie to know them by."""
+        if visitor is None:
+            visitor = current_visitor("download_cookie")
+        user_cookie = visitor.cookie or str(uuid.uuid4())
 
-        existing_record = self.the_record_exists(
-            dataset=dataset, user_cookie=user_cookie
-        )
-
-        if not existing_record:
-            self.create_new_record(dataset=dataset, user_cookie=user_cookie)
+        if not self.the_record_exists(dataset, user_cookie, visitor.user_id):
+            self.create_new_record(dataset, user_cookie, visitor.user_id)
             # Whoever counts downloads listens; nothing is counted here.
             dataset_downloaded.send(current_app._get_current_object(), dataset=dataset)
 
@@ -258,23 +248,25 @@ class DSViewRecordService(BaseService):
     def __init__(self):
         super().__init__(DSViewRecordRepository())
 
-    def the_record_exists(self, dataset: DataSet, user_cookie: str):
-        return self.repository.the_record_exists(dataset, user_cookie)
+    def the_record_exists(
+        self, dataset: DataSet, user_cookie: str, user_id: Optional[int]
+    ):
+        return self.repository.the_record_exists(dataset, user_cookie, user_id)
 
-    def create_new_record(self, dataset: DataSet, user_cookie: str) -> DSViewRecord:
-        return self.repository.create_new_record(dataset, user_cookie)
+    def create_new_record(
+        self, dataset: DataSet, user_cookie: str, user_id: Optional[int]
+    ) -> DSViewRecord:
+        return self.repository.create_new_record(dataset, user_cookie, user_id)
 
-    def create_cookie(self, dataset: DataSet) -> str:
-        user_cookie = request.cookies.get("view_cookie")
-        if not user_cookie:
-            user_cookie = str(uuid.uuid4())
+    def create_cookie(self, dataset: DataSet, visitor: Optional[Visitor] = None) -> str:
+        """Count a visit of ``dataset`` once per visitor (the one of the
+        current request by default), and answer the cookie to know them by."""
+        if visitor is None:
+            visitor = current_visitor("view_cookie")
+        user_cookie = visitor.cookie or str(uuid.uuid4())
 
-        existing_record = self.the_record_exists(
-            dataset=dataset, user_cookie=user_cookie
-        )
-
-        if not existing_record:
-            self.create_new_record(dataset=dataset, user_cookie=user_cookie)
+        if not self.the_record_exists(dataset, user_cookie, visitor.user_id):
+            self.create_new_record(dataset, user_cookie, visitor.user_id)
             # Whoever counts visits listens; nothing is counted here.
             dataset_viewed.send(current_app._get_current_object(), dataset=dataset)
 

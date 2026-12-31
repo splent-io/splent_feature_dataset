@@ -36,8 +36,6 @@ from splent_io.splent_feature_dataset.models import (
     DataSet,
     DatasetStatus,
     DatasetVisibility,
-    DSDownloadRecord,
-    DSViewRecord,
     PublicationType,
     WithdrawalReason,
 )
@@ -45,6 +43,10 @@ from splent_io.splent_feature_dataset.publication import (
     ProviderError,
     ProviderUnavailable,
     provider_of,
+)
+from splent_io.splent_feature_dataset.repositories import (
+    DSDownloadRecordRepository,
+    DSViewRecordRepository,
 )
 from splent_io.splent_feature_dataset.signals import (
     dataset_deleted,
@@ -58,6 +60,7 @@ from splent_io.splent_feature_dataset.stacked import (
     storage,
     upload_error,
 )
+from splent_io.splent_feature_dataset.web import uploaded_files
 
 logger = logging.getLogger(__name__)
 
@@ -460,14 +463,12 @@ class DatasetCommands:
             raise DatasetMetadataValidationError(str(error))
 
     def _take_uploaded_files(self, dataset: DataSet, form, user) -> None:
-        from flask import has_request_context, request
-
         from splent_io.splent_feature_dataset.creation import upload_parts_of
 
         upload_id = form.get("upload_id")
         # The JSON file of the parts travels in the request's files; a form
         # built outside one (a test, a command) names them as fields.
-        parts = upload_parts_of(form, request.files if has_request_context() else None)
+        parts = upload_parts_of(form, uploaded_files())
         if upload_id and parts:
             self.add_files(dataset, user, upload_id, parts)
 
@@ -497,10 +498,8 @@ class DatasetCommands:
             hubfile_service = optional("HubfileService")
             if hubfile_service is not None:
                 hubfile_service.delete_records_of([hf.id for hf in dataset.files()])
-            for model in (DSViewRecord, DSDownloadRecord):
-                session.query(model).filter(model.dataset_id == dataset_id).delete(
-                    synchronize_session=False
-                )
+            DSViewRecordRepository().delete_of_dataset(dataset_id)
+            DSDownloadRecordRepository().delete_of_dataset(dataset_id)
             # Feature models and hubfiles go with it (their features declare
             # those backrefs with delete cascades), and so does its metadata,
             # authors and all: left behind, it answered DOI lookups for a

@@ -127,9 +127,9 @@ def identity_of(dataset) -> dict:
 
 def items():
     """The version every lineage with a public one shows."""
-    from splent_io.splent_feature_dataset.models import DataSet
+    from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
-    for root in DataSet.query.filter(DataSet.dataset_origin_id.is_(None)):
+    for root in DataSetRepository().first_versions():
         shown = shown_version(root)
         if shown is not None:
             yield shown

@@ -126,20 +126,14 @@ def zip_all(path: str, formats: Optional[List[str]] = None) -> None:
     """Every dataset anyone may read, in the ZIP at ``path``, each one under
     dataset_<id>/ as its own archive lays it out: no drafts and nothing
     withdrawn (DatasetAccessPolicy)."""
-    from splent_io.splent_feature_dataset.access import DatasetAccessPolicy
-    from splent_io.splent_feature_dataset.models import DataSet
+    from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
     selected = resolve_formats(formats)
     files = storage()
     with zipfile.ZipFile(path, "w") as archive:
         if files is None:
             return
-        public = (
-            DataSet.query.filter(DatasetAccessPolicy.listed_clause())
-            .order_by(DataSet.id)
-            .all()
-        )
-        for dataset in public:
+        for dataset in DataSetRepository().listed():
             files.write_archive(
                 archive, dataset, selected, prefix=f"dataset_{dataset.id}/"
             )

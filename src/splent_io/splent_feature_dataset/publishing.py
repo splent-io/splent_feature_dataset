@@ -47,7 +47,6 @@ import pytz
 from flask import current_app
 from splent_framework.db import db
 from splent_framework.tasks import enqueue, get_run
-from sqlalchemy import and_, or_
 
 from splent_io.splent_feature_dataset.errors import (
     DatasetMetadataValidationError,
@@ -75,6 +74,7 @@ from splent_io.splent_feature_dataset.publication import (
     provider_label,
     provider_of,
 )
+from splent_io.splent_feature_dataset.repositories import DataSetRepository
 from splent_io.splent_feature_dataset.signals import (
     dataset_published,
     dataset_submitted,
@@ -189,6 +189,9 @@ def _files():
 
 class PublishDataset:
     """The one way a dataset is published (see the module doc)."""
+
+    def __init__(self):
+        self.repository = DataSetRepository()
 
     @property
     def session(self):
@@ -351,10 +354,7 @@ class PublishDataset:
         limit = int(current_app.config.get("DATASET_PUBLISH_MAX_IN_FLIGHT") or 0)
         if limit <= 0:
             return
-        under_way = DataSet.query.filter(
-            DataSet.user_id == dataset.user_id,
-            DataSet.status == S.PUBLISHING.value,
-        ).count()
+        under_way = self.repository.count_publishing_of(dataset.user_id)
         if under_way >= limit:
             raise PublicationThrottled(
                 f"{under_way} publications of this account are under way already: "
@@ -379,7 +379,7 @@ class PublishDataset:
         and the next read sees those commits (MariaDB keeps a transaction's
         first view until it ends)."""
         self.session.rollback()
-        dataset = self.session.get(DataSet, dataset_id)
+        dataset = self.repository.get_by_id(dataset_id)
         if dataset is None:
             return Outcome(None, FAILED)
         status = dataset.get_status()
@@ -435,7 +435,7 @@ class PublishDataset:
         """Publish the dataset ``dataset_id``, which a request claimed. The
         background run of publish_dataset (tasks.py), and the body of
         publish. Raises what stopped it, once the dataset says so."""
-        dataset = self.session.get(DataSet, dataset_id)
+        dataset = self.repository.get_by_id(dataset_id)
         if dataset is None or dataset.get_status() is not S.PUBLISHING:
             # Settled already, or never claimed: a run that came twice.
             return
@@ -528,12 +528,7 @@ class PublishDataset:
         # A fresh transaction, so the locked read below sees the row as it
         # is now and not as this session first read it.
         self.session.commit()
-        dataset = (
-            DataSet.query.filter_by(id=dataset.id)
-            .with_for_update()
-            .populate_existing()
-            .one()
-        )
+        dataset = self.repository.get_locked(dataset.id)
         status = dataset.get_status()
         if status in PUBLIC:
             self.session.commit()
@@ -597,7 +592,7 @@ class PublishDataset:
         the failure."""
         try:
             self.session.rollback()
-            dataset = self.session.get(DataSet, dataset_id)
+            dataset = self.repository.get_by_id(dataset_id)
             if dataset is None:
                 return
             if minted is False and record_id and provider is not None:
@@ -738,55 +733,16 @@ class PublishDataset:
             key: [] for key in ("completed", "released", "concept", "synced", "started")
         }
         report["stuck"] = []
-        for dataset in self._unsettled():
+        stuck_since = (_now() - STUCK_AFTER).replace(tzinfo=None)
+        for dataset in self.repository.unsettled(stuck_since):
             self._reconcile_publication(dataset, report, dry_run)
-        for dataset in DataSet.query.filter(
-            DataSet.status == S.APPROVED.value
-        ).order_by(DataSet.id):
+        for dataset in self.repository.in_status(S.APPROVED):
             self._reconcile_approved(dataset, report, dry_run)
-        for dataset in self._without_concept():
+        for dataset in self.repository.published_without_concept(DOI):
             self._reconcile_concept(dataset, report, dry_run)
-        for dataset in DataSet.query.filter(
-            DataSet.status == S.SYNC_PENDING.value
-        ).order_by(DataSet.id):
+        for dataset in self.repository.in_status(S.SYNC_PENDING):
             self._reconcile_metadata(dataset, report, dry_run)
         return report
-
-    @staticmethod
-    def _unsettled() -> list[DataSet]:
-        cutoff = (_now() - STUCK_AFTER).replace(tzinfo=None)
-        return (
-            DataSet.query.filter(
-                or_(
-                    and_(
-                        DataSet.status == S.PUBLISHING.value,
-                        DataSet.updated_at < cutoff,
-                    ),
-                    and_(
-                        DataSet.status == S.FAILED.value,
-                        DataSet.publisher_record_id.isnot(None),
-                    ),
-                )
-            )
-            .order_by(DataSet.id)
-            .all()
-        )
-
-    @staticmethod
-    def _without_concept() -> list[DataSet]:
-        from splent_io.splent_feature_dataset.models import DSMetaData
-
-        return (
-            DataSet.query.join(DSMetaData)
-            .filter(
-                DataSet.status.in_([state.value for state in PUBLIC]),
-                DataSet.pid_scheme == DOI,
-                DataSet.publisher_record_id.isnot(None),
-                DSMetaData.dataset_concept_doi.is_(None),
-            )
-            .order_by(DataSet.id)
-            .all()
-        )
 
     @staticmethod
     def _entry(dataset: DataSet, reason: str | None = None) -> dict:

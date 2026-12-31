@@ -36,7 +36,6 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
-from splent_framework.db import db
 from splent_framework.decorators.decorators import role_required
 from splent_framework.front import long_request
 from splent_framework.services.service_locator import service_proxy
@@ -585,8 +584,7 @@ def sync_dataset(dataset_id):
                 ),
                 400,
             )
-        credits.declare(dataset.ds_meta_data, current_user)
-        db.session.commit()
+        credits.keep_declaration(dataset, current_user)
 
     try:
         outcome = PublishDataset().request(dataset, payload.get("provider") or None)

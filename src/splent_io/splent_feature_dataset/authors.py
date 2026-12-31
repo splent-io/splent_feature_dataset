@@ -47,6 +47,7 @@ from splent_framework.db import db
 
 from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
 from splent_io.splent_feature_dataset.models import AUTHOR_FIELDS, Author, OrcidCheck
+from splent_io.splent_feature_dataset.repositories import OrcidCheckRepository
 from splent_io.splent_feature_dataset.stacked import optional
 
 logger = logging.getLogger(__name__)
@@ -424,7 +425,7 @@ def check_later(authors) -> list[str]:
     fresh = _now() - ORCID_CHECK_FRESH
     known = {
         check.orcid
-        for check in OrcidCheck.query.filter(OrcidCheck.orcid.in_(orcids))
+        for check in OrcidCheckRepository().of(orcids)
         if check.found is not None and check.checked_at >= fresh
     }
     asked = [orcid for orcid in orcids if orcid not in known]
@@ -468,7 +469,7 @@ def record_check(orcid: str) -> bool | None:
     """Look ``orcid`` up at orcid.org now, and remember the answer (the
     background task of check_later)."""
     found = orcid_found(orcid)
-    check = db.session.get(OrcidCheck, orcid) or OrcidCheck(orcid=orcid)
+    check = OrcidCheckRepository().get_by_id(orcid) or OrcidCheck(orcid=orcid)
     check.found = found
     check.checked_at = _now()
     db.session.add(check)
@@ -482,9 +483,4 @@ def unknown_orcids(authors) -> set[str]:
     orcids = {_value(author, "orcid") for author in authors} - {None, ""}
     if not orcids:
         return set()
-    return {
-        check.orcid
-        for check in OrcidCheck.query.filter(
-            OrcidCheck.orcid.in_(sorted(orcids)), OrcidCheck.found.is_(False)
-        )
-    }
+    return {check.orcid for check in OrcidCheckRepository().not_found(sorted(orcids))}

@@ -53,7 +53,6 @@ import tempfile
 
 from flask import current_app, g, jsonify, request, url_for
 from flask_login import current_user
-from splent_framework.db import db
 from splent_framework.front import long_request
 from splent_framework.services.service_locator import service_proxy
 from werkzeug.utils import secure_filename
@@ -757,8 +756,7 @@ def _keep_the_declaration(dataset: DataSet) -> None:
         and credits.needs_declaration(dataset)
         and not credits.is_declared(dataset)
     ):
-        credits.declare(dataset.ds_meta_data, g.api_user)
-        db.session.commit()
+        credits.keep_declaration(dataset, g.api_user)
 
 
 def _publish(dataset: DataSet, resumed: bool):

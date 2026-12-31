@@ -26,6 +26,7 @@ from splent_framework.tasks import enqueue, report_progress, task
 from splent_io.splent_feature_dataset.creation import CreateDataset, DatasetDraft
 from splent_io.splent_feature_dataset.errors import DatasetMetadataValidationError
 from splent_io.splent_feature_dataset.models import PublicationType
+from splent_io.splent_feature_dataset.repositories import AccountRepository
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +96,6 @@ def start(user, draft: DatasetDraft, upload_id: str, parts: list, total: int) ->
 @task(timeout=3600)
 def create(token, user_id, draft, upload_id, parts):
     """Create the dataset of a form whose upload has many files."""
-    from splent_io.splent_feature_auth.models import User
-
     record = _progress.get_json(token) or {"user_id": user_id, "done": 0}
     record.update(state=RUNNING)
     _save(token, record)
@@ -107,7 +106,7 @@ def create(token, user_id, draft, upload_id, parts):
         report_progress(done, total)
 
     try:
-        user = db.session.get(User, user_id)
+        user = AccountRepository().get_by_id(user_id)
         if user is None:
             raise DatasetMetadataValidationError("The account is not there any more.")
         dataset = CreateDataset().from_upload(

@@ -528,14 +528,7 @@ class LineageService:
         and locked (SELECT ... FOR UPDATE) until the transaction ends, so
         nothing changes their owner meanwhile."""
         ids = [version.id for version in dataset.all_versions()]
-        return (
-            self.session.query(DataSet)
-            .filter(DataSet.id.in_(ids))
-            .order_by(DataSet.dataset_version, DataSet.id)
-            .populate_existing()
-            .with_for_update()
-            .all()
-        )
+        return self.repository.get_all_locked(ids)
 
     @staticmethod
     def check_owner_change(

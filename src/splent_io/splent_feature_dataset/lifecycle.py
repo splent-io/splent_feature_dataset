@@ -29,7 +29,6 @@ one move it commits itself is claim_publication's, which has to be atomic.
 from datetime import datetime
 
 import pytz
-from sqlalchemy import update
 
 from splent_io.splent_feature_dataset.errors import DatasetStateError
 from splent_io.splent_feature_dataset.models import (
@@ -41,6 +40,7 @@ from splent_io.splent_feature_dataset.models import (
     DatasetVisibility,
     WithdrawalReason,
 )
+from splent_io.splent_feature_dataset.repositories import DataSetRepository
 
 S = DatasetStatus
 
@@ -127,23 +127,12 @@ class DatasetLifecycle:
             raise DatasetStateError(
                 f"This dataset cannot be published: it is {current.value.replace('_', ' ')}."
             )
-        claimed = session.execute(
-            update(DataSet)
-            .where(
-                DataSet.id == dataset.id,
-                DataSet.status.in_([state.value for state in PUBLISHABLE]),
-            )
-            .values(
-                status=S.PUBLISHING.value,
-                provider=provider,
-                publication_error=None,
-                updated_at=_now(),
-            )
-            .execution_options(synchronize_session=False)
-        ).rowcount
+        claimed = DataSetRepository().claim_publication(
+            dataset.id, provider, [state.value for state in PUBLISHABLE], _now()
+        )
         session.commit()
         session.refresh(dataset)
-        if claimed != 1:
+        if not claimed:
             raise DatasetStateError(
                 "This dataset is being published already: another request "
                 "claimed it first."

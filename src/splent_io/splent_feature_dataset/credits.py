@@ -38,6 +38,7 @@ from flask import current_app
 from splent_framework.db import db
 
 from splent_io.splent_feature_dataset.fair_metadata import site_publisher
+from splent_io.splent_feature_dataset.repositories import AccountRepository
 from splent_io.splent_feature_dataset.stacked import optional
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,13 @@ def declare(meta, user) -> None:
     """``user`` declares that the co-authors of ``meta`` know (D18)."""
     meta.authors_declared_at = _now()
     meta.authors_declared_by_id = getattr(user, "id", None)
+
+
+def keep_declaration(dataset, user) -> None:
+    """``user``'s declaration for a dataset that exists and had none, kept
+    now, whatever comes of what the request asks next."""
+    declare(dataset.ds_meta_data, user)
+    db.session.commit()
 
 
 def withdraw_declaration(meta) -> None:
@@ -189,8 +197,6 @@ def notify_credited(dataset, entries=None) -> int:
     credits, by default) that ``dataset`` names it, with where to claim if
     it should not. Not the owner, who knows. Answers how many it told.
     Best effort: a mail that does not go is logged."""
-    from splent_io.splent_feature_auth.models import User
-
     if entries is None:
         entries = [author.entry() for author in dataset.ds_meta_data.authors]
     accounts = {
@@ -203,9 +209,10 @@ def notify_credited(dataset, entries=None) -> int:
         return 0
     site = site_publisher().name
     title = dataset.ds_meta_data.title
+    repository = AccountRepository()
     told = 0
     for user_id in sorted(accounts):
-        address = getattr(db.session.get(User, user_id), "email", None)
+        address = getattr(repository.get_by_id(user_id), "email", None)
         if not address:
             continue
         body = (
@@ -232,13 +239,11 @@ class ClaimRefused(ValueError):
 def claim_recipients(dataset) -> list[str]:
     """Who reads a claim about ``dataset``: its owner and the hub's
     administrators, by address."""
-    from splent_io.splent_feature_auth.models import User
-
     addresses = []
     owner = getattr(dataset, "user", None)
     if getattr(owner, "email", None):
         addresses.append(owner.email)
-    for admin in User.query.filter_by(role="admin").order_by(User.id):
+    for admin in AccountRepository().administrators():
         if (
             admin.email
             and getattr(admin, "active", True)
